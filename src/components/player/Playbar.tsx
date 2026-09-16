@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   AudioWaveform,
   ChevronDown,
@@ -54,6 +54,12 @@ export function Playbar({
       : undefined,
   );
   const loadPeaks = useStore((s) => s.loadPeaks);
+  const peaksReady = useStore(
+    (s) =>
+      s.selectedRecordingId == null ||
+      !s.hasPeaks.has(s.selectedRecordingId) ||
+      s.peaksCache.has(s.selectedRecordingId),
+  );
   const selectedId = recording?.id ?? null;
   useEffect(() => {
     if (selectedId != null) void loadPeaks(selectedId);
@@ -73,13 +79,21 @@ export function Playbar({
     Math.floor(window.innerHeight / 2),
   );
   useEffect(() => {
+    let timeout: number | undefined;
     function onResize() {
-      setMaxWaveformHeight(Math.floor(window.innerHeight / 2));
+      window.clearTimeout(timeout);
+      timeout = window.setTimeout(() => {
+        setMaxWaveformHeight(Math.floor(window.innerHeight / 2));
+      }, 150);
     }
     window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    return () => {
+      window.clearTimeout(timeout);
+      window.removeEventListener("resize", onResize);
+    };
   }, []);
   const [isHeightDragging, setIsHeightDragging] = useState(false);
+  const [dragHeight, setDragHeight] = useState<number | null>(null);
 
   function startHeightResize(e: React.MouseEvent) {
     e.preventDefault();
@@ -96,13 +110,15 @@ export function Playbar({
         64,
         Math.min(maxWaveformHeight, startHeight + startY - ev.clientY),
       );
-      setWaveformHeight(lastHeight);
+      setDragHeight(lastHeight);
     }
 
     function onMouseUp() {
       setIsHeightDragging(false);
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
+      setWaveformHeight(lastHeight);
+      setDragHeight(null);
       saveSetting("waveformHeight", lastHeight);
       document.removeEventListener("mousemove", onMouseMove);
       document.removeEventListener("mouseup", onMouseUp);
@@ -123,9 +139,21 @@ export function Playbar({
     handleClear,
   } = useTrim(audioEl, recording, expanded, trimRecording);
 
-  const displayHeight = expanded ? waveformHeight : COMPACT_HEIGHT;
-  const scale = displayHeight / maxWaveformHeight;
+  const displayHeight = expanded
+    ? (dragHeight ?? waveformHeight)
+    : COMPACT_HEIGHT;
+  const waveScale = displayHeight / waveformHeight;
+  const spectroScale = displayHeight / maxWaveformHeight;
   const easing = isHeightDragging ? undefined : "0.15s ease";
+  // The render that commits the drag height resets the scale to 1 in the same
+  // frame the layout height changes; transitioning that reset would animate a
+  // visible stretch-settle, so suppress it for exactly that render.
+  const prevDragHeightRef = useRef<number | null>(null);
+  const justCommittedDrag =
+    prevDragHeightRef.current !== null && dragHeight === null;
+  useEffect(() => {
+    prevDragHeightRef.current = dragHeight;
+  });
 
   return (
     <div className="shrink-0 bg-zinc-900 relative">
@@ -220,41 +248,62 @@ export function Playbar({
           transition: easing ? `height ${easing}` : undefined,
         }}
       >
-        <div
-          style={{
-            height: maxWaveformHeight,
-            transform: `scaleY(${scale})`,
-            transformOrigin: "top",
-            transition: easing ? `transform ${easing}` : undefined,
-          }}
-        >
-          {recording && playbarMode === "waveform" ? (
-            <Waveform
-              key={recording.filePath}
-              filePath={recording.filePath}
-              height={maxWaveformHeight}
-              peaks={peaks}
-              duration={recording.durationSeconds ?? undefined}
-              audioEl={audioEl}
-              onReady={handleWsReady}
-              channelCount={stereo && isStereo ? (recording.channels ?? 1) : 1}
+        {recording && playbarMode === "waveform" ? (
+          peaksReady ? (
+            <div
+              style={{
+                height: waveformHeight,
+                transform: `scaleY(${waveScale})`,
+                transformOrigin: "top",
+                transition:
+                  easing && !justCommittedDrag
+                    ? `transform ${easing}`
+                    : undefined,
+              }}
+            >
+              <Waveform
+                key={recording.filePath}
+                filePath={recording.filePath}
+                height={waveformHeight}
+                peaks={peaks}
+                duration={recording.durationSeconds ?? undefined}
+                audioEl={audioEl}
+                onReady={handleWsReady}
+                channelCount={
+                  stereo && isStereo ? (recording.channels ?? 1) : 1
+                }
+              />
+            </div>
+          ) : (
+            <div
+              style={{ height: displayHeight }}
+              className="animate-pulse rounded bg-zinc-800"
             />
-          ) : recording && playbarMode === "spectrogram" ? (
+          )
+        ) : recording && playbarMode === "spectrogram" ? (
+          <div
+            style={{
+              height: maxWaveformHeight,
+              transform: `scaleY(${spectroScale})`,
+              transformOrigin: "top",
+              transition: easing ? `transform ${easing}` : undefined,
+            }}
+          >
             <Spectrogram
               key={recording.filePath}
               filePath={recording.filePath}
               height={maxWaveformHeight}
               audioEl={audioEl}
             />
-          ) : (
-            <div
-              style={{ height: maxWaveformHeight }}
-              className="flex items-center px-4"
-            >
-              <div className="w-full h-px bg-zinc-800" />
-            </div>
-          )}
-        </div>
+          </div>
+        ) : (
+          <div
+            style={{ height: displayHeight }}
+            className="flex items-center px-4"
+          >
+            <div className="w-full h-px bg-zinc-800" />
+          </div>
+        )}
       </div>
 
       <PlayControls

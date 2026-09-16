@@ -23,21 +23,28 @@ export function Waveform({
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const wsRef = useRef<WaveSurfer | null>(null);
-  const audioElRef = useRef(audioEl);
   const onReadyRef = useRef(onReady);
+  const peaksRef = useRef(peaks);
+  const durationRef = useRef(duration);
+  const audioElRef = useRef(audioEl);
+  const heightRef = useRef(height);
   const [loading, setLoading] = useState(true);
-  useEffect(() => {
-    audioElRef.current = audioEl;
-  }, [audioEl]);
   useEffect(() => {
     onReadyRef.current = onReady;
   }, [onReady]);
+  peaksRef.current = peaks;
+  durationRef.current = duration;
+  audioElRef.current = audioEl;
+  heightRef.current = height;
 
   useEffect(() => {
     if (!containerRef.current) return;
     wsRef.current?.destroy();
     setLoading(true);
 
+    const peaks = peaksRef.current;
+    const duration = durationRef.current;
+    const media = audioElRef.current;
     const ws = WaveSurfer.create({
       container: containerRef.current,
       waveColor: "#71717a",
@@ -45,9 +52,10 @@ export function Waveform({
       cursorColor: "#a1a1aa",
       barWidth: 2,
       barGap: 1,
-      height: Math.floor(height / channelCount),
+      height: Math.floor(heightRef.current / channelCount),
       normalize: true,
       url: convertFileSrc(filePath),
+      ...(media ? { media } : {}),
       ...(peaks && duration != null ? { peaks, duration } : {}),
       ...(channelCount > 1
         ? {
@@ -60,33 +68,30 @@ export function Waveform({
         : {}),
     });
 
-    let onTimeUpdate: (() => void) | null = null;
-
     ws.on("ready", () => {
       setLoading(false);
       const el = audioElRef.current;
-      if (el) {
-        onTimeUpdate = () => {
-          if (el.duration) ws.seekTo(el.currentTime / el.duration);
-        };
-        el.addEventListener("timeupdate", onTimeUpdate);
-
-        ws.on("interaction", (newTime: number) => {
-          if (el.duration) el.currentTime = newTime;
-        });
-
-        onTimeUpdate();
+      if (el?.duration && el.currentTime > 0) {
+        ws.seekTo(el.currentTime / el.duration);
       }
       onReadyRef.current?.(ws);
     });
 
     wsRef.current = ws;
     return () => {
-      if (onTimeUpdate)
-        audioElRef.current?.removeEventListener("timeupdate", onTimeUpdate);
       ws.destroy();
+      wsRef.current = null;
     };
-  }, [filePath, height, peaks, duration, channelCount]);
+  }, [filePath, channelCount]);
+
+  // Height changes re-render the existing instance instead of rebuilding it;
+  // rAF-throttled so drag-resizing costs at most one redraw per frame.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      wsRef.current?.setOptions({ height: Math.floor(height / channelCount) });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [height, channelCount]);
 
   return (
     <div className="relative w-full" style={{ height }}>

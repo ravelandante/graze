@@ -43,6 +43,7 @@ export function Spectrogram({ filePath, height, audioEl }: Props) {
       progressColor: "transparent",
       cursorColor: "transparent",
       url: convertFileSrc(filePath),
+      media: audioElRef.current,
     });
 
     ws.registerPlugin(
