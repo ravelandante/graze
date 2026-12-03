@@ -1,10 +1,10 @@
 # Spectrogram
 
-Milestone not started. Fixes the [known issue](../redesign.md#known-issues) that the spectrogram downloads and decodes the whole file in the WebView.
+Milestone in progress. Fixes the [known issue](../redesign.md#known-issues) that the spectrogram downloads and decodes the whole file in the WebView.
 
 The spectrogram view used to create a hidden WaveSurfer instance attached to the shared audio element. It fetched the entire recording through the asset protocol, decoded it with `decodeAudioData`, and ran FFTs over the first channel on the main thread. A one-hour 48 kHz stereo recording decoded to about 1.4 GB in the WebView, and the download competed with playback for the asset protocol. Rust now computes a small, fixed-size spectrogram, and the frontend draws it onto a canvas.
 
-- [ ] [Compute the spectrogram in Rust](#compute-the-spectrogram-in-rust)
+- [x] [Compute the spectrogram in Rust](#compute-the-spectrogram-in-rust)
 - [ ] [Load spectrograms for the selected recording](#load-spectrograms-for-the-selected-recording)
 - [ ] [Draw the spectrogram on a canvas](#draw-the-spectrogram-on-a-canvas)
 - [ ] [Verify long recordings](#verify-long-recordings)
@@ -19,6 +19,10 @@ The spectrogram view used to create a hidden WaveSurfer instance attached to the
 - `columns` is a parameter so that zoom in the [Trim](trim.md#add-zoom-and-precise-editing) milestone can request higher resolution later.
 
 **Verification.** Rust tests check that a sine fixture peaks in the expected mel band, that audio near the end of a short file appears in the last columns, and that a changed file version returns nothing.
+
+Each mel band takes the largest magnitude among its FFT bins, or the value interpolated at its centre frequency when it is narrower than a bin, so tones read at the same level as in the plugin without being skipped in the wide upper bands. Windows are captured at a fixed spacing that doubles whenever the captures exceed twice the requested columns, then thinned to exactly `columns`, which covers unknown and underestimated lengths. The decode loop and version check are shared with peak generation in `decode.rs`.
+
+Rust tests verified that a 1 kHz tone peaks in its mel band at full level, that audio in the last 800 frames of an 80,000-frame WAV appears only in the final columns, that unknown and underestimated frame counts still fill every column, and that a stale version returns nothing. The existing peak and file version tests passed on the shared decode helper.
 
 ## Load spectrograms for the selected recording
 

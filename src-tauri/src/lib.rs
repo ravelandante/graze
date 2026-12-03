@@ -1,18 +1,13 @@
 mod audio_export;
 mod database;
+mod decode;
 mod file_version;
 mod metadata;
 mod scan;
+mod spectrogram;
 mod watcher;
 mod wave_tags;
 pub use metadata::RecordingMeta;
-
-use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::DecoderOptions;
-use symphonia::core::formats::FormatOptions;
-use symphonia::core::io::MediaSourceStream;
-use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
 
 const NUM_PEAKS: usize = 2000;
 
@@ -21,101 +16,23 @@ async fn compute_peaks(
     file_path: String,
     version: String,
 ) -> Result<Option<Vec<Vec<f32>>>, String> {
-    tauri::async_runtime::spawn_blocking(move || compute_versioned_peaks(&file_path, &version))
-        .await
-        .map_err(|e| e.to_string())?
-}
-
-fn compute_versioned_peaks(
-    file_path: &str,
-    version: &str,
-) -> Result<Option<Vec<Vec<f32>>>, String> {
-    let path = std::path::Path::new(file_path);
-    let Ok(file) = std::fs::File::open(path) else {
-        return if file_version::for_path(path).as_deref() == Some(version) {
-            Err(format!("Could not open {file_path}"))
-        } else {
-            Ok(None)
-        };
-    };
-    let metadata = file.metadata().map_err(|error| error.to_string())?;
-    if file_version::from_metadata(&metadata).as_deref() != Some(version) {
-        return Ok(None);
-    }
-    let result = compute_peaks_sync(file_path, file);
-    if file_version::for_path(path).as_deref() != Some(version) {
-        return Ok(None);
-    }
-    result.map(Some)
+    tauri::async_runtime::spawn_blocking(move || {
+        decode::versioned(&file_path, &version, compute_peaks_sync)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn compute_peaks_sync(file_path: &str, file: std::fs::File) -> Result<Vec<Vec<f32>>, String> {
-    let mss = MediaSourceStream::new(Box::new(file), Default::default());
-
-    let mut hint = Hint::new();
-    if let Some(ext) = std::path::Path::new(file_path)
-        .extension()
-        .and_then(|e| e.to_str())
-    {
-        hint.with_extension(ext);
-    }
-
-    let probed = symphonia::default::get_probe()
-        .format(
-            &hint,
-            mss,
-            &FormatOptions::default(),
-            &MetadataOptions::default(),
-        )
-        .map_err(|e| format!("unsupported format: {e}"))?;
-
-    let mut format = probed.format;
-
-    let track = format
-        .tracks()
-        .iter()
-        .find(|t| t.codec_params.codec != symphonia::core::codecs::CODEC_TYPE_NULL)
-        .ok_or("no audio track found")?;
-
-    let track_id = track.id;
-    let frame_count = track.codec_params.n_frames;
-    let mut decoder = symphonia::default::get_codecs()
-        .make(&track.codec_params, &DecoderOptions::default())
-        .map_err(|e| e.to_string())?;
-
-    let mut sample_buf: Option<SampleBuffer<f32>> = None;
     let mut waveform = None;
-    while let Ok(packet) = format.next_packet() {
-        if packet.track_id() != track_id {
-            continue;
-        }
-        let Ok(decoded) = decoder.decode(&packet) else {
-            continue;
-        };
-
-        let spec = *decoded.spec();
-        let channels = spec.channels.count();
-        let capacity = decoded.capacity();
-        let waveform = waveform.get_or_insert_with(|| PeakBuckets::new(channels, frame_count));
-        if waveform.peaks.len() != channels {
-            return Err("Audio channel count changed during decoding".into());
-        }
-        if sample_buf
-            .as_ref()
-            .map_or(true, |buf| buf.capacity() < capacity * channels)
-        {
-            sample_buf = Some(SampleBuffer::new(capacity as u64, spec));
-        }
-        let buf = sample_buf.as_mut().unwrap();
-        buf.copy_interleaved_ref(decoded);
-        for frame in buf.samples().chunks_exact(channels) {
+    decode::for_each_packet(file_path, file, |info, samples| {
+        let waveform =
+            waveform.get_or_insert_with(|| PeakBuckets::new(info.channels, info.frame_count));
+        for frame in samples.chunks_exact(info.channels) {
             waveform.push_frame(frame);
         }
-    }
-
-    waveform
-        .map(PeakBuckets::finish)
-        .ok_or("no decoded audio".into())
+    })?;
+    Ok(waveform.unwrap().finish())
 }
 
 struct PeakBuckets {
@@ -232,6 +149,7 @@ pub fn run() {
             database::prepare_database,
             audio_export::finish_audio_export,
             compute_peaks,
+            spectrogram::compute_spectrogram,
             wave_tags::write_wave_tags,
             scan::scan_recordings,
             scan::file_versions,

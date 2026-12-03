@@ -15,7 +15,7 @@ The [redesign plan](../redesign.md) describes the product model, cuts, parked id
 | [Ingest](ingest.md) | Not started |
 | [Level match](level-match.md) | Not started |
 | [Drag-out](drag-out.md) | Not started |
-| [Spectrogram](spectrogram.md) | Not started |
+| [Spectrogram](spectrogram.md) | In progress |
 
 ## Audit
 

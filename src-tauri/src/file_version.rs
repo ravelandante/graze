@@ -63,18 +63,21 @@ mod tests {
         let original = for_path(&path).unwrap();
         assert_eq!(for_path(&path).as_deref(), Some(original.as_str()));
         assert_eq!(
-            crate::compute_versioned_peaks(path.to_str().unwrap(), &original).unwrap(),
+            crate::decode::versioned(path.to_str().unwrap(), &original, crate::compute_peaks_sync)
+                .unwrap(),
             Some(vec![vec![0.0]])
         );
         fs::rename(replacement, &path).unwrap();
         let current = for_path(&path).unwrap();
         assert_ne!(current, original);
         assert_eq!(
-            crate::compute_versioned_peaks(path.to_str().unwrap(), &original).unwrap(),
+            crate::decode::versioned(path.to_str().unwrap(), &original, crate::compute_peaks_sync)
+                .unwrap(),
             None
         );
         assert_eq!(
-            crate::compute_versioned_peaks(path.to_str().unwrap(), &current).unwrap(),
+            crate::decode::versioned(path.to_str().unwrap(), &current, crate::compute_peaks_sync)
+                .unwrap(),
             Some(vec![vec![0.5]])
         );
     }
