@@ -115,3 +115,10 @@ This roadmap captures the 14 correctness and performance findings from the Decem
 ## Audit verification
 
 Frontend lint and production build passed. The Rust test command passed with zero tests. The audit used temporary SQLite, Rust, FFmpeg, and frontend harnesses for the reproductions above. Native watcher delivery, end-to-end desktop interaction, and large-library UI responsiveness remain to be verified.
+
+## Issues
+
+- **Replay after a trim ends.** Playback stops at the end of the trim segment as expected. Pressing Play again should start playback from the beginning of the segment, but currently it does not.
+- **Playhead stutter on playback start.** When playback starts from any point in a file, the playhead moves, briefly pauses, then continues smoothly.
+- **Playback interruption when switching views.** Switching between waveform and spectrogram while a clip is playing briefly pauses the audio before it resumes.
+- **White space when overscrolling.** Scrolling past the top or bottom of the main screen reveals white space, as seen when using a trackpad on macOS.
