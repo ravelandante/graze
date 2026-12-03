@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import WaveSurfer from "wavesurfer.js";
+import { createPlaybackClock } from "@lib/playbackClock";
 
 interface Props {
   height?: number;
@@ -60,6 +61,11 @@ export function Waveform({
             }
           : {}),
       });
+
+      // WaveSurfer draws the playhead from getCurrentTime on every frame.
+      const clock = createPlaybackClock(audioEl);
+      ws.getCurrentTime = clock.currentTime;
+      ws.on("destroy", clock.dispose);
 
       ws.on("ready", () => {
         setStatus("ready");

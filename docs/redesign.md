@@ -64,13 +64,14 @@ The existing database holds 20 test recordings from two folders in `~/Downloads`
 - **UCS categories.** An optional controlled vocabulary for tag suggestions.
 - **iXML import.** Scene, take, notes, track names, and the circled flag. The current Tascam DR-05X writes only `bext`, `fmt`, and `data` chunks.
 - **Export dialog.** Format conversion, normalization for a destination, rename templates, and a destination folder.
+- **Native playback.** Play audio from Rust instead of the WebView's media element and report an output-accurate position to the UI. WebKit's `currentTime` runs ahead at playback start and then freezes for 60–300 ms to resync. `src/lib/playbackClock.ts` works around this by easing the waveform playhead through the freeze, at the cost of the playhead running up to about 75 ms ahead of the audio for a moment and briefly holding on resume. Native playback would remove that workaround. Native playback would also enable gapless playback, output device selection, and lower start latency, but it replaces the element that WaveSurfer, trim stops, looping, and seeking rely on.
 
 ### Known issues
 
 Carried over from the [audit roadmap](roadmap.md#issues):
 
-- **Replay after a trim ends.** Obsolete once trim markers no longer limit playback.
-- **Playhead stutter on playback start.** Still open.
+- **Replay after a trim ends.** Fixed, and obsolete once trim markers no longer limit playback.
+- **Playhead stutter on playback start.** Worked around by smoothing the waveform playhead. Native playback would fix it properly.
 - **Playback interruption when switching views.** Still open.
 - **White space when overscrolling.** Still open.
 
