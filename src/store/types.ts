@@ -21,6 +21,8 @@ export interface UiSlice {
 export interface LibrarySlice {
   recordings: Recording[];
   collections: Collection[];
+  // False until the first load, so an empty folder list is not mistaken for a first run.
+  libraryLoaded: boolean;
   libraryFolders: LibraryFolder[];
   // collectionId → Set<recordingId>
   memberships: Map<number, Set<number>>;
@@ -29,7 +31,8 @@ export interface LibrarySlice {
 
   loadAll: () => Promise<void>;
   reconcileLibrary: () => Promise<void>;
-  addLibraryFolder: (path: string) => Promise<void>;
+  addLibraryFolder: (path: string, isDefault?: boolean) => Promise<void>;
+  setUpLibrary: (paths: string[], defaultPath: string) => Promise<void>;
   removeLibraryFolder: (id: number) => Promise<void>;
   reconcileWatchPaths: (paths: string[]) => void;
   createCollection: (name: string) => Promise<void>;

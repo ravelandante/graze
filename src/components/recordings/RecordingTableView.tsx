@@ -17,6 +17,7 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Recording, RecordingColumnVisibility } from "@types";
 import { formatTime } from "@lib/format";
+import { useStore } from "@store";
 import { RecordingContextMenu } from "./RecordingContextMenu";
 import { useRecordingSelection } from "@hooks/useRecordingSelection";
 
@@ -129,6 +130,7 @@ export function RecordingTableView({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ firstRow: 0, rowCount: 0 });
   const hasRecordings = recordings.length > 0;
+  const isLibraryEmpty = useStore((s) => s.recordings.length === 0);
 
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
@@ -303,10 +305,28 @@ export function RecordingTableView({
     };
   }
 
+  if (isLibraryEmpty) {
+    return (
+      <div className="flex flex-col items-center gap-3 py-10 px-4 text-center">
+        <p className="text-zinc-500 text-sm">
+          Copy recordings into a library folder, or ingest them from a card.
+        </p>
+        <button
+          type="button"
+          disabled
+          title="Coming in a later version"
+          className="rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-300 disabled:opacity-50"
+        >
+          Ingest from card…
+        </button>
+      </div>
+    );
+  }
+
   if (!hasRecordings) {
     return (
       <p className="text-zinc-500 text-sm text-center py-10 px-4">
-        {hasSearchQuery ? "No results" : "Import recordings to get started"}
+        {hasSearchQuery ? "No results" : "No matching recordings"}
       </p>
     );
   }

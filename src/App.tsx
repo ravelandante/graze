@@ -14,6 +14,7 @@ import { CollectionSidebar } from "@components/collections/CollectionSidebar";
 import { RecordingList } from "@components/recordings/RecordingList";
 import { RecordingDetail } from "@components/recordings/RecordingDetail";
 import { Playbar } from "@components/player/Playbar";
+import { FirstRunSetup } from "@components/setup/FirstRunSetup";
 import { useAudioPlayer } from "./hooks/useAudioPlayer";
 
 export default function App() {
@@ -28,6 +29,9 @@ export default function App() {
   const loadAll = useStore((s) => s.loadAll);
   const reconcileLibrary = useStore((s) => s.reconcileLibrary);
   const reconcileWatchPaths = useStore((s) => s.reconcileWatchPaths);
+  const needsSetup = useStore(
+    (s) => s.libraryLoaded && s.libraryFolders.length === 0,
+  );
   const [startupAttempt, setStartupAttempt] = useState(0);
   const [startupError, setStartupError] = useState<string | null>(null);
 
@@ -105,6 +109,8 @@ export default function App() {
     setPlaybackQueue,
     audioEl,
   } = useAudioPlayer();
+
+  if (needsSetup) return <FirstRunSetup />;
 
   return (
     <div className="flex flex-col h-screen bg-zinc-900 text-white overflow-hidden">

@@ -24,6 +24,7 @@ import {
   type RecordingInsert,
 } from "@lib/db";
 import { normalizeFile, trimFile, writeFileMetadata } from "@lib/audio";
+import { findOverlappingFolder, isWithinPaths } from "@lib/paths";
 import type { AppState, LibrarySlice } from "./types";
 
 async function refreshRecordingPaths(
@@ -93,22 +94,6 @@ async function scanRecordings(
       );
     }
   }
-}
-
-function isWithinPaths(path: string, roots: Set<string>, separator: string) {
-  if (roots.has(path)) return true;
-  let boundary = path.lastIndexOf(separator);
-  while (boundary >= 0) {
-    if (
-      roots.has(path.slice(0, boundary)) ||
-      roots.has(path.slice(0, boundary + 1))
-    ) {
-      return true;
-    }
-    if (boundary === 0) break;
-    boundary = path.lastIndexOf(separator, boundary - 1);
-  }
-  return false;
 }
 
 function invertMemberships(
@@ -330,20 +315,29 @@ export const createLibrarySlice: StateCreator<
 > = (set, get, store) => ({
   recordings: [],
   collections: [],
+  libraryLoaded: false,
   libraryFolders: [],
   memberships: new Map(),
   recordingMemberships: new Map(),
 
   loadAll: () =>
     reconcile(store, async () => {
-      const [recordings, collections, memberships, peakVersions] =
-        await Promise.all([
-          fetchRecordings(),
-          fetchCollections(),
-          fetchMemberships(),
-          fetchPeakVersions(),
-        ]);
+      const [
+        recordings,
+        collections,
+        memberships,
+        peakVersions,
+        libraryFolders,
+      ] = await Promise.all([
+        fetchRecordings(),
+        fetchCollections(),
+        fetchMemberships(),
+        fetchPeakVersions(),
+        fetchLibraryFolders(),
+      ]);
       set({
+        libraryLoaded: true,
+        libraryFolders,
         recordings,
         collections,
         memberships,
@@ -363,23 +357,22 @@ export const createLibrarySlice: StateCreator<
       });
     }),
 
-  addLibraryFolder: (path) =>
+  addLibraryFolder: (path, isDefault = false) =>
     reconcile(store, async () => {
       const separator = sep();
       const folderPath =
         path.length > 1 && path.endsWith(separator) ? path.slice(0, -1) : path;
       const roots = new Set([folderPath]);
-      // Each file must belong to exactly one library folder.
-      const overlap = get().libraryFolders.find(
-        (folder) =>
-          isWithinPaths(folderPath, new Set([folder.path]), separator) ||
-          isWithinPaths(folder.path, roots, separator),
+      const overlap = findOverlappingFolder(
+        folderPath,
+        get().libraryFolders.map((folder) => folder.path),
+        separator,
       );
       if (overlap) {
         const status =
-          overlap.path === folderPath
+          overlap === folderPath
             ? "That folder is already in the library."
-            : `That folder overlaps the library folder ${overlap.path}.`;
+            : `That folder overlaps the library folder ${overlap}.`;
         set({ status });
         setTimeout(() => {
           if (get().status === status) set({ status: null });
@@ -389,7 +382,7 @@ export const createLibrarySlice: StateCreator<
       await invoke("watch_paths", { paths: [folderPath] });
       let folder;
       try {
-        folder = await insertLibraryFolder(folderPath);
+        folder = await insertLibraryFolder(folderPath, isDefault);
       } catch (error) {
         await invoke("unwatch_folder", { path: folderPath });
         throw error;
@@ -401,6 +394,15 @@ export const createLibrarySlice: StateCreator<
       );
       await scanRecordings(store, [folderPath], known);
     }),
+
+  setUpLibrary: async (paths, defaultPath) => {
+    for (const path of paths) {
+      await invoke("create_library_folder", { path });
+    }
+    for (const path of paths) {
+      await get().addLibraryFolder(path, path === defaultPath);
+    }
+  },
 
   removeLibraryFolder: (id) =>
     reconcile(store, async () => {

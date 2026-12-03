@@ -254,13 +254,14 @@ export async function fetchLibraryFolders(): Promise<LibraryFolder[]> {
 
 export async function insertLibraryFolder(
   path: string,
+  isDefault: boolean,
 ): Promise<LibraryFolder> {
   const d = await getDb();
   const { lastInsertId } = await d.execute(
-    "INSERT INTO library_folders (path) VALUES (?)",
-    [path],
+    "INSERT INTO library_folders (path, is_default) VALUES (?, ?)",
+    [path, isDefault ? 1 : 0],
   );
-  return { id: lastInsertId!, path, isDefault: false };
+  return { id: lastInsertId!, path, isDefault };
 }
 
 // Adopts rows that were imported from inside the folder before it was added.

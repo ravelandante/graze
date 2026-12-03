@@ -2,6 +2,7 @@ mod audio_export;
 mod database;
 mod decode;
 mod file_version;
+mod library;
 mod metadata;
 mod scan;
 mod spectrogram;
@@ -147,6 +148,7 @@ pub fn run() {
         .manage(watcher::WatcherState::default())
         .invoke_handler(tauri::generate_handler![
             database::prepare_database,
+            library::create_library_folder,
             audio_export::finish_audio_export,
             compute_peaks,
             spectrogram::compute_spectrogram,

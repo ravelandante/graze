@@ -4,7 +4,7 @@ Milestone in progress. Part of the [redesign](../redesign.md#foundation).
 
 - [x] [Start a fresh schema](#start-a-fresh-schema)
 - [x] [Add library folders](#add-library-folders)
-- [ ] [Add first-run setup](#add-first-run-setup)
+- [x] [Add first-run setup](#add-first-run-setup)
 - [ ] [Add the Settings window](#add-the-settings-window)
 - [ ] [Remove the import entry points and Remove from library](#remove-the-import-entry-points-and-remove-from-library)
 
@@ -27,7 +27,7 @@ Library folders replace watched folders. Each is scanned recursively and watched
 
 ## Add first-run setup
 
-On first launch, a single screen asks where the library lives, with `~/Music/Graze` prefilled and the option to add existing folders. Continue creates the default folder if needed. An empty Inbox then shows an "Ingest from card…" call to action, which becomes active in the Ingest milestone.
+On first launch, a single screen asks where the library lives. It shows one list of library folders, prefilled with `~/Music/Graze`, where folders can be added and removed and one is marked as the default that new recordings go to. Continue creates any listed folder that does not exist. An empty Inbox then shows an "Ingest from card…" call to action, which becomes active in the Ingest milestone.
 
 **Verification.** First launch shows the screen. Later launches skip it. Choosing an existing folder of recordings fills the Inbox.
 
