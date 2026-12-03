@@ -7,6 +7,11 @@ import type { AppState, AudioSlice } from "./types";
 // Parsed peaks are tens of KB per recording, so only a bounded window of
 // recently used recordings is kept in memory; the rest stay in the DB.
 const MAX_CACHED_PEAKS = 30;
+const PEAK_CONCURRENCY = 2;
+
+function samePeakSource(a: Recording, b: Recording): boolean {
+  return a.filePath === b.filePath && a.fileSizeBytes === b.fileSizeBytes;
+}
 
 function cacheWithEviction(
   cache: Map<number, number[][]>,
@@ -28,84 +33,116 @@ function cacheWithEviction(
 export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
   set,
   get,
-) => ({
-  hasPeaks: new Set<number>(),
-  peaksCache: new Map<number, number[][]>(),
+) => {
+  const pending = new Map<number, Recording>();
+  const active = new Map<number, Recording>();
+  let indexedRecordings: Recording[] | undefined;
+  let recordingsById = new Map<number, Recording>();
 
-  loadPeaks: async (id) => {
-    const { peaksCache, hasPeaks, selectedRecordingId } = get();
-    const cached = peaksCache.get(id);
-    if (cached) {
-      set({
-        peaksCache: cacheWithEviction(
-          peaksCache,
-          id,
-          cached,
-          selectedRecordingId,
-        ),
-      });
-      return;
+  function getRecording(id: number) {
+    const { recordings } = get();
+    if (indexedRecordings !== recordings) {
+      indexedRecordings = recordings;
+      recordingsById = new Map(recordings.map((row) => [row.id, row]));
     }
-    if (!hasPeaks.has(id)) return; // nothing stored yet; computation will fill in
-    const peaks = await fetchPeaks(id);
-    if (!peaks) return;
-    set((state) => ({
-      peaksCache: cacheWithEviction(
-        state.peaksCache,
-        id,
-        peaks,
-        state.selectedRecordingId,
-      ),
-    }));
-  },
+    return recordingsById.get(id);
+  }
 
-  startPeakComputation: (targets?: Recording[]) => {
-    const { recordings, hasPeaks } = get();
-    const pending = targets
-      ? targets.filter((r) => r.status !== "missing")
-      : recordings.filter((r) => r.status !== "missing" && !hasPeaks.has(r.id));
-    if (pending.length === 0) return;
+  function isCurrentPeakSource(recording: Recording) {
+    const current = getRecording(recording.id);
+    return current?.status === "present" && samePeakSource(recording, current);
+  }
 
-    const CONCURRENCY = 2;
-    let inFlight = 0;
-    let index = 0;
+  function canCompute(recording: Recording) {
+    return isCurrentPeakSource(recording) && !get().hasPeaks.has(recording.id);
+  }
 
-    function processNext() {
-      while (inFlight < CONCURRENCY && index < pending.length) {
-        const recordingToCompute = pending[index++];
-        inFlight++;
-        void (async () => {
-          try {
-            const peaks = await invoke<number[][]>("compute_peaks", {
-              filePath: recordingToCompute.filePath,
-            });
-            await savePeaks(recordingToCompute.id, peaks);
-            set((state) => ({
-              hasPeaks: new Set(state.hasPeaks).add(recordingToCompute.id),
-              ...(state.selectedRecordingId === recordingToCompute.id
-                ? {
-                    peaksCache: cacheWithEviction(
-                      state.peaksCache,
-                      recordingToCompute.id,
-                      peaks,
-                      state.selectedRecordingId,
-                    ),
-                  }
-                : {}),
-            }));
-          } catch (err) {
-            console.warn(
-              `Peak computation failed for ${recordingToCompute.fileName}:`,
-              err,
-            );
-          } finally {
-            inFlight--;
-            processNext();
-          }
-        })();
+  function processNext() {
+    while (active.size < PEAK_CONCURRENCY) {
+      const selectedId = get().selectedRecordingId;
+      let next =
+        selectedId != null && !active.has(selectedId)
+          ? pending.get(selectedId)
+          : undefined;
+      if (!next) {
+        for (const [id, recording] of pending) {
+          if (active.has(id)) continue;
+          next = recording;
+          break;
+        }
       }
+      if (!next) return;
+      pending.delete(next.id);
+      if (!canCompute(next)) continue;
+      active.set(next.id, next);
+      void compute(next);
     }
+  }
 
-    processNext();
-  },
-});
+  async function compute(recording: Recording) {
+    const { id, filePath, fileName } = recording;
+    try {
+      const peaks = await invoke<number[][]>("compute_peaks", { filePath });
+      if (!canCompute(recording)) return;
+      await savePeaks(id, peaks);
+      if (!isCurrentPeakSource(recording)) return;
+      set((state) => ({
+        hasPeaks: new Set(state.hasPeaks).add(id),
+        ...(state.selectedRecordingId === id
+          ? { peaksCache: cacheWithEviction(state.peaksCache, id, peaks, id) }
+          : {}),
+      }));
+    } catch (err) {
+      console.warn(`Peak computation failed for ${fileName}:`, err);
+    } finally {
+      active.delete(id);
+      processNext();
+    }
+  }
+
+  return {
+    hasPeaks: new Set<number>(),
+    peaksCache: new Map<number, number[][]>(),
+
+    loadPeaks: async (id) => {
+      const { peaksCache, hasPeaks, selectedRecordingId } = get();
+      const cached = peaksCache.get(id);
+      if (cached) {
+        set({
+          peaksCache: cacheWithEviction(
+            peaksCache,
+            id,
+            cached,
+            selectedRecordingId,
+          ),
+        });
+        return;
+      }
+      if (!hasPeaks.has(id)) {
+        const recording = getRecording(id);
+        if (recording) get().startPeakComputation([recording]);
+        return;
+      }
+      const peaks = await fetchPeaks(id);
+      if (!peaks) return;
+      set((state) => ({
+        peaksCache: cacheWithEviction(
+          state.peaksCache,
+          id,
+          peaks,
+          state.selectedRecordingId,
+        ),
+      }));
+    },
+
+    startPeakComputation: (targets?: Recording[]) => {
+      for (const recording of targets ?? get().recordings) {
+        if (!canCompute(recording)) continue;
+        const running = active.get(recording.id);
+        if (running && samePeakSource(recording, running)) continue;
+        pending.set(recording.id, recording);
+      }
+      processNext();
+    },
+  };
+};

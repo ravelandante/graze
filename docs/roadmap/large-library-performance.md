@@ -8,7 +8,9 @@ Milestone in progress.
 - [x] [Use path sets for import and watcher lookups](#use-path-sets-for-batch-lookups)
 - [x] [Fetch affected recording rows and patch the store](#refresh-only-affected-recordings)
 - [x] [Reuse known paths at startup and deduplicate overlapping folder listings](#skip-known-and-duplicate-paths-at-startup)
-- [ ] Limit and deduplicate waveform work.
+- [x] [Share one bounded waveform queue](#share-one-bounded-waveform-queue)
+- [ ] Render the selected waveform from native peaks when they arrive.
+- [ ] Track file versions for queued work and persisted peaks.
 - [ ] Batch bulk deletion and collection edits.
 
 ## Virtualize recording rows
@@ -48,3 +50,9 @@ An in-memory SQLite fixture with a mocked Tauri bridge measured a two-file watch
 After loading the library and registering the watches, Graze scans all watched folders in one native call. The scan checks each exact path against the paths already in the library and those encountered earlier in the scan before extracting metadata. Startup merges the newly inserted rows and still checks all recordings for missing or returning files.
 
 A Rust filesystem test verified that a known path and overlapping roots yield one candidate for the new file. In a SQLite fixture with 20,000 known recordings and two new paths, a mocked overlapping scan reduced metadata candidates from 20,003 to two. Reconciliation after the initial load made nine bridge calls instead of 20,014 and fetched two recording rows instead of 20,002. The warm restart fetched zero recording rows after the initial load. The fixture also verified missing and returning files, trim edits, collections, and waveform availability. Rust tests, frontend lint, and the production build passed.
+
+## Share one bounded waveform queue
+
+Imports and selection share one two-job peak queue. Pending work for the selected recording gets the next available slot, and requests for a recording already queued, running, or cached avoid a duplicate computation. A running job checks the recording's path, size, and availability before publishing its result. Full file-version tracking is a separate step.
+
+A controlled IPC fixture verified the two-job limit across overlapping batches, selection priority, cached and missing files, cleanup after removal, stale results after a size change, and retry after failure. Frontend lint and the production build passed.

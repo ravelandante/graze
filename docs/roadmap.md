@@ -93,7 +93,8 @@ This roadmap captures the 14 correctness and performance findings from the Decem
 
 ### Medium — Limit and deduplicate waveform work
 
-- **Issue.** Each peak computation request starts its own two-worker queue. Explicit targets can recompute cached peaks, and opening a recording with uncached peaks can trigger a separate full-file WebView decode. [Peak scheduler](../src/store/audio.ts#L62) · [Waveform loading](../src/components/player/Waveform.tsx#L40)
+- **Status.** In progress. Peak generation uses a shared, bounded queue. [Implementation and verification](roadmap/large-library-performance.md#share-one-bounded-waveform-queue)
+- **Issue.** Peak computation requests used to start separate two-worker queues and recompute cached peaks. Opening a recording with uncached peaks can still trigger a separate full-file WebView decode. [Peak scheduler](../src/store/audio.ts) · [Waveform loading](../src/components/player/Waveform.tsx#L40)
 - **Fix.** Use one bounded queue keyed by recording and file version. Prioritize the selected recording, share in-flight work, and update the waveform when computed peaks arrive.
 - **Verification.** Trigger overlapping imports and select a pending recording. Confirm that concurrency stays bounded, one job runs per file version, and the selection gets priority.
 
