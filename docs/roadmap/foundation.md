@@ -1,0 +1,51 @@
+# Foundation
+
+Milestone not started. Part of the [redesign](../redesign.md#foundation).
+
+- [ ] [Start a fresh schema](#start-a-fresh-schema)
+- [ ] [Add library folders](#add-library-folders)
+- [ ] [Add first-run setup](#add-first-run-setup)
+- [ ] [Add the Settings window](#add-the-settings-window)
+- [ ] [Remove the import entry points and Remove from library](#remove-the-import-entry-points-and-remove-from-library)
+
+## Start a fresh schema
+
+Replace the database with a new file or a schema version that resets it. No migration code is written because the existing library is test data.
+
+- Recordings gain `status` (`inbox`, `library`, `rejected`) separate from presence (`present`, `missing`, `offline`), plus `location`, `mic`, `perspective`, and `notes`. `comment` becomes `notes`.
+- Tags get a `tags` table and a many-to-many `recording_tags` table.
+- `recording_edits` and the trim bounds columns are dropped.
+- Each recording stores the library folder it belongs to.
+
+**Verification.** A fresh launch creates the new schema. Launching with the old database present does not read from it or fail.
+
+## Add library folders
+
+Library folders replace watched folders. Each is scanned recursively and watched. Every newly discovered file starts in `inbox`. Folders named `Originals` at a library folder root are excluded from scanning.
+
+**Verification.** Files in nested subfolders appear once. Files under `Originals/` never appear. Removing a library folder removes its rows without touching the files.
+
+## Add first-run setup
+
+On first launch, a single screen asks where the library lives, with `~/Music/Graze` prefilled and the option to add existing folders. Continue creates the default folder if needed. An empty Inbox then shows an "Ingest from card…" call to action, which becomes active in the Ingest milestone.
+
+**Verification.** First launch shows the screen. Later launches skip it. Choosing an existing folder of recordings fills the Inbox.
+
+## Add the Settings window
+
+Open a standard Settings window with `⌘,`. Sections:
+
+- **Library.** Library folders, the default folder, add, remove, and relocate.
+- **Ingest and Organise.** Ingest subfolder, organise template, automatic organise. Filled in by later milestones.
+- **Editing.** Trim fade length and keeping untrimmed originals. Filled in by the Trim milestone.
+- **Playback.** Level match target. Filled in by the Level match milestone.
+
+Settings that must survive a cleared WebView storage live in the database or a settings file, not `localStorage`.
+
+**Verification.** Settings persist across restarts. Adding and removing library folders updates the library.
+
+## Remove the import entry points and Remove from library
+
+Remove the Import menu, Import files, Import folder, Watch folder, the Watched Folders modal, and Remove from library from the context menu.
+
+**Verification.** No code path adds a recording from outside a library folder. Frontend lint and the production build pass.

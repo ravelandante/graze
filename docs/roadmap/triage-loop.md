@@ -1,0 +1,47 @@
+# Triage loop
+
+Milestone not started. Part of the [redesign](../redesign.md#triage-loop).
+
+- [ ] [Add sidebar scopes](#add-sidebar-scopes)
+- [ ] [Add keyboard triage](#add-keyboard-triage)
+- [ ] [Reduce the playback toggles](#reduce-the-playback-toggles)
+- [ ] [Add the Rejected view and Empty rejected](#add-the-rejected-view-and-empty-rejected)
+- [ ] [Apply decisions to multiple selections](#apply-decisions-to-multiple-selections)
+
+## Add sidebar scopes
+
+The sidebar shows Inbox with a count, Library, and Rejected above Collections. Exactly one scope is selected at a time. The multi-collection selection and the "(multiple)" row are removed.
+
+**Verification.** Each scope shows only recordings with the matching status. Collection scopes show only Library recordings in that collection. The Inbox count updates as files arrive and decisions are made.
+
+## Add keyboard triage
+
+Triage uses the same table and detail layout. In the Inbox:
+
+- `↑` and `↓` move the selection and start playback.
+- `Space` plays and pauses.
+- `K` keeps and `X` rejects, then the selection moves to the next recording.
+- Playback stops at the end of a recording and does not continue into an undecided one.
+- The waveform panel is always expanded.
+
+`Space`, `K`, `X`, and the arrow keys also work in the Library. Shortcuts are ignored while a text field has focus.
+
+**Verification.** Triage a folder of recordings using only the keyboard. The selection after the last decision lands on a sensible row, and a decision on the last row leaves no stale selection.
+
+## Reduce the playback toggles
+
+Remove Auto-advance. The Library keeps Autoplay and Loop, and Level match joins them in a later milestone. The Inbox hides Autoplay because selection always plays there.
+
+**Verification.** Autoplay on and off in the Library, Loop in both scopes, and selection-triggered playback in the Inbox regardless of the Autoplay setting.
+
+## Add the Rejected view and Empty rejected
+
+Rejected recordings appear only in the Rejected view. `K` there restores a recording to the Inbox. **Empty rejected…** shows the count, moves the files to the macOS Trash, and deletes the rows.
+
+**Verification.** A rejected recording can be restored with its metadata intact. Emptying moves each file to the Trash and removes its row. Rows whose file fails to move stay in Rejected with an error.
+
+## Apply decisions to multiple selections
+
+With several recordings selected, `K` and `X` apply to the visible selection.
+
+**Verification.** Keep and reject a range selection with a filter active and confirm that hidden selected recordings are unaffected.

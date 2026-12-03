@@ -1,0 +1,68 @@
+# Catalogue
+
+Milestone not started. Part of the [redesign](../redesign.md#catalogue).
+
+- [ ] [Rebuild the detail panel](#rebuild-the-detail-panel)
+- [ ] [Add tags](#add-tags)
+- [ ] [Show collection membership as chips](#show-collection-membership-as-chips)
+- [ ] [Edit multiple recordings at once](#edit-multiple-recordings-at-once)
+- [ ] [Write metadata into files natively](#write-metadata-into-files-natively)
+- [ ] [Simplify search and filters](#simplify-search-and-filters)
+
+## Rebuild the detail panel
+
+The detail panel is the one place where metadata is edited.
+
+| Field | Editable | Notes |
+| --- | --- | --- |
+| Title | Yes | |
+| Tags | Yes | |
+| Notes | Yes | Replaces Comment. |
+| Location | Yes | Free text with autocomplete from earlier values. |
+| Mic | Yes | Free text with autocomplete from earlier values. |
+| Perspective | Yes | Close, medium, distant, interior, or exterior. |
+| Recorded at | No | From the BWF time reference, falling back to file creation time. |
+| Device | No | From the BWF originator. |
+| File info | No | Path, format, sample rate, bit depth, channels. Collapsed by default. |
+
+Artist, originator reference, and BWF description are no longer shown.
+
+**Verification.** Every editable field saves and survives a restart. Autocomplete offers earlier Location and Mic values.
+
+## Add tags
+
+Tags describe what a sound is. A tag input with autocomplete sits in the detail panel, and `T` focuses it. Tags appear in search and filters but not in the sidebar.
+
+**Verification.** Add, remove, and autocomplete tags. Unused tags drop out of autocomplete.
+
+## Show collection membership as chips
+
+The detail panel shows the recording's collections as removable chips with an add control. The Edit collection submenu is removed from the context menu. Dragging recordings onto a sidebar collection still adds them.
+
+**Verification.** Add and remove memberships from the panel and by dragging.
+
+## Edit multiple recordings at once
+
+With several recordings selected, the panel shows shared values and marks differing values as Mixed. Editing a text field sets it on every selected recording. Tags and collections are added or removed and never replace the existing set. The waveform shows the last-clicked recording, and trim applies to one recording at a time.
+
+**Verification.** Set Location and add a tag across a selection whose recordings have different tags, and confirm that each keeps its other tags.
+
+## Write metadata into files natively
+
+Every catalogue field is embedded in the file. Collections stay in the database only.
+
+- WAV: Title and Notes in `LIST/INFO`. Tags, Location, Mic, and Perspective in an iXML `USER` block.
+- MP3: ID3 frames.
+- Writes are done in Rust by patching chunks, replacing the FFmpeg remux. They are debounced, validated in a temporary file, and preserve `bext` and other untouched chunks.
+- Scanning a file reads embedded catalogue fields, so a lost database or a re-added file restores its catalogue.
+
+**Verification.** Round-trip every field through WAV and MP3 fixtures, including a BWF fixture whose `bext` chunk must stay byte-for-byte identical. Delete the database, rescan, and confirm the catalogue returns apart from collections.
+
+## Simplify search and filters
+
+- The sidebar sets the scope.
+- Search matches Title, Notes, Tags, Location, Mic, and filename.
+- Filter chips gain Tags, Location, Mic, Perspective, and Collection.
+- Text filters offer `contains`, `is`, and `is empty`. Numbers and dates keep their comparisons except `≠`. `does not contain` and `is not` are removed.
+
+**Verification.** Search finds each text field. Filters combine with every scope.

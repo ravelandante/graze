@@ -1,0 +1,66 @@
+# Trim
+
+Milestone not started. Part of the [redesign](../redesign.md#trim).
+
+Trim has one meaning: cutting the file. While a recording is being trimmed, the region is a pending edit that playback can loop and audition. Committing writes the cut into the file in place.
+
+- [ ] [Prototype the trim strip](#prototype-the-trim-strip)
+- [ ] [Set trim points from the keyboard and the waveform](#set-trim-points-from-the-keyboard-and-the-waveform)
+- [ ] [Add audition helpers](#add-audition-helpers)
+- [ ] [Add zoom and precise editing](#add-zoom-and-precise-editing)
+- [ ] [Commit trims in place](#commit-trims-in-place)
+- [ ] [Apply fades at cut points](#apply-fades-at-cut-points)
+- [ ] [Keep untrimmed originals when enabled](#keep-untrimmed-originals-when-enabled)
+
+## Prototype the trim strip
+
+Build a throwaway prototype of the trim strip attached to the waveform to settle its layout and interactions before building it into the app. Adjust the design wherever it feels clunky.
+
+**Verification.** The chosen design is recorded in this section.
+
+## Set trim points from the keyboard and the waveform
+
+- `I` and `O` set the in and out points at the playhead.
+- Dragging across empty waveform creates a region. Dragging an edge adjusts it. Clicking still seeks.
+- The region model holds a list of regions with one used for now, so that splitting into takes can extend it later.
+
+**Verification.** Set points while playing, while paused, and in reverse order. Clicking without dragging seeks and leaves the region unchanged.
+
+## Add audition helpers
+
+- `L` loops the region.
+- `Shift+I` and `Shift+O` jump to the in and out points and play a short preview around the cut.
+
+**Verification.** The loop and both jumps play the expected spans, including regions near the start and end of the file.
+
+## Add zoom and precise editing
+
+- Pinch or `⌘` + scroll zooms the waveform around the pointer.
+- The strip shows editable in and out times.
+- Arrow keys nudge the selected edge.
+
+**Verification.** Trim a long recording to within a few milliseconds of a transient using zoom and nudging.
+
+## Commit trims in place
+
+- In the Inbox, `K` commits the pending trim and keeps the recording.
+- In the Library, **Apply trim** commits it.
+- Cuts are sample-accurate for PCM WAV, reusing the existing trim exporter, and use format-appropriate boundaries for MP3.
+- The BWF time reference is shifted by the trim start so that Recorded at stays correct.
+- Embedded metadata, `bext`, and other untouched chunks are preserved.
+- The file is written to a temporary file, validated, and then replaces the source. Graze records the new file version so that the watcher and relinking treat it as the same recording.
+- Peaks and loudness are recomputed for the new file version.
+
+**Verification.** Assert the first sample, frame count, and shifted time reference on a WAV fixture. The recording keeps its ID, collections, and tags. A failed write leaves the source intact and the trim pending.
+
+## Apply fades at cut points
+
+Committed trims apply a fade-in at the in point and a fade-out at the out point. The length defaults to 10 ms and is set in Settings → Editing, where 0 turns fades off.
+
+**Verification.** Check the fade envelope on a fixture with a constant tone, and that a length of 0 leaves the samples untouched.
+
+## Keep untrimmed originals when enabled
+
+A setting in Settings → Editing, off by default, moves the untrimmed original to `<library folder>/Originals/`, which the scanner excludes. When it is off, the original goes to the macOS Trash.
+
+**Verification.** With the setting on, the original lands in `Originals/` with a collision-safe name and never appears in the library. With it off, the original is in the Trash.
