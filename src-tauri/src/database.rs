@@ -28,13 +28,19 @@ async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error + Send + S
         .await?;
 
     match version {
-        0 => {
-            migrate_v1(&mut transaction).await?;
-            sqlx::query("PRAGMA user_version = 1")
-                .execute(&mut *transaction)
-                .await?;
+        0..=2 => {
+            if version == 0 {
+                migrate_v1(&mut transaction).await?;
+            }
+            if version < 2 {
+                sqlx::query("ALTER TABLE recordings ADD COLUMN peaks_version TEXT")
+                    .execute(&mut *transaction)
+                    .await?;
+                sqlx::query("PRAGMA user_version = 2")
+                    .execute(&mut *transaction)
+                    .await?;
+            }
         }
-        1 => {}
         _ => return Err(format!("Unsupported library database version {version}").into()),
     }
     transaction.commit().await?;
@@ -149,13 +155,36 @@ mod tests {
                         .fetch_all(&mut connection)
                         .await
                         .unwrap();
-                    assert_eq!(version(&mut connection).await, 1);
+                    assert_eq!(version(&mut connection).await, 2);
                 })
             })
             .collect();
         for task in tasks {
             task.await.unwrap();
         }
+    }
+
+    #[test]
+    fn upgrades_version_one_peaks_as_unverified() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(DATABASE_FILE);
+        block_on(async {
+            let mut original = open(&path).await;
+            migrate_v1(&mut original).await.unwrap();
+            original.execute("PRAGMA user_version = 1").await.unwrap();
+            original.execute("INSERT INTO recordings (file_name, file_path, peaks) VALUES ('a.wav', '/a.wav', '[[0.5]]')")
+                .await.unwrap();
+            original.close().await.unwrap();
+
+            migrate_in_parallel(&path).await;
+            let mut migrated = open(&path).await;
+            let peaks: (String, Option<String>) =
+                sqlx::query_as("SELECT peaks, peaks_version FROM recordings WHERE id = 1")
+                    .fetch_one(&mut migrated)
+                    .await
+                    .unwrap();
+            assert_eq!(peaks, ("[[0.5]]".into(), None));
+        });
     }
 
     const LEGACY_RECORDINGS: &str = "CREATE TABLE recordings (
@@ -280,7 +309,7 @@ mod tests {
                 .await
                 .unwrap();
             migrate(&path).await.unwrap();
-            assert_eq!(version(&mut connection).await, 1);
+            assert_eq!(version(&mut connection).await, 2);
             let recording: (String, Option<String>) =
                 sqlx::query_as("SELECT status, peaks FROM recordings WHERE id = 4")
                     .fetch_one(&mut connection)

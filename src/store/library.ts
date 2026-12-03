@@ -12,7 +12,7 @@ import {
   fetchWatchedFolders,
   insertWatchedFolder,
   deleteWatchedFolder,
-  fetchPeaksIds,
+  fetchPeakVersions,
   fetchRecordings,
   fetchRecordingsByPaths,
   insertCollection,
@@ -128,18 +128,19 @@ export const createLibrarySlice: StateCreator<
   recordingMemberships: new Map(),
 
   loadAll: async () => {
-    const [recordings, collections, memberships, hasPeaks] = await Promise.all([
-      fetchRecordings(),
-      fetchCollections(),
-      fetchMemberships(),
-      fetchPeaksIds(),
-    ]);
+    const [recordings, collections, memberships, peakVersions] =
+      await Promise.all([
+        fetchRecordings(),
+        fetchCollections(),
+        fetchMemberships(),
+        fetchPeakVersions(),
+      ]);
     set({
       recordings,
       collections,
       memberships,
       recordingMemberships: invertMemberships(memberships),
-      hasPeaks,
+      peakVersions,
     });
   },
 
@@ -162,15 +163,13 @@ export const createLibrarySlice: StateCreator<
     const recordings = get().recordings;
     if (recordings.length === 0) return;
 
-    const presence = await invoke<boolean[]>("paths_exist", {
-      paths: recordings.map((r) => r.filePath),
-    });
+    const versions = await get().checkPeakSources(recordings);
 
     const nowMissingIds: number[] = [];
     const nowPresentIds: number[] = [];
     recordings.forEach((r, i) => {
-      if (!presence[i] && r.status !== "missing") nowMissingIds.push(r.id);
-      if (presence[i] && r.status === "missing") nowPresentIds.push(r.id);
+      if (!versions[i] && r.status !== "missing") nowMissingIds.push(r.id);
+      if (versions[i] && r.status === "missing") nowPresentIds.push(r.id);
     });
 
     await setRecordingsStatus(nowMissingIds, "missing");
@@ -187,7 +186,7 @@ export const createLibrarySlice: StateCreator<
       });
     }
 
-    get().startPeakComputation();
+    await get().startPeakComputation();
   },
 
   addWatchedFolder: async (path) => {
@@ -202,7 +201,7 @@ export const createLibrarySlice: StateCreator<
       metas.map((meta) => meta.filePath),
     );
     set({ watchedFolders: [...get().watchedFolders, path] });
-    get().startPeakComputation(newOnes);
+    await get().startPeakComputation(newOnes);
   },
 
   removeWatchedFolder: async (path) => {
@@ -219,7 +218,7 @@ export const createLibrarySlice: StateCreator<
       const paths = metas.map((meta) => meta.filePath);
       await setRecordingsStatusByPath(paths, "present");
       const newOnes = await refreshRecordingPaths(store, paths);
-      get().startPeakComputation(newOnes);
+      await get().startPeakComputation(newOnes);
     })().catch((err) => console.error("handleFilesAdded:", err));
   },
 
@@ -233,6 +232,14 @@ export const createLibrarySlice: StateCreator<
         ),
       });
     })().catch((err) => console.error("handleFilesRemoved:", err));
+  },
+
+  handleWaveformFilesChanged: (paths) => {
+    const changedPaths = new Set(paths);
+    const targets = get().recordings.filter(
+      (row) => row.status === "present" && changedPaths.has(row.filePath),
+    );
+    void get().startPeakComputation(targets);
   },
 
   createCollection: async (name) => {
@@ -270,17 +277,17 @@ export const createLibrarySlice: StateCreator<
     for (const id of ids) await dbDeleteRecording(id);
     const {
       selectedRecordingId,
-      hasPeaks,
+      peakVersions,
       peaksCache,
       selectedIds,
       memberships,
       recordingMemberships,
     } = get();
     const idSet = new Set(ids);
-    const nextHasPeaks = new Set(hasPeaks);
+    const nextPeakVersions = new Map(peakVersions);
     const nextPeaksCache = new Map(peaksCache);
     for (const id of ids) {
-      nextHasPeaks.delete(id);
+      nextPeakVersions.delete(id);
       nextPeaksCache.delete(id);
     }
     // Strip deleted recordings from both membership maps (the DB rows are
@@ -297,7 +304,7 @@ export const createLibrarySlice: StateCreator<
     for (const id of idSet) nextRecordingMemberships.delete(id);
     set({
       recordings: get().recordings.filter((r) => !idSet.has(r.id)),
-      hasPeaks: nextHasPeaks,
+      peakVersions: nextPeakVersions,
       peaksCache: nextPeaksCache,
       memberships: nextMemberships,
       recordingMemberships: nextRecordingMemberships,
@@ -346,7 +353,7 @@ export const createLibrarySlice: StateCreator<
     }
     set({ status: null });
     const imported = await refreshRecordingPaths(store, filePaths);
-    get().startPeakComputation(imported);
+    await get().startPeakComputation(imported);
   },
 
   saveRecording: async (updates) => {

@@ -13,9 +13,10 @@ export const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (
   status: null,
 
   setSelectedRecordingId: (id) => {
-    const { selectedIds } = get();
+    const { selectedIds, selectedRecordingId } = get();
     set({
       selectedRecordingId: id,
+      ...(selectedRecordingId === id ? {} : { verifiedPeakId: null }),
       ...(selectedIds.size <= 1
         ? { selectedIds: id !== null ? new Set([id]) : new Set<number>() }
         : {}),

@@ -9,9 +9,7 @@ import type { AppState, AudioSlice } from "./types";
 const MAX_CACHED_PEAKS = 30;
 const PEAK_CONCURRENCY = 2;
 
-function samePeakSource(a: Recording, b: Recording): boolean {
-  return a.filePath === b.filePath && a.fileSizeBytes === b.fileSizeBytes;
-}
+type PeakJob = { recording: Recording; version: string };
 
 function hasUsablePeaks(peaks: number[][] | null): peaks is number[][] {
   return (
@@ -47,9 +45,14 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
   set,
   get,
 ) => {
-  const pending = new Map<number, Recording>();
-  const active = new Map<number, Recording>();
+  const pending = new Map<number, PeakJob>();
+  const active = new Map<number, PeakJob>();
   const reading = new Set<number>();
+  const observed = new Map<
+    number,
+    { version: string | null; request: number }
+  >();
+  let requestNumber = 0;
   let indexedRecordings: Recording[] | undefined;
   let recordingsById = new Map<number, Recording>();
 
@@ -58,24 +61,64 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
     if (indexedRecordings !== recordings) {
       indexedRecordings = recordings;
       recordingsById = new Map(recordings.map((row) => [row.id, row]));
+      for (const id of observed.keys()) {
+        if (!recordingsById.has(id)) observed.delete(id);
+      }
     }
     return recordingsById.get(id);
   }
 
-  function isCurrentPeakSource(recording: Recording) {
-    const current = getRecording(recording.id);
-    return current?.status === "present" && samePeakSource(recording, current);
+  async function checkPeakSources(targets: Recording[]) {
+    if (targets.length === 0) return [];
+    const request = ++requestNumber;
+    const versions = await invoke<(string | null)[]>("file_versions", {
+      paths: targets.map(({ filePath }) => filePath),
+    });
+    const changed = new Set<number>();
+    const currentVersions = targets.map(({ id, filePath }, index) => {
+      if (getRecording(id)?.filePath !== filePath) return null;
+      const previous = observed.get(id);
+      // Observations from a newer request take precedence if replies arrive out of order.
+      if (previous && previous.request > request) return previous.version;
+      const version = versions[index];
+      observed.set(id, { version, request });
+      if (version !== previous?.version) changed.add(id);
+      return version;
+    });
+    if (changed.size > 0) {
+      set((state) => {
+        const peaksCache = new Map(state.peaksCache);
+        for (const id of changed) peaksCache.delete(id);
+        const peakErrorId =
+          state.peakErrorId != null && changed.has(state.peakErrorId)
+            ? null
+            : state.peakErrorId;
+        return { peaksCache, peakErrorId };
+      });
+    }
+    return currentVersions;
   }
 
-  function canCompute(recording: Recording) {
-    return isCurrentPeakSource(recording) && !get().hasPeaks.has(recording.id);
+  function isCurrent({ recording, version }: PeakJob) {
+    const current = getRecording(recording.id);
+    return (
+      current?.status === "present" &&
+      current.filePath === recording.filePath &&
+      observed.get(recording.id)?.version === version
+    );
+  }
+
+  function canCompute(job: PeakJob) {
+    return (
+      isCurrent(job) && get().peakVersions.get(job.recording.id) !== job.version
+    );
   }
 
   function reportPeakError(recording: Recording, err: unknown) {
     console.warn(`Could not prepare waveform for ${recording.fileName}:`, err);
     if (
       get().selectedRecordingId === recording.id &&
-      isCurrentPeakSource(recording)
+      getRecording(recording.id)?.status === "present"
     ) {
       set({ peakErrorId: recording.id });
     }
@@ -89,105 +132,140 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
           ? pending.get(selectedId)
           : undefined;
       if (!next) {
-        for (const [id, recording] of pending) {
+        for (const [id, job] of pending) {
           if (active.has(id)) continue;
-          next = recording;
+          next = job;
           break;
         }
       }
       if (!next) return;
-      pending.delete(next.id);
+      const { id } = next.recording;
+      pending.delete(id);
       if (!canCompute(next)) continue;
-      active.set(next.id, next);
+      active.set(id, next);
       void compute(next);
     }
   }
 
-  async function compute(recording: Recording) {
+  function enqueue(targets: Recording[]) {
+    for (const recording of targets) {
+      const version = observed.get(recording.id)?.version;
+      if (!version) continue;
+      const job = { recording, version };
+      if (!canCompute(job) || active.get(recording.id)?.version === version)
+        continue;
+      pending.set(recording.id, job);
+    }
+    const { peakErrorId } = get();
+    if (peakErrorId != null && pending.has(peakErrorId)) {
+      set({ peakErrorId: null });
+    }
+    processNext();
+  }
+
+  async function compute(job: PeakJob) {
+    const { recording, version } = job;
     const { id, filePath } = recording;
+    let changed = false;
     try {
-      const peaks = await invoke<number[][]>("compute_peaks", { filePath });
-      if (!canCompute(recording)) return;
+      const peaks = await invoke<number[][] | null>("compute_peaks", {
+        filePath,
+        version,
+      });
+      if (!canCompute(job)) return;
+      if (peaks === null) {
+        changed = true;
+        return;
+      }
       if (!hasUsablePeaks(peaks)) throw new Error("No waveform peaks returned");
-      await savePeaks(id, peaks);
-      if (!isCurrentPeakSource(recording)) return;
+      await savePeaks(id, version, peaks);
+      if (!isCurrent(job)) return;
       set((state) => ({
-        hasPeaks: new Set(state.hasPeaks).add(id),
+        peakVersions: new Map(state.peakVersions).set(id, version),
         ...(state.selectedRecordingId === id
           ? { peaksCache: cacheWithEviction(state.peaksCache, id, peaks, id) }
           : {}),
       }));
     } catch (err) {
-      reportPeakError(recording, err);
+      if (isCurrent(job)) reportPeakError(recording, err);
     } finally {
       active.delete(id);
+      if (changed) {
+        if (get().selectedRecordingId === id) {
+          void get().loadPeaks(id);
+        } else {
+          void get().startPeakComputation([recording]);
+        }
+      }
       processNext();
     }
   }
 
   return {
-    hasPeaks: new Set<number>(),
+    peakVersions: new Map<number, string>(),
     peaksCache: new Map<number, number[][]>(),
     peakErrorId: null,
+    verifiedPeakId: null,
+    checkPeakSources,
 
     loadPeaks: async (id) => {
       const recording = getRecording(id);
       if (recording?.status !== "present" || reading.has(id)) return;
-      const { peaksCache, hasPeaks, selectedRecordingId, peakErrorId } = get();
-      if (peakErrorId === id) set({ peakErrorId: null });
-      const cached = peaksCache.get(id);
-      if (cached) {
-        set({
-          peaksCache: cacheWithEviction(
-            peaksCache,
-            id,
-            cached,
-            selectedRecordingId,
-          ),
-        });
-        return;
-      }
-      if (!hasPeaks.has(id)) {
-        get().startPeakComputation([recording]);
-        return;
-      }
       reading.add(id);
+      let job: PeakJob | undefined;
       try {
-        const peaks = await fetchPeaks(id);
-        if (!isCurrentPeakSource(recording)) return;
-        if (!hasUsablePeaks(peaks)) {
-          const nextHasPeaks = new Set(get().hasPeaks);
-          nextHasPeaks.delete(id);
-          set({ hasPeaks: nextHasPeaks });
-          get().startPeakComputation([recording]);
+        if (get().peakErrorId === id) set({ peakErrorId: null });
+        const [version] = await checkPeakSources([recording]);
+        if (!version) throw new Error("Could not read the file version");
+        job = { recording, version };
+        if (!isCurrent(job)) return;
+        const { peaksCache, peakVersions, selectedRecordingId } = get();
+        if (selectedRecordingId === id) set({ verifiedPeakId: id });
+        const cached = peaksCache.get(id);
+        if (cached) {
+          set({
+            peaksCache: cacheWithEviction(
+              peaksCache,
+              id,
+              cached,
+              selectedRecordingId,
+            ),
+          });
           return;
         }
-        set((state) => ({
-          peaksCache: cacheWithEviction(
-            state.peaksCache,
-            id,
-            peaks,
-            state.selectedRecordingId,
-          ),
-        }));
+        if (peakVersions.get(id) === version) {
+          const peaks = await fetchPeaks(id, version);
+          if (!isCurrent(job)) return;
+          if (hasUsablePeaks(peaks)) {
+            set((state) => ({
+              peaksCache: cacheWithEviction(
+                state.peaksCache,
+                id,
+                peaks,
+                state.selectedRecordingId,
+              ),
+            }));
+            return;
+          }
+          const nextVersions = new Map(get().peakVersions);
+          nextVersions.delete(id);
+          set({ peakVersions: nextVersions });
+        }
+        enqueue([recording]);
       } catch (err) {
-        reportPeakError(recording, err);
+        if (!job || isCurrent(job)) reportPeakError(recording, err);
       } finally {
         reading.delete(id);
       }
     },
 
-    startPeakComputation: (targets?: Recording[]) => {
-      for (const recording of targets ?? get().recordings) {
-        if (!canCompute(recording)) continue;
-        const running = active.get(recording.id);
-        if (running && samePeakSource(recording, running)) continue;
-        pending.set(recording.id, recording);
+    startPeakComputation: async (targets?: Recording[]) => {
+      try {
+        if (targets) await checkPeakSources(targets);
+        enqueue(targets ?? get().recordings);
+      } catch (err) {
+        console.warn("Could not check files for waveform generation:", err);
       }
-      const { peakErrorId } = get();
-      if (peakErrorId != null && pending.has(peakErrorId))
-        set({ peakErrorId: null });
-      processNext();
     },
   };
 };

@@ -4,6 +4,7 @@ import type { RecordingInsert } from "./db";
 export async function registerWatcherListeners(
   onAdded: (metas: RecordingInsert[]) => void,
   onRemoved: (paths: string[]) => void,
+  onWaveformFilesChanged: (paths: string[]) => void,
 ): Promise<UnlistenFn> {
   const unlistenAdded = await listen<RecordingInsert[]>(
     "library:files-added",
@@ -16,8 +17,17 @@ export async function registerWatcherListeners(
     unlistenAdded();
     throw error;
   });
+  const unlistenWaveformChanges = await listen<{ paths: string[] }>(
+    "library:waveform-files-changed",
+    (e) => onWaveformFilesChanged(e.payload.paths),
+  ).catch((error: unknown) => {
+    unlistenAdded();
+    unlistenRemoved();
+    throw error;
+  });
   return () => {
     unlistenAdded();
     unlistenRemoved();
+    unlistenWaveformChanges();
   };
 }

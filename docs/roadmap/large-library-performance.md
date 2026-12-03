@@ -10,7 +10,7 @@ Milestone in progress.
 - [x] [Reuse known paths at startup and deduplicate overlapping folder listings](#skip-known-and-duplicate-paths-at-startup)
 - [x] [Share one bounded waveform queue](#share-one-bounded-waveform-queue)
 - [x] [Render the selected waveform from native peaks when they arrive](#render-the-waveform-from-native-peaks)
-- [ ] Track file versions for queued work and persisted peaks.
+- [x] [Track file versions for queued work and persisted peaks](#track-peak-file-versions)
 - [ ] Batch bulk deletion and collection edits.
 
 ## Virtualize recording rows
@@ -62,3 +62,9 @@ A controlled IPC fixture verified the two-job limit across overlapping batches, 
 The playbar shows a placeholder while peaks load and renders the waveform when they arrive. Playback keeps using the shared audio element. An unknown duration uses the audio element's metadata, and a failed peak load or computation offers a retry. A malformed saved peak array is regenerated through the shared queue.
 
 A headless Chromium fixture with real audio playback and mocked native peak responses verified playback before peaks arrived, preservation of playback position, unknown duration, malformed cache recovery, retry, missing-file recovery, and cache reuse. The fixture recorded zero waveform fetches and zero Web Audio decodes. Frontend lint and the production build passed.
+
+## Track peak file versions
+
+Queued jobs and persisted peaks use a file version built from size, modification time, and platform file identity where available. Startup reuses its presence check to collect versions. Imports, selection, and watched-file changes also check the current version. The decoder checks the opened file before decoding and checks the path again afterward. Version 2 of the database leaves legacy peaks unstamped so they are regenerated before reuse.
+
+The Rust tests verified migration from version 1 and rejection of a same-size Unix replacement with the original modification time. A SQLite fixture verified version-matched reads and replacement writes. A Chromium fixture with mocked watcher and native responses verified that a changed file evicts the displayed peaks and a stale completion cannot replace the new waveform. Rust tests, frontend lint, and the production build passed.

@@ -54,9 +54,12 @@ pub async fn scan_folders(
 }
 
 #[tauri::command]
-pub async fn paths_exist(paths: Vec<String>) -> Result<Vec<bool>, String> {
+pub async fn file_versions(paths: Vec<String>) -> Result<Vec<Option<String>>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        Ok(paths.iter().map(|p| Path::new(p).exists()).collect())
+        Ok(paths
+            .iter()
+            .map(|path| crate::file_version::for_path(Path::new(path)))
+            .collect())
     })
     .await
     .map_err(|e| e.to_string())?

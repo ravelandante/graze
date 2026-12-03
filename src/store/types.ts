@@ -34,6 +34,7 @@ export interface LibrarySlice {
   removeWatchedFolder: (path: string) => Promise<void>;
   handleFilesAdded: (metas: RecordingInsert[]) => void;
   handleFilesRemoved: (paths: string[]) => void;
+  handleWaveformFilesChanged: (paths: string[]) => void;
   createCollection: (name: string) => Promise<void>;
   renameCollection: (id: number, name: string) => Promise<void>;
   deleteCollection: (id: number) => Promise<void>;
@@ -59,12 +60,13 @@ export interface LibrarySlice {
 }
 
 export interface AudioSlice {
-  // ids of recordings that have peaks stored in the DB
-  hasPeaks: Set<number>;
+  peakVersions: Map<number, string>;
   peaksCache: Map<number, number[][]>;
   peakErrorId: number | null;
+  verifiedPeakId: number | null;
+  checkPeakSources: (targets: Recording[]) => Promise<(string | null)[]>;
   loadPeaks: (id: number) => Promise<void>;
-  startPeakComputation: (targets?: Recording[]) => void;
+  startPeakComputation: (targets?: Recording[]) => Promise<void>;
 }
 
 export type AppState = UiSlice & LibrarySlice & AudioSlice;

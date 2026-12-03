@@ -1,4 +1,5 @@
 mod database;
+mod file_version;
 mod metadata;
 mod scan;
 mod wave_tags;
@@ -15,14 +16,39 @@ use symphonia::core::probe::Hint;
 const NUM_PEAKS: usize = 2000;
 
 #[tauri::command]
-async fn compute_peaks(file_path: String) -> Result<Vec<Vec<f32>>, String> {
-    tauri::async_runtime::spawn_blocking(move || compute_peaks_sync(&file_path))
+async fn compute_peaks(
+    file_path: String,
+    version: String,
+) -> Result<Option<Vec<Vec<f32>>>, String> {
+    tauri::async_runtime::spawn_blocking(move || compute_versioned_peaks(&file_path, &version))
         .await
         .map_err(|e| e.to_string())?
 }
 
-fn compute_peaks_sync(file_path: &str) -> Result<Vec<Vec<f32>>, String> {
-    let file = std::fs::File::open(file_path).map_err(|e| e.to_string())?;
+fn compute_versioned_peaks(
+    file_path: &str,
+    version: &str,
+) -> Result<Option<Vec<Vec<f32>>>, String> {
+    let path = std::path::Path::new(file_path);
+    let Ok(file) = std::fs::File::open(path) else {
+        return if file_version::for_path(path).as_deref() == Some(version) {
+            Err(format!("Could not open {file_path}"))
+        } else {
+            Ok(None)
+        };
+    };
+    let metadata = file.metadata().map_err(|error| error.to_string())?;
+    if file_version::from_metadata(&metadata).as_deref() != Some(version) {
+        return Ok(None);
+    }
+    let result = compute_peaks_sync(file_path, file);
+    if file_version::for_path(path).as_deref() != Some(version) {
+        return Ok(None);
+    }
+    result.map(Some)
+}
+
+fn compute_peaks_sync(file_path: &str, file: std::fs::File) -> Result<Vec<Vec<f32>>, String> {
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
 
     let mut hint = Hint::new();
@@ -147,7 +173,7 @@ pub fn run() {
             wave_tags::write_wave_tags,
             scan::scan_folder,
             scan::scan_folders,
-            scan::paths_exist,
+            scan::file_versions,
             watcher::watch_paths,
             watcher::unwatch_folder,
         ])

@@ -159,19 +159,22 @@ export async function addRecordingToCollection(
   );
 }
 
-export async function fetchPeaksIds(): Promise<Set<number>> {
+export async function fetchPeakVersions(): Promise<Map<number, string>> {
   const d = await getDb();
-  const rows = await d.select<{ id: number }[]>(
-    "SELECT id FROM recordings WHERE peaks IS NOT NULL",
+  const rows = await d.select<{ id: number; peaks_version: string }[]>(
+    "SELECT id, peaks_version FROM recordings WHERE peaks IS NOT NULL AND peaks_version IS NOT NULL",
   );
-  return new Set(rows.map((r) => r.id));
+  return new Map(rows.map((r) => [r.id, r.peaks_version]));
 }
 
-export async function fetchPeaks(id: number): Promise<number[][] | null> {
+export async function fetchPeaks(
+  id: number,
+  version: string,
+): Promise<number[][] | null> {
   const d = await getDb();
   const rows = await d.select<{ peaks: string }[]>(
-    "SELECT peaks FROM recordings WHERE id = ? AND peaks IS NOT NULL",
-    [id],
+    "SELECT peaks FROM recordings WHERE id = ? AND peaks_version = ? AND peaks IS NOT NULL",
+    [id, version],
   );
   if (rows.length === 0) return null;
   try {
@@ -181,12 +184,16 @@ export async function fetchPeaks(id: number): Promise<number[][] | null> {
   }
 }
 
-export async function savePeaks(id: number, peaks: number[][]): Promise<void> {
+export async function savePeaks(
+  id: number,
+  version: string,
+  peaks: number[][],
+): Promise<void> {
   const d = await getDb();
-  await d.execute("UPDATE recordings SET peaks = ? WHERE id = ?", [
-    JSON.stringify(peaks),
-    id,
-  ]);
+  await d.execute(
+    "UPDATE recordings SET peaks = ?, peaks_version = ? WHERE id = ?",
+    [JSON.stringify(peaks), version, id],
+  );
 }
 
 export async function deleteRecording(id: number): Promise<void> {

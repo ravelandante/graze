@@ -1,5 +1,6 @@
 use crate::metadata::{extract_metadata_sync, RecordingMeta};
 use crate::scan::is_audio_file;
+use notify::event::{ModifyKind, RenameMode};
 use notify::{EventKind, RecommendedWatcher, Watcher};
 use tauri::Emitter;
 use notify_debouncer_full::{new_debouncer, DebounceEventResult, DebouncedEvent, Debouncer, FileIdMap};
@@ -10,7 +11,7 @@ use std::time::Duration;
 use tauri::AppHandle;
 
 #[derive(Serialize, Clone)]
-struct FilesRemovedPayload {
+struct FilePathsPayload {
     paths: Vec<String>,
 }
 
@@ -25,6 +26,7 @@ impl Default for WatcherState {
 fn handle_events(app: &AppHandle, events: Vec<DebouncedEvent>) {
     let mut created: Vec<PathBuf> = Vec::new();
     let mut removed: Vec<PathBuf> = Vec::new();
+    let mut changed: Vec<PathBuf> = Vec::new();
 
     for event in &events {
         let paths = &event.event.paths;
@@ -42,6 +44,9 @@ fn handle_events(app: &AppHandle, events: Vec<DebouncedEvent>) {
                         removed.push(p.clone());
                     }
                 }
+            }
+            EventKind::Modify(kind) if kind != ModifyKind::Name(RenameMode::From) => {
+                changed.extend(paths.iter().filter(|path| is_audio_file(path)).cloned());
             }
             _ => {}
         }
@@ -68,7 +73,17 @@ fn handle_events(app: &AppHandle, events: Vec<DebouncedEvent>) {
             .iter()
             .filter_map(|p| p.to_str().map(str::to_owned))
             .collect();
-        let _ = app.emit("library:files-removed", FilesRemovedPayload { paths });
+        let _ = app.emit("library:files-removed", FilePathsPayload { paths });
+    }
+
+    if !changed.is_empty() {
+        changed.sort();
+        changed.dedup();
+        let paths = changed
+            .iter()
+            .filter_map(|path| path.to_str().map(str::to_owned))
+            .collect();
+        let _ = app.emit("library:waveform-files-changed", FilePathsPayload { paths });
     }
 }
 

@@ -29,6 +29,9 @@ export default function App() {
   const reconcileLibrary = useStore((s) => s.reconcileLibrary);
   const handleFilesAdded = useStore((s) => s.handleFilesAdded);
   const handleFilesRemoved = useStore((s) => s.handleFilesRemoved);
+  const handleWaveformFilesChanged = useStore(
+    (s) => s.handleWaveformFilesChanged,
+  );
   const [startupAttempt, setStartupAttempt] = useState(0);
   const [startupError, setStartupError] = useState<string | null>(null);
 
@@ -40,6 +43,7 @@ export default function App() {
         const stop = await registerWatcherListeners(
           handleFilesAdded,
           handleFilesRemoved,
+          handleWaveformFilesChanged,
         );
         if (!active) {
           stop();
@@ -62,6 +66,7 @@ export default function App() {
     reconcileLibrary,
     handleFilesAdded,
     handleFilesRemoved,
+    handleWaveformFilesChanged,
     startupAttempt,
   ]);
 

@@ -49,7 +49,7 @@ export function Playbar({
     (s) => s.recordings.find((r) => r.id === s.selectedRecordingId) ?? null,
   );
   const peaks = useStore((s) =>
-    s.selectedRecordingId != null
+    s.selectedRecordingId != null && s.selectedRecordingId === s.verifiedPeakId
       ? (s.peaksCache.get(s.selectedRecordingId) ?? undefined)
       : undefined,
   );
