@@ -149,6 +149,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             database::prepare_database,
             library::create_library_folder,
+            library::trash_recordings,
             audio_export::finish_audio_export,
             compute_peaks,
             spectrogram::compute_spectrogram,

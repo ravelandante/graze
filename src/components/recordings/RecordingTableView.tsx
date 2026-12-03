@@ -13,11 +13,13 @@ import {
   ChevronUp,
   ChevronsUpDown,
   FileExclamationPoint,
+  TriangleAlert,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Recording, RecordingColumnVisibility, Scope } from "@types";
 import { isFilterActive } from "@lib/filterColumns";
 import { formatTime } from "@lib/format";
+import { TRASH_NAME } from "@lib/paths";
 import { useStore } from "@store";
 import { RecordingContextMenu } from "./RecordingContextMenu";
 import { useRecordingSelection } from "@hooks/useRecordingSelection";
@@ -79,27 +81,33 @@ function numericCol<K extends keyof Recording>(
   });
 }
 
+function TitleCell({ recording }: { recording: Recording }) {
+  const trashError = useStore((s) => s.trashErrors.get(recording.id));
+  return (
+    <p
+      className={`truncate ${recording.title ? "text-white" : "text-zinc-500"} flex gap-1`}
+    >
+      {recording.title ?? "No title"}
+      {recording.presence === "missing" && (
+        <span title="File missing">
+          <FileExclamationPoint color="#FFC107" size={16} />
+        </span>
+      )}
+      {trashError && (
+        <span title={`Could not move to the ${TRASH_NAME}: ${trashError}`}>
+          <TriangleAlert color="#F87171" size={16} />
+        </span>
+      )}
+    </p>
+  );
+}
+
 const columns = [
   col.accessor("title", {
     header: "Title",
     size: 200,
     minSize: 80,
-    cell: (info) => {
-      const value = info.getValue();
-      const isMissing = info.row.original.presence === "missing";
-      return (
-        <p
-          className={`truncate ${value ? "text-white" : "text-zinc-500"} flex gap-1`}
-        >
-          {value ?? "No title"}
-          {isMissing && (
-            <span title="File missing">
-              <FileExclamationPoint color="#FFC107" size={16} />
-            </span>
-          )}
-        </p>
-      );
-    },
+    cell: (info) => <TitleCell recording={info.row.original} />,
   }),
   textCol("fileName", "Filename", 200, 80, (v) => v),
   textCol("originator", "Device", 150, 60, (v) => v ?? "—"),

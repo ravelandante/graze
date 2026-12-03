@@ -19,6 +19,7 @@ function decisionFor(key: string, scope: Scope): RecordingStatus | null {
     if (key === "x") return "rejected";
   }
   if (scope.kind === "library" && key === "x") return "rejected";
+  if (scope.kind === "rejected" && key === "k") return "inbox";
   return null;
 }
 

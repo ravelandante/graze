@@ -250,6 +250,15 @@ export async function setRecordingsStatus(
   );
 }
 
+export async function deleteRecordings(ids: number[]): Promise<void> {
+  if (ids.length === 0) return;
+  const d = await getDb();
+  await d.execute(
+    "DELETE FROM recordings WHERE id IN (SELECT value FROM json_each(?))",
+    [JSON.stringify(ids)],
+  );
+}
+
 export async function fetchLibraryFolders(): Promise<LibraryFolder[]> {
   const d = await getDb();
   const rows = await d.select<

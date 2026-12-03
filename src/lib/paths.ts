@@ -1,3 +1,7 @@
+export const TRASH_NAME = navigator.userAgent.includes("Windows")
+  ? "Recycle Bin"
+  : "Trash";
+
 export function isWithinPaths(
   path: string,
   roots: Set<string>,

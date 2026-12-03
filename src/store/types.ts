@@ -38,6 +38,8 @@ export interface LibrarySlice {
   memberships: Map<number, Set<number>>;
   // recordingId → Set<collectionId> (inverse of memberships, computed on load)
   recordingMemberships: Map<number, Set<number>>;
+  // recordingId → why its file could not be moved to the Trash
+  trashErrors: Map<number, string>;
 
   loadAll: () => Promise<void>;
   reconcileLibrary: () => Promise<void>;
@@ -63,6 +65,7 @@ export interface LibrarySlice {
     ids: number[],
     status: RecordingStatus,
   ) => Promise<void>;
+  emptyRejected: () => Promise<void>;
   saveRecording: (updates: Partial<Recording>) => Promise<boolean>;
   normalizeRecording: () => Promise<void>;
   trimRecording: (start: number, end: number) => Promise<void>;

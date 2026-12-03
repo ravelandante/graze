@@ -17,7 +17,7 @@ pub fn is_audio_file(path: &Path) -> bool {
 
 // Recordings only come from library folders. Trims keep untrimmed originals in
 // Originals at a folder root, and they must not reappear as new recordings.
-fn is_in_library(path: &Path, roots: &[String]) -> bool {
+pub(crate) fn is_in_library(path: &Path, roots: &[String]) -> bool {
     roots.iter().any(|root| {
         path.strip_prefix(root).is_ok_and(|rest| {
             rest.components()

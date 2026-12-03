@@ -21,11 +21,13 @@ import {
   upsertRecordings,
   setRecordingsPresenceByPath,
   setRecordingsStatus as dbSetRecordingsStatus,
+  deleteRecordings,
   updateRecording,
   type RecordingInsert,
 } from "@lib/db";
 import { normalizeFile, trimFile, writeFileMetadata } from "@lib/audio";
 import {
+  TRASH_NAME,
   findOverlappingFolder,
   isWithinPaths,
   normalizeFolderPath,
@@ -336,6 +338,7 @@ export const createLibrarySlice: StateCreator<
   libraryFolders: [],
   memberships: new Map(),
   recordingMemberships: new Map(),
+  trashErrors: new Map(),
 
   loadAll: () =>
     reconcile(store, async () => {
@@ -551,10 +554,13 @@ export const createLibrarySlice: StateCreator<
         .map(({ id, status }) => [id, status]),
     );
     // Update first so a decision feels instant; the write is undone if it fails.
+    const trashErrors = new Map(get().trashErrors);
+    for (const id of ids) trashErrors.delete(id);
     set({
       recordings: get().recordings.map((r) =>
         targets.has(r.id) ? { ...r, status } : r,
       ),
+      trashErrors,
     });
     try {
       await dbSetRecordingsStatus(ids, status);
@@ -568,6 +574,73 @@ export const createLibrarySlice: StateCreator<
       flashStatus(store, `Could not update the recording. ${String(error)}`);
     }
   },
+
+  emptyRejected: () =>
+    // Queued with watcher events so the Trash moves are not seen as missing files.
+    reconcile(store, async () => {
+      const rejected = get().recordings.filter(
+        ({ status }) => status === "rejected",
+      );
+      if (rejected.length === 0) return;
+      const idsByPath = new Map(
+        rejected.map(({ id, filePath }) => [filePath, id]),
+      );
+      let results: { path: string; error: string | null }[];
+      try {
+        results = await invoke("trash_recordings", {
+          paths: rejected.map(({ filePath }) => filePath),
+          roots: get().libraryFolders.map(({ path }) => path),
+        });
+      } catch (error) {
+        flashStatus(store, `Could not empty Rejected. ${String(error)}`);
+        return;
+      }
+      const removed = new Set<number>();
+      const trashErrors = new Map<number, string>();
+      for (const { path, error } of results) {
+        const id = idsByPath.get(path);
+        if (id === undefined) continue;
+        if (error === null) removed.add(id);
+        else trashErrors.set(id, error);
+      }
+      try {
+        await deleteRecordings([...removed]);
+      } catch (error) {
+        // The files are already in the Trash, so the next scan marks them missing.
+        flashStatus(store, `Could not remove the rows. ${String(error)}`);
+        set({ trashErrors });
+        return;
+      }
+      set((state) => {
+        const memberships = new Map(
+          [...state.memberships].map(([collectionId, members]) => [
+            collectionId,
+            new Set([...members].filter((id) => !removed.has(id))),
+          ]),
+        );
+        const selectedIds = new Set(
+          [...state.selectedIds].filter((id) => !removed.has(id)),
+        );
+        return {
+          recordings: state.recordings.filter(({ id }) => !removed.has(id)),
+          memberships,
+          recordingMemberships: invertMemberships(memberships),
+          selectedIds,
+          ...(state.selectedRecordingId !== null &&
+          removed.has(state.selectedRecordingId)
+            ? { selectedRecordingId: null }
+            : {}),
+          trashErrors,
+        };
+      });
+      const moved = `Moved ${removed.size} recording${removed.size === 1 ? "" : "s"} to the ${TRASH_NAME}.`;
+      flashStatus(
+        store,
+        trashErrors.size === 0
+          ? moved
+          : `${moved} ${trashErrors.size} could not be moved.`,
+      );
+    }),
 
   saveRecording: (updates) => {
     const { selectedRecordingId } = get();

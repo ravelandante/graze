@@ -3,6 +3,7 @@ import { ColumnVisibilityMenu } from "./ColumnVisibilityMenu";
 import { FilterMenu } from "./filters/FilterMenu";
 import type { Recording, RecordingColumnVisibility } from "@types";
 import { RecordingTableView } from "./RecordingTableView";
+import { EmptyRejectedButton } from "./EmptyRejectedButton";
 import { loadSetting, saveSetting } from "@lib/settings";
 import { FILTER_COLUMNS } from "@lib/filterColumns";
 import { useStore } from "@store";
@@ -25,6 +26,7 @@ export function RecordingList({
 }: Props) {
   const searchQuery = useStore((s) => s.searchQuery);
   const setSearchQuery = useStore((s) => s.setSearchQuery);
+  const isRejected = useStore((s) => s.scope.kind === "rejected");
 
   const [columnVisibility, setColumnVisibility] =
     useState<RecordingColumnVisibility>(() =>
@@ -55,7 +57,8 @@ export function RecordingList({
       </div>
       <div className="px-3 py-1.5 border-b border-zinc-800 flex items-center gap-1">
         <FilterMenu />
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-1">
+          {isRejected && <EmptyRejectedButton />}
           <ColumnVisibilityMenu
             columns={TABLE_COLUMNS}
             visibility={columnVisibility}

@@ -1,5 +1,113 @@
+use crate::scan::is_in_library;
+use std::path::{Component, Path};
+
 // Created from Rust so the WebView does not need permission to create directories.
 #[tauri::command]
 pub async fn create_library_folder(path: String) -> Result<(), String> {
     std::fs::create_dir_all(&path).map_err(|e| e.to_string())
+}
+
+#[derive(serde::Serialize)]
+pub struct TrashResult {
+    path: String,
+    // None when the file is gone, whether it moved now or was already missing.
+    error: Option<String>,
+}
+
+fn trash_recording(path: &str, roots: &[String]) -> Result<(), String> {
+    let file = Path::new(path);
+    if file.components().any(|c| c == Component::ParentDir) || !is_in_library(file, roots) {
+        return Err("The file is not in a library folder.".into());
+    }
+    let offline = roots
+        .iter()
+        .filter(|root| file.starts_with(root))
+        .all(|root| !Path::new(root).is_dir());
+    if offline {
+        return Err("The library folder is offline.".into());
+    }
+    if !file.exists() {
+        return Ok(());
+    }
+    trash_context().delete(file).map_err(|e| e.to_string())
+}
+
+// Finder's AppleScript method needs automation permission and takes seconds
+// per file, which is too slow when emptying a large Rejected view.
+#[cfg(target_os = "macos")]
+fn trash_context() -> trash::TrashContext {
+    use trash::macos::{DeleteMethod, TrashContextExtMacos};
+    let mut context = trash::TrashContext::default();
+    context.set_delete_method(DeleteMethod::NsFileManager);
+    context
+}
+
+#[cfg(not(target_os = "macos"))]
+fn trash_context() -> trash::TrashContext {
+    trash::TrashContext::default()
+}
+
+fn trash_all(paths: Vec<String>, roots: &[String]) -> Vec<TrashResult> {
+    paths
+        .into_iter()
+        .map(|path| {
+            let error = trash_recording(&path, roots).err();
+            TrashResult { path, error }
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub async fn trash_recordings(
+    paths: Vec<String>,
+    roots: Vec<String>,
+) -> Result<Vec<TrashResult>, String> {
+    tauri::async_runtime::spawn_blocking(move || trash_all(paths, &roots))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn trashes_only_library_files() {
+        let library = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let kept = outside.path().join("outside.wav");
+        let rejected = library.path().join("rejected.wav");
+        fs::write(&kept, []).unwrap();
+        fs::write(&rejected, []).unwrap();
+        let roots = [library.path().to_str().unwrap().to_owned()];
+        let escape = format!("{}/../{}", roots[0], kept.display());
+        let paths = [
+            rejected.to_str().unwrap(),
+            library.path().join("gone.wav").to_str().unwrap(),
+            kept.to_str().unwrap(),
+            &escape,
+        ]
+        .map(String::from);
+
+        let errors: Vec<_> = trash_all(paths.to_vec(), &roots)
+            .into_iter()
+            .map(|r| r.error.is_some())
+            .collect();
+
+        assert_eq!(errors, [false, false, true, true]);
+        assert!(!rejected.exists());
+        assert!(kept.exists());
+    }
+
+    #[test]
+    fn keeps_files_in_offline_folders() {
+        let roots = ["/Volumes/Graze test card that is not mounted".to_owned()];
+        let path = format!("{}/take.wav", roots[0]);
+        let result = trash_all(vec![path], &roots);
+        assert_eq!(
+            result[0].error.as_deref(),
+            Some("The library folder is offline.")
+        );
+    }
 }
