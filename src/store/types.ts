@@ -62,6 +62,7 @@ export interface AudioSlice {
   // ids of recordings that have peaks stored in the DB
   hasPeaks: Set<number>;
   peaksCache: Map<number, number[][]>;
+  peakErrorId: number | null;
   loadPeaks: (id: number) => Promise<void>;
   startPeakComputation: (targets?: Recording[]) => void;
 }

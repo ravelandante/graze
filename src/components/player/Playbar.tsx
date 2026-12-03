@@ -54,16 +54,16 @@ export function Playbar({
       : undefined,
   );
   const loadPeaks = useStore((s) => s.loadPeaks);
-  const peaksReady = useStore(
-    (s) =>
-      s.selectedRecordingId == null ||
-      !s.hasPeaks.has(s.selectedRecordingId) ||
-      s.peaksCache.has(s.selectedRecordingId),
-  );
   const selectedId = recording?.id ?? null;
+  const recordingStatus = recording?.status;
+  const peakError = useStore(
+    (s) => selectedId != null && s.peakErrorId === selectedId,
+  );
   useEffect(() => {
-    if (selectedId != null) void loadPeaks(selectedId);
-  }, [selectedId, loadPeaks]);
+    if (selectedId != null && recordingStatus === "present") {
+      void loadPeaks(selectedId);
+    }
+  }, [selectedId, recordingStatus, loadPeaks]);
   const normalizeRecording = useStore((s) => s.normalizeRecording);
   const trimRecording = useStore((s) => s.trimRecording);
   const [expanded, setExpanded] = useState(false);
@@ -249,7 +249,14 @@ export function Playbar({
         }}
       >
         {recording && playbarMode === "waveform" ? (
-          peaksReady ? (
+          recording.status === "missing" ? (
+            <p
+              role="status"
+              className="grid h-full place-items-center text-xs text-zinc-400"
+            >
+              File missing
+            </p>
+          ) : peaks ? (
             <div
               style={{
                 height: waveformHeight,
@@ -274,11 +281,23 @@ export function Playbar({
                 }
               />
             </div>
+          ) : peakError ? (
+            <div className="grid h-full place-items-center">
+              <button
+                type="button"
+                onClick={() => void loadPeaks(recording.id)}
+                className="rounded bg-zinc-800 px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-700"
+              >
+                Retry waveform
+              </button>
+            </div>
           ) : (
             <div
-              style={{ height: displayHeight }}
-              className="animate-pulse rounded bg-zinc-800"
-            />
+              role="status"
+              className="h-full animate-pulse rounded bg-zinc-800"
+            >
+              <span className="sr-only">Preparing waveform</span>
+            </div>
           )
         ) : recording && playbarMode === "spectrogram" ? (
           <div

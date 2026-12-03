@@ -5,9 +5,9 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 interface Props {
   filePath: string;
   height?: number;
-  peaks?: number[][];
+  peaks: number[][];
   duration?: number;
-  audioEl?: HTMLAudioElement;
+  audioEl: HTMLAudioElement;
   onReady?: (ws: WaveSurfer) => void;
   channelCount?: number;
 }
@@ -24,27 +24,21 @@ export function Waveform({
   const containerRef = useRef<HTMLDivElement>(null);
   const wsRef = useRef<WaveSurfer | null>(null);
   const onReadyRef = useRef(onReady);
-  const peaksRef = useRef(peaks);
-  const durationRef = useRef(duration);
-  const audioElRef = useRef(audioEl);
   const heightRef = useRef(height);
-  const [loading, setLoading] = useState(true);
+  const [status, setStatus] = useState<"loading" | "ready" | "error">(
+    "loading",
+  );
   useEffect(() => {
     onReadyRef.current = onReady;
   }, [onReady]);
-  peaksRef.current = peaks;
-  durationRef.current = duration;
-  audioElRef.current = audioEl;
   heightRef.current = height;
 
   useEffect(() => {
     if (!containerRef.current) return;
     wsRef.current?.destroy();
-    setLoading(true);
+    setStatus("loading");
 
-    const peaks = peaksRef.current;
-    const duration = durationRef.current;
-    const media = audioElRef.current;
+    const url = convertFileSrc(filePath);
     const ws = WaveSurfer.create({
       container: containerRef.current,
       waveColor: "#71717a",
@@ -54,9 +48,10 @@ export function Waveform({
       barGap: 1,
       height: Math.floor(heightRef.current / channelCount),
       normalize: true,
-      url: convertFileSrc(filePath),
-      ...(media ? { media } : {}),
-      ...(peaks && duration != null ? { peaks, duration } : {}),
+      url,
+      media: audioEl,
+      peaks,
+      duration,
       ...(channelCount > 1
         ? {
             splitChannels: Array.from({ length: channelCount }, () => ({
@@ -69,20 +64,27 @@ export function Waveform({
     });
 
     ws.on("ready", () => {
-      setLoading(false);
-      const el = audioElRef.current;
-      if (el?.duration && el.currentTime > 0) {
-        ws.seekTo(el.currentTime / el.duration);
+      setStatus("ready");
+      if (
+        Number.isFinite(audioEl.duration) &&
+        audioEl.duration > 0 &&
+        audioEl.currentTime > 0
+      ) {
+        ws.seekTo(audioEl.currentTime / audioEl.duration);
       }
       onReadyRef.current?.(ws);
     });
+    ws.on("error", () =>
+      setStatus((current) => (current === "ready" ? current : "error")),
+    );
+    if (!duration && audioEl.src === url && audioEl.error) setStatus("error");
 
     wsRef.current = ws;
     return () => {
       ws.destroy();
       wsRef.current = null;
     };
-  }, [filePath, channelCount]);
+  }, [filePath, channelCount, peaks, duration, audioEl]);
 
   // Height changes re-render the existing instance instead of rebuilding it;
   // rAF-throttled so drag-resizing costs at most one redraw per frame.
@@ -95,8 +97,16 @@ export function Waveform({
 
   return (
     <div className="relative w-full" style={{ height }}>
-      {loading && (
+      {status === "loading" && (
         <div className="absolute inset-0 animate-pulse rounded bg-zinc-800" />
+      )}
+      {status === "error" && (
+        <p
+          role="status"
+          className="absolute inset-0 grid place-items-center text-xs text-zinc-400"
+        >
+          Waveform unavailable
+        </p>
       )}
       <div ref={containerRef} className="w-full" />
     </div>

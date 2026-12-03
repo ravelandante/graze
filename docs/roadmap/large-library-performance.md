@@ -9,7 +9,7 @@ Milestone in progress.
 - [x] [Fetch affected recording rows and patch the store](#refresh-only-affected-recordings)
 - [x] [Reuse known paths at startup and deduplicate overlapping folder listings](#skip-known-and-duplicate-paths-at-startup)
 - [x] [Share one bounded waveform queue](#share-one-bounded-waveform-queue)
-- [ ] Render the selected waveform from native peaks when they arrive.
+- [x] [Render the selected waveform from native peaks when they arrive](#render-the-waveform-from-native-peaks)
 - [ ] Track file versions for queued work and persisted peaks.
 - [ ] Batch bulk deletion and collection edits.
 
@@ -56,3 +56,9 @@ A Rust filesystem test verified that a known path and overlapping roots yield on
 Imports and selection share one two-job peak queue. Pending work for the selected recording gets the next available slot, and requests for a recording already queued, running, or cached avoid a duplicate computation. A running job checks the recording's path, size, and availability before publishing its result. Full file-version tracking is a separate step.
 
 A controlled IPC fixture verified the two-job limit across overlapping batches, selection priority, cached and missing files, cleanup after removal, stale results after a size change, and retry after failure. Frontend lint and the production build passed.
+
+## Render the waveform from native peaks
+
+The playbar shows a placeholder while peaks load and renders the waveform when they arrive. Playback keeps using the shared audio element. An unknown duration uses the audio element's metadata, and a failed peak load or computation offers a retry. A malformed saved peak array is regenerated through the shared queue.
+
+A headless Chromium fixture with real audio playback and mocked native peak responses verified playback before peaks arrived, preservation of playback position, unknown duration, malformed cache recovery, retry, missing-file recovery, and cache reuse. The fixture recorded zero waveform fetches and zero Web Audio decodes. Frontend lint and the production build passed.

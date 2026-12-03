@@ -13,6 +13,19 @@ function samePeakSource(a: Recording, b: Recording): boolean {
   return a.filePath === b.filePath && a.fileSizeBytes === b.fileSizeBytes;
 }
 
+function hasUsablePeaks(peaks: number[][] | null): peaks is number[][] {
+  return (
+    Array.isArray(peaks) &&
+    peaks.length > 0 &&
+    peaks.every(
+      (channel) =>
+        Array.isArray(channel) &&
+        channel.length > 0 &&
+        channel.every(Number.isFinite),
+    )
+  );
+}
+
 function cacheWithEviction(
   cache: Map<number, number[][]>,
   id: number,
@@ -36,6 +49,7 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
 ) => {
   const pending = new Map<number, Recording>();
   const active = new Map<number, Recording>();
+  const reading = new Set<number>();
   let indexedRecordings: Recording[] | undefined;
   let recordingsById = new Map<number, Recording>();
 
@@ -55,6 +69,16 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
 
   function canCompute(recording: Recording) {
     return isCurrentPeakSource(recording) && !get().hasPeaks.has(recording.id);
+  }
+
+  function reportPeakError(recording: Recording, err: unknown) {
+    console.warn(`Could not prepare waveform for ${recording.fileName}:`, err);
+    if (
+      get().selectedRecordingId === recording.id &&
+      isCurrentPeakSource(recording)
+    ) {
+      set({ peakErrorId: recording.id });
+    }
   }
 
   function processNext() {
@@ -80,10 +104,11 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
   }
 
   async function compute(recording: Recording) {
-    const { id, filePath, fileName } = recording;
+    const { id, filePath } = recording;
     try {
       const peaks = await invoke<number[][]>("compute_peaks", { filePath });
       if (!canCompute(recording)) return;
+      if (!hasUsablePeaks(peaks)) throw new Error("No waveform peaks returned");
       await savePeaks(id, peaks);
       if (!isCurrentPeakSource(recording)) return;
       set((state) => ({
@@ -93,7 +118,7 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
           : {}),
       }));
     } catch (err) {
-      console.warn(`Peak computation failed for ${fileName}:`, err);
+      reportPeakError(recording, err);
     } finally {
       active.delete(id);
       processNext();
@@ -103,9 +128,13 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
   return {
     hasPeaks: new Set<number>(),
     peaksCache: new Map<number, number[][]>(),
+    peakErrorId: null,
 
     loadPeaks: async (id) => {
-      const { peaksCache, hasPeaks, selectedRecordingId } = get();
+      const recording = getRecording(id);
+      if (recording?.status !== "present" || reading.has(id)) return;
+      const { peaksCache, hasPeaks, selectedRecordingId, peakErrorId } = get();
+      if (peakErrorId === id) set({ peakErrorId: null });
       const cached = peaksCache.get(id);
       if (cached) {
         set({
@@ -119,20 +148,33 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
         return;
       }
       if (!hasPeaks.has(id)) {
-        const recording = getRecording(id);
-        if (recording) get().startPeakComputation([recording]);
+        get().startPeakComputation([recording]);
         return;
       }
-      const peaks = await fetchPeaks(id);
-      if (!peaks) return;
-      set((state) => ({
-        peaksCache: cacheWithEviction(
-          state.peaksCache,
-          id,
-          peaks,
-          state.selectedRecordingId,
-        ),
-      }));
+      reading.add(id);
+      try {
+        const peaks = await fetchPeaks(id);
+        if (!isCurrentPeakSource(recording)) return;
+        if (!hasUsablePeaks(peaks)) {
+          const nextHasPeaks = new Set(get().hasPeaks);
+          nextHasPeaks.delete(id);
+          set({ hasPeaks: nextHasPeaks });
+          get().startPeakComputation([recording]);
+          return;
+        }
+        set((state) => ({
+          peaksCache: cacheWithEviction(
+            state.peaksCache,
+            id,
+            peaks,
+            state.selectedRecordingId,
+          ),
+        }));
+      } catch (err) {
+        reportPeakError(recording, err);
+      } finally {
+        reading.delete(id);
+      }
     },
 
     startPeakComputation: (targets?: Recording[]) => {
@@ -142,6 +184,9 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
         if (running && samePeakSource(recording, running)) continue;
         pending.set(recording.id, recording);
       }
+      const { peakErrorId } = get();
+      if (peakErrorId != null && pending.has(peakErrorId))
+        set({ peakErrorId: null });
       processNext();
     },
   };
