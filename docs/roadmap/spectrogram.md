@@ -5,7 +5,7 @@ Milestone in progress. Fixes the [known issue](../redesign.md#known-issues) that
 The spectrogram view used to create a hidden WaveSurfer instance attached to the shared audio element. It fetched the entire recording through the asset protocol, decoded it with `decodeAudioData`, and ran FFTs over the first channel on the main thread. A one-hour 48 kHz stereo recording decoded to about 1.4 GB in the WebView, and the download competed with playback for the asset protocol. Rust now computes a small, fixed-size spectrogram, and the frontend draws it onto a canvas.
 
 - [x] [Compute the spectrogram in Rust](#compute-the-spectrogram-in-rust)
-- [ ] [Load spectrograms for the selected recording](#load-spectrograms-for-the-selected-recording)
+- [x] [Load spectrograms for the selected recording](#load-spectrograms-for-the-selected-recording)
 - [ ] [Draw the spectrogram on a canvas](#draw-the-spectrogram-on-a-canvas)
 - [ ] [Verify long recordings](#verify-long-recordings)
 
@@ -31,6 +31,8 @@ Rust tests verified that a 1 kHz tone peaks in its mel band at full level, that 
 - Results for a stale file version or a deselected recording are discarded.
 
 **Verification.** Switching between recordings and modes issues one request per recording and file version, and replacing the file on disk refreshes the spectrogram.
+
+`loadSpectrogram` in `src/lib/spectrogram.ts` caches the four most recent results by path and file version and shares in-flight requests. The `useSpectrogram` hook keys on the recording's `fileVersion`, which the watcher and rescans update, so a replaced file is requested again. If Rust reports that the file changed mid-computation, the loader reads the current version and retries once, then caches the result under that version. Frontend lint, type checking, and the production build passed. The verification above runs in the app once the canvas view uses the hook.
 
 ## Draw the spectrogram on a canvas
 
