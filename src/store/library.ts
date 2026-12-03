@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { sep } from "@tauri-apps/api/path";
 import type { StateCreator, StoreApi } from "zustand";
 import type { Recording } from "@types";
 import {
@@ -67,6 +68,22 @@ async function refreshRecordingPaths(store: StoreApi<AppState>, paths: string[])
     return { recordings: merged };
   });
   return targets;
+}
+
+function isWithinPaths(path: string, roots: Set<string>, separator: string) {
+  if (roots.has(path)) return true;
+  let boundary = path.lastIndexOf(separator);
+  while (boundary >= 0) {
+    if (
+      roots.has(path.slice(0, boundary)) ||
+      roots.has(path.slice(0, boundary + 1))
+    ) {
+      return true;
+    }
+    if (boundary === 0) break;
+    boundary = path.lastIndexOf(separator, boundary - 1);
+  }
+  return false;
 }
 
 function invertMemberships(
@@ -169,6 +186,16 @@ async function editCollectionMembership(
   }
 }
 
+const libraryReconciliations = new WeakMap<StoreApi<AppState>, Promise<void>>();
+
+function reconcile(store: StoreApi<AppState>, task: () => Promise<void>) {
+  const previous = libraryReconciliations.get(store) ?? Promise.resolve();
+  // Each event reads the current filesystem after the preceding writes finish.
+  const next = previous.catch(() => undefined).then(task);
+  libraryReconciliations.set(store, next);
+  return next;
+}
+
 export const createLibrarySlice: StateCreator<
   AppState,
   [],
@@ -198,102 +225,118 @@ export const createLibrarySlice: StateCreator<
     });
   },
 
-  reconcileLibrary: async () => {
-    const folders = await fetchWatchedFolders();
-    set({ watchedFolders: folders });
+  reconcileLibrary: () =>
+    reconcile(store, async () => {
+      const folders = await fetchWatchedFolders();
+      set({ watchedFolders: folders });
 
-    if (folders.length > 0) {
-      await invoke("watch_paths", { paths: folders });
-      const metas = await invoke<RecordingInsert[]>("scan_folders", {
-        paths: folders,
-        knownPaths: get().recordings.map((r) => r.filePath),
-      });
-      for (const meta of metas) {
-        await insertRecording(meta);
+      if (folders.length > 0) {
+        await invoke("watch_paths", { paths: folders });
+        const metas = await invoke<RecordingInsert[]>("scan_folders", {
+          paths: folders,
+          knownPaths: get().recordings.map((r) => r.filePath),
+        });
+        for (const meta of metas) {
+          await insertRecording(meta);
+        }
+        await refreshRecordingPaths(
+          store,
+          metas.map((meta) => meta.filePath),
+        );
       }
-      await refreshRecordingPaths(store, metas.map((meta) => meta.filePath));
-    }
 
-    const recordings = get().recordings;
-    if (recordings.length === 0) return;
+      const recordings = get().recordings;
+      if (recordings.length === 0) return;
 
-    const versions = await get().checkPeakSources(recordings);
+      const versions = await get().checkPeakSources(recordings);
 
-    const nowMissingIds: number[] = [];
-    const nowPresentIds: number[] = [];
-    recordings.forEach((r, i) => {
-      if (!versions[i] && r.status !== "missing") nowMissingIds.push(r.id);
-      if (versions[i] && r.status === "missing") nowPresentIds.push(r.id);
-    });
-
-    await setRecordingsStatus(nowMissingIds, "missing");
-    await setRecordingsStatus(nowPresentIds, "present");
-
-    if (nowMissingIds.length > 0 || nowPresentIds.length > 0) {
-      const changed = new Map<number, "present" | "missing">();
-      nowMissingIds.forEach((id) => changed.set(id, "missing"));
-      nowPresentIds.forEach((id) => changed.set(id, "present"));
-      set({
-        recordings: get().recordings.map((r) =>
-          changed.has(r.id) ? { ...r, status: changed.get(r.id)! } : r,
-        ),
+      const nowMissingIds: number[] = [];
+      const nowPresentIds: number[] = [];
+      recordings.forEach((r, i) => {
+        if (!versions[i] && r.status !== "missing") nowMissingIds.push(r.id);
+        if (versions[i] && r.status === "missing") nowPresentIds.push(r.id);
       });
-    }
 
-    await get().startPeakComputation();
-  },
+      await setRecordingsStatus(nowMissingIds, "missing");
+      await setRecordingsStatus(nowPresentIds, "present");
 
-  addWatchedFolder: async (path) => {
-    await insertWatchedFolder(path);
-    const metas = await invoke<RecordingInsert[]>("scan_folder", { path });
-    for (const meta of metas) {
-      await insertRecording(meta);
-    }
-    await invoke("watch_paths", { paths: [path] });
-    const newOnes = await refreshRecordingPaths(
-      store,
-      metas.map((meta) => meta.filePath),
-    );
-    set({ watchedFolders: [...get().watchedFolders, path] });
-    await get().startPeakComputation(newOnes);
-  },
+      if (nowMissingIds.length > 0 || nowPresentIds.length > 0) {
+        const changed = new Map<number, "present" | "missing">();
+        nowMissingIds.forEach((id) => changed.set(id, "missing"));
+        nowPresentIds.forEach((id) => changed.set(id, "present"));
+        set({
+          recordings: get().recordings.map((r) =>
+            changed.has(r.id) ? { ...r, status: changed.get(r.id)! } : r,
+          ),
+        });
+      }
 
-  removeWatchedFolder: async (path) => {
-    await deleteWatchedFolder(path);
-    await invoke("unwatch_folder", { path });
-    set({ watchedFolders: get().watchedFolders.filter((f) => f !== path) });
-  },
+      await get().startPeakComputation();
+    }),
 
-  handleFilesAdded: (metas) => {
-    void (async () => {
+  addWatchedFolder: (path) =>
+    reconcile(store, async () => {
+      if (get().watchedFolders.includes(path)) return;
+      await invoke("watch_paths", { paths: [path] });
+      try {
+        await insertWatchedFolder(path);
+      } catch (error) {
+        await invoke("unwatch_folder", { path });
+        throw error;
+      }
+      set({ watchedFolders: [...get().watchedFolders, path] });
+      const metas = await invoke<RecordingInsert[]>("scan_folder", { path });
       for (const meta of metas) {
         await insertRecording(meta);
       }
       const paths = metas.map((meta) => meta.filePath);
       await setRecordingsStatusByPath(paths, "present");
-      const newOnes = await refreshRecordingPaths(store, paths);
-      await get().startPeakComputation(newOnes);
-    })().catch((err) => console.error("handleFilesAdded:", err));
-  },
+      await get().startPeakComputation(
+        await refreshRecordingPaths(store, paths),
+      );
+    }),
 
-  handleFilesRemoved: (paths) => {
-    void (async () => {
-      await setRecordingsStatusByPath(paths, "missing");
-      const removedPaths = new Set(paths);
+  removeWatchedFolder: (path) =>
+    reconcile(store, async () => {
+      await deleteWatchedFolder(path);
       set({
-        recordings: get().recordings.map((r) =>
-          removedPaths.has(r.filePath) ? { ...r, status: "missing" as const } : r,
+        watchedFolders: get().watchedFolders.filter(
+          (folder) => folder !== path,
         ),
       });
-    })().catch((err) => console.error("handleFilesRemoved:", err));
-  },
+      await invoke("unwatch_folder", { path });
+    }),
 
-  handleWaveformFilesChanged: (paths) => {
-    const changedPaths = new Set(paths);
-    const targets = get().recordings.filter(
-      (row) => row.status === "present" && changedPaths.has(row.filePath),
-    );
-    void get().startPeakComputation(targets);
+  reconcileWatchPaths: (paths) => {
+    void reconcile(store, async () => {
+      const separator = sep();
+      const roots = new Set(get().watchedFolders);
+      const affected = new Set(
+        paths.filter((path) => isWithinPaths(path, roots, separator)),
+      );
+      if (affected.size === 0) return;
+      const knownPaths = get()
+        .recordings.filter(({ filePath }) =>
+          isWithinPaths(filePath, affected, separator),
+        )
+        .map(({ filePath }) => filePath);
+      const changes = await invoke<{
+        recordings: RecordingInsert[];
+        presentPaths: string[];
+        missingPaths: string[];
+      }>("reconcile_watch_paths", { paths: [...affected], knownPaths });
+
+      for (const meta of changes.recordings) {
+        await insertRecording(meta);
+      }
+      await setRecordingsStatusByPath(changes.presentPaths, "present");
+      await setRecordingsStatusByPath(changes.missingPaths, "missing");
+      const targets = await refreshRecordingPaths(
+        store,
+        changes.presentPaths.concat(changes.missingPaths),
+      );
+      await get().startPeakComputation(targets);
+    }).catch((err) => console.error("Could not reconcile watched paths:", err));
   },
 
   createCollection: async (name) => {

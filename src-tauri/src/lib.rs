@@ -174,6 +174,7 @@ pub fn run() {
             scan::scan_folder,
             scan::scan_folders,
             scan::file_versions,
+            scan::reconcile_watch_paths,
             watcher::watch_paths,
             watcher::unwatch_folder,
         ])

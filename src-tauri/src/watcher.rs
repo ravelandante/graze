@@ -1,21 +1,19 @@
-use crate::metadata::{extract_metadata_sync, RecordingMeta};
 use crate::scan::is_audio_file;
-use notify::event::{ModifyKind, RenameMode};
-use notify::{EventKind, RecommendedWatcher, Watcher};
-use tauri::Emitter;
-use notify_debouncer_full::{new_debouncer, DebounceEventResult, DebouncedEvent, Debouncer, FileIdMap};
+use notify::event::ModifyKind;
+use notify::{recommended_watcher, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
-use std::path::PathBuf;
-use std::sync::Mutex;
-use std::time::Duration;
+use std::collections::BTreeSet;
+use std::sync::{mpsc, Mutex};
+use std::time::{Duration, Instant};
 use tauri::AppHandle;
+use tauri::Emitter;
 
 #[derive(Serialize, Clone)]
 struct FilePathsPayload {
     paths: Vec<String>,
 }
 
-pub struct WatcherState(pub Mutex<Option<Debouncer<RecommendedWatcher, FileIdMap>>>);
+pub struct WatcherState(pub Mutex<Option<RecommendedWatcher>>);
 
 impl Default for WatcherState {
     fn default() -> Self {
@@ -23,93 +21,63 @@ impl Default for WatcherState {
     }
 }
 
-fn handle_events(app: &AppHandle, events: Vec<DebouncedEvent>) {
-    let mut created: Vec<PathBuf> = Vec::new();
-    let mut removed: Vec<PathBuf> = Vec::new();
-    let mut changed: Vec<PathBuf> = Vec::new();
-
-    for event in &events {
-        let paths = &event.event.paths;
-        match event.event.kind {
-            EventKind::Create(_) => {
-                for p in paths {
-                    if is_audio_file(p) {
-                        created.push(p.clone());
-                    }
-                }
-            }
-            EventKind::Remove(_) => {
-                for p in paths {
-                    if is_audio_file(p) {
-                        removed.push(p.clone());
-                    }
-                }
-            }
-            EventKind::Modify(kind) if kind != ModifyKind::Name(RenameMode::From) => {
-                changed.extend(paths.iter().filter(|path| is_audio_file(path)).cloned());
-            }
-            _ => {}
-        }
-    }
-
-    created.sort();
-    created.dedup();
-    removed.sort();
-    removed.dedup();
-
-    if !created.is_empty() {
-        let metas: Vec<RecordingMeta> = created
-            .iter()
-            .filter_map(|p| p.to_str())
-            .filter_map(|s| extract_metadata_sync(s).ok())
-            .collect();
-        if !metas.is_empty() {
-            let _ = app.emit("library:files-added", &metas);
-        }
-    }
-
-    if !removed.is_empty() {
-        let paths: Vec<String> = removed
-            .iter()
-            .filter_map(|p| p.to_str().map(str::to_owned))
-            .collect();
-        let _ = app.emit("library:files-removed", FilePathsPayload { paths });
-    }
-
-    if !changed.is_empty() {
-        changed.sort();
-        changed.dedup();
-        let paths = changed
-            .iter()
-            .filter_map(|path| path.to_str().map(str::to_owned))
-            .collect();
-        let _ = app.emit("library:waveform-files-changed", FilePathsPayload { paths });
+fn extend_affected_paths(paths: &mut BTreeSet<String>, event: Event) {
+    let may_affect_subtrees = matches!(
+        event.kind,
+        EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_))
+    );
+    if may_affect_subtrees || event.kind.is_modify() || event.kind == EventKind::Any {
+        paths.extend(
+            event
+                .paths
+                .into_iter()
+                .filter(|path| may_affect_subtrees || is_audio_file(path))
+                .filter_map(|path| path.into_os_string().into_string().ok()),
+        );
     }
 }
 
 fn init_watcher_if_needed(
-    guard: &mut Option<Debouncer<RecommendedWatcher, FileIdMap>>,
+    guard: &mut Option<RecommendedWatcher>,
     app: &AppHandle,
 ) -> Result<(), String> {
     if guard.is_some() {
         return Ok(());
     }
+
+    let (send, receive) = mpsc::channel::<notify::Result<Event>>();
+    let watcher = recommended_watcher(send).map_err(|e| e.to_string())?;
     let app = app.clone();
-    *guard = Some(
-        new_debouncer(
-            Duration::from_millis(500),
-            None,
-            move |result: DebounceEventResult| match result {
-                Ok(events) => handle_events(&app, events),
-                Err(errors) => {
-                    for e in errors {
-                        eprintln!("Watch error: {e:?}");
+    std::thread::Builder::new()
+        .name("library-watch-events".into())
+        .spawn(move || {
+            // A rename debouncer can discard the old path after a queued create event.
+            // Batch raw path hints so reconciliation can still check that path.
+            while let Ok(first) = receive.recv() {
+                let deadline = Instant::now() + Duration::from_millis(500);
+                let mut paths = BTreeSet::new();
+                let mut next = Some(first);
+                while let Some(event) = next {
+                    match event {
+                        Ok(event) => extend_affected_paths(&mut paths, event),
+                        Err(error) => eprintln!("Watch error: {error:?}"),
                     }
+                    next = deadline
+                        .checked_duration_since(Instant::now())
+                        .and_then(|remaining| receive.recv_timeout(remaining).ok());
                 }
-            },
-        )
-        .map_err(|e| e.to_string())?,
-    );
+                if !paths.is_empty() {
+                    let _ = app.emit(
+                        "library:paths-changed",
+                        FilePathsPayload {
+                            paths: paths.into_iter().collect(),
+                        },
+                    );
+                }
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    *guard = Some(watcher);
     Ok(())
 }
 
@@ -121,13 +89,12 @@ pub async fn watch_paths(
 ) -> Result<(), String> {
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
     init_watcher_if_needed(&mut guard, &app)?;
-    let debouncer = guard.as_mut().unwrap();
+    let watcher = guard.as_mut().unwrap();
     for path in &paths {
         let p = std::path::Path::new(path);
         if p.exists() {
-            debouncer
-                .watcher()
-                .watch(p, notify::RecursiveMode::Recursive)
+            watcher
+                .watch(p, RecursiveMode::Recursive)
                 .map_err(|e| e.to_string())?;
         }
     }
@@ -140,10 +107,46 @@ pub async fn unwatch_folder(
     state: tauri::State<'_, WatcherState>,
 ) -> Result<(), String> {
     let mut guard = state.0.lock().map_err(|e| e.to_string())?;
-    if let Some(debouncer) = guard.as_mut() {
-        let _ = debouncer
-            .watcher()
-            .unwatch(std::path::Path::new(&path));
+    if let Some(watcher) = guard.as_mut() {
+        let path = std::path::Path::new(&path);
+        let _ = watcher.unwatch(path);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extend_affected_paths;
+    use notify::event::{AccessKind, ModifyKind, RenameMode};
+    use notify::{Event, EventKind};
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn includes_rename_endpoints_and_audio_changes() {
+        let mut affected = BTreeSet::new();
+        for (kind, paths) in [
+            (
+                EventKind::Modify(ModifyKind::Name(RenameMode::Both)),
+                &["from", "to"][..],
+            ),
+            (
+                EventKind::Modify(ModifyKind::Name(RenameMode::From)),
+                &["outside.wav"][..],
+            ),
+            (
+                EventKind::Modify(ModifyKind::Any),
+                &["edit.MP3", "notes.txt", "edit.MP3"][..],
+            ),
+            (EventKind::Access(AccessKind::Read), &["read.wav"][..]),
+        ] {
+            let event = paths
+                .iter()
+                .fold(Event::new(kind), |event, path| event.add_path(path.into()));
+            extend_affected_paths(&mut affected, event);
+        }
+        assert_eq!(
+            affected.into_iter().collect::<Vec<_>>(),
+            ["edit.MP3", "from", "outside.wav", "to"]
+        );
+    }
 }

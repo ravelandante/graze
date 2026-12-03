@@ -8,7 +8,7 @@ import {
 } from "react-resizable-panels";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useStore } from "./store";
-import { registerWatcherListeners } from "./lib/watcher";
+import { registerWatcherListener } from "./lib/watcher";
 import { isFilterActive, matchesFilter } from "./lib/filterColumns";
 import { CollectionSidebar } from "@components/collections/CollectionSidebar";
 import { RecordingList } from "@components/recordings/RecordingList";
@@ -27,11 +27,7 @@ export default function App() {
   const status = useStore((s) => s.status);
   const loadAll = useStore((s) => s.loadAll);
   const reconcileLibrary = useStore((s) => s.reconcileLibrary);
-  const handleFilesAdded = useStore((s) => s.handleFilesAdded);
-  const handleFilesRemoved = useStore((s) => s.handleFilesRemoved);
-  const handleWaveformFilesChanged = useStore(
-    (s) => s.handleWaveformFilesChanged,
-  );
+  const reconcileWatchPaths = useStore((s) => s.reconcileWatchPaths);
   const [startupAttempt, setStartupAttempt] = useState(0);
   const [startupError, setStartupError] = useState<string | null>(null);
 
@@ -40,11 +36,7 @@ export default function App() {
     let unlisten: (() => void) | null = null;
     async function setup() {
       try {
-        const stop = await registerWatcherListeners(
-          handleFilesAdded,
-          handleFilesRemoved,
-          handleWaveformFilesChanged,
-        );
+        const stop = await registerWatcherListener(reconcileWatchPaths);
         if (!active) {
           stop();
           return;
@@ -61,14 +53,7 @@ export default function App() {
       active = false;
       unlisten?.();
     };
-  }, [
-    loadAll,
-    reconcileLibrary,
-    handleFilesAdded,
-    handleFilesRemoved,
-    handleWaveformFilesChanged,
-    startupAttempt,
-  ]);
+  }, [loadAll, reconcileLibrary, reconcileWatchPaths, startupAttempt]);
 
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
     id: "graze-main",

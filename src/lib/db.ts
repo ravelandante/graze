@@ -230,10 +230,9 @@ export async function setRecordingsStatusByPath(
 ): Promise<void> {
   if (paths.length === 0) return;
   const d = await getDb();
-  const placeholders = paths.map(() => "?").join(",");
   await d.execute(
-    `UPDATE recordings SET status = ? WHERE file_path IN (${placeholders})`,
-    [status, ...paths],
+    "UPDATE recordings SET status = ? WHERE file_path IN (SELECT value FROM json_each(?))",
+    [status, JSON.stringify(paths)],
   );
 }
 

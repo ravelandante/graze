@@ -33,6 +33,7 @@ This roadmap captures the 14 correctness and performance findings from the Decem
 
 ### Medium — Reconcile watched folders after filesystem changes
 
+- **Status.** Complete. [Implementation and verification](roadmap/library-synchronization.md#reconcile-watched-folders-after-filesystem-changes)
 - **Issue.** The watcher handles create and remove events only, which leaves rename, move, and modification events uncovered. Adding a folder also scans before registering the watch, creating a gap in which new files can be missed. [Watcher](../src-tauri/src/watcher.rs#L25) · [Watch registration](../src/store/library.ts#L169)
 - **Fix.** Register the watch before scanning. Reconcile the current state of affected paths, including both sides of renames and changes involving subdirectories. Serialize updates so older events cannot overwrite newer state.
 - **Verification.** Exercise rename, move, overwrite, and subtree changes through the native watcher. Create a file during watch registration and confirm it appears exactly once.

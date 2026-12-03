@@ -1,4 +1,3 @@
-import type { RecordingInsert } from "@lib/db";
 import type { ColumnFilter } from "@lib/filterColumns";
 import type { Collection, Recording } from "@types";
 
@@ -32,9 +31,7 @@ export interface LibrarySlice {
   reconcileLibrary: () => Promise<void>;
   addWatchedFolder: (path: string) => Promise<void>;
   removeWatchedFolder: (path: string) => Promise<void>;
-  handleFilesAdded: (metas: RecordingInsert[]) => void;
-  handleFilesRemoved: (paths: string[]) => void;
-  handleWaveformFilesChanged: (paths: string[]) => void;
+  reconcileWatchPaths: (paths: string[]) => void;
   createCollection: (name: string) => Promise<void>;
   renameCollection: (id: number, name: string) => Promise<void>;
   deleteCollection: (id: number) => Promise<void>;
