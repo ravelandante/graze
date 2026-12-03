@@ -2,6 +2,8 @@
 
 Milestone not started. Part of the [redesign](../redesign.md#ingest).
 
+**Naming.** The UI calls this feature **Import**, not Ingest, for example the "Import…" button and its dialog. "Ingest" is only the milestone's working name.
+
 Copying files into a library folder in Finder always works. Ingest adds duplicate protection, which Finder cannot provide when a card is dumped twice before it is wiped.
 
 - [ ] [Copy new recordings from a source](#copy-new-recordings-from-a-source)
