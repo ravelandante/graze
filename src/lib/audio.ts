@@ -2,57 +2,140 @@ import { invoke } from "@tauri-apps/api/core";
 import { Command } from "@tauri-apps/plugin-shell";
 import { rename, remove } from "@tauri-apps/plugin-fs";
 
-// expects ffmpeg to be on PATH. In production we'd bundle it as a sidecar.
-async function ffmpeg(args: string[]): Promise<void> {
-  const output = await Command.create("ffmpeg", args).execute();
+async function runAudioTool(tool: "ffmpeg" | "ffprobe", args: string[]) {
+  const output = await Command.create(tool, args).execute();
   if (output.code !== 0) {
-    throw new Error(`ffmpeg exited ${output.code}: ${output.stderr}`);
+    throw new Error(`${tool} exited ${output.code}: ${output.stderr}`);
   }
+  return output;
+}
+
+async function ffmpeg(args: string[]) {
+  return runAudioTool("ffmpeg", ["-nostdin", ...args]);
+}
+
+interface AudioStream {
+  codec_name: string;
+  sample_rate: string;
+  channels: number;
+  bits_per_sample?: number;
+  bits_per_raw_sample?: string;
+}
+
+async function probeAudio(path: string): Promise<AudioStream> {
+  const result = await runAudioTool("ffprobe", [
+    "-v",
+    "error",
+    "-select_streams",
+    "a:0",
+    "-show_streams",
+    "-of",
+    "json",
+    path,
+  ]);
+  const { streams } = JSON.parse(result.stdout) as { streams: AudioStream[] };
+  const stream = streams[0];
+  if (
+    !stream?.codec_name ||
+    !(Number(stream.sample_rate) > 0) ||
+    !stream.channels
+  ) {
+    throw new Error(`Could not determine the audio format of ${path}`);
+  }
+  return stream;
+}
+
+function bitDepth(stream: AudioStream) {
+  return Number(stream.bits_per_raw_sample) || stream.bits_per_sample;
+}
+
+function exportCodec(input: AudioStream, outputPath: string) {
+  if (/\.mp3$/i.test(outputPath))
+    return { encoder: "libmp3lame", codec: "mp3" };
+  if (input.codec_name.startsWith("pcm_")) {
+    return {
+      encoder: input.codec_name,
+      codec: input.codec_name,
+      depth: bitDepth(input),
+    };
+  }
+  return { encoder: "pcm_s16le", codec: "pcm_s16le", depth: 16 };
+}
+
+const LOUDNESS_TARGET = "loudnorm=I=-23:TP=-2:LRA=7";
+
+function normalizationFilter(stderr: string) {
+  const statsMatch = stderr.match(/\{[^{}]*"input_i"[^{}]*\}/);
+  if (!statsMatch) return LOUDNESS_TARGET;
+
+  const stats = JSON.parse(statsMatch[0]) as Record<string, string>;
+  const measurements = [
+    { option: "measured_I", value: Number(stats.input_i), min: -99, max: 0 },
+    { option: "measured_TP", value: Number(stats.input_tp), min: -99, max: 99 },
+    { option: "measured_LRA", value: Number(stats.input_lra), min: 0, max: 99 },
+    {
+      option: "measured_thresh",
+      value: Number(stats.input_thresh),
+      min: -99,
+      max: 0,
+    },
+  ];
+  if (
+    !measurements.every(({ value, min, max }) => value >= min && value <= max)
+  ) {
+    return LOUDNESS_TARGET;
+  }
+  return [
+    LOUDNESS_TARGET,
+    ...measurements.map(({ option, value }) => `${option}=${value}`),
+    "linear=true",
+  ].join(":");
 }
 
 export async function normalizeFile(
   inputPath: string,
   outputPath: string,
 ): Promise<void> {
-  const pass1 = await Command.create("ffmpeg", [
-    "-i",
-    inputPath,
+  const input = await probeAudio(inputPath);
+  const { encoder, codec, depth } = exportCodec(input, outputPath);
+  const source = ["-i", inputPath, "-map", "0:a:0"];
+  const analysis = await ffmpeg([
+    ...source,
     "-af",
-    "loudnorm=I=-23:TP=-2:LRA=7:print_format=json",
+    `${LOUDNESS_TARGET}:print_format=json`,
     "-f",
     "null",
     "-",
-  ]).execute();
+  ]);
 
-  const statsMatch = pass1.stderr.match(/\{[\s\S]*"output_i"[\s\S]*?\}/);
-  if (!statsMatch) {
-    await ffmpeg([
-      "-i",
-      inputPath,
-      "-af",
-      "loudnorm=I=-23:TP=-2:LRA=7",
-      "-ar",
-      "48000",
-      outputPath,
-    ]);
-    return;
-  }
-
-  const stats = JSON.parse(statsMatch[0]) as Record<string, string>;
   await ffmpeg([
-    "-i",
-    inputPath,
+    ...source,
     "-af",
-    [
-      "loudnorm=I=-23:TP=-2:LRA=7",
-      `measured_I=${stats.input_i}`,
-      `measured_TP=${stats.input_tp}`,
-      `measured_LRA=${stats.input_lra}`,
-      `measured_thresh=${stats.input_thresh}`,
-      "linear=true",
-    ].join(":"),
+    normalizationFilter(analysis.stderr),
+    "-c:a",
+    encoder,
+    "-ar",
+    input.sample_rate,
+    "-n",
     outputPath,
   ]);
+
+  try {
+    const output = await probeAudio(outputPath);
+    if (
+      output.codec_name !== codec ||
+      output.sample_rate !== input.sample_rate ||
+      output.channels !== input.channels ||
+      (depth != null && bitDepth(output) !== depth)
+    ) {
+      throw new Error(
+        "Normalized output does not match the intended audio format",
+      );
+    }
+  } catch (error) {
+    await remove(outputPath);
+    throw error;
+  }
 }
 
 export async function writeFileMetadata(

@@ -56,6 +56,7 @@ This roadmap captures the 14 correctness and performance findings from the Decem
 
 ### Medium — Preserve the intended PCM format when normalizing
 
+- **Status.** Complete. [Implementation and verification](roadmap/audio-editing-playback-and-waveforms.md#preserve-the-intended-pcm-format-when-normalizing)
 - **Issue.** The tested two-pass command converted a 24-bit, 44.1 kHz WAV to 16-bit, 192 kHz. The fallback independently forces 48 kHz. [Normalize command](../src/lib/audio.ts#L12)
 - **Fix.** Set the output codec and sample rate from the source or an explicit export preset. Check that the analysis pass succeeded and verify the output format before reporting success.
 - **Verification.** Check codec, bit depth, sample rate, and loudness on representative inputs through both command paths.

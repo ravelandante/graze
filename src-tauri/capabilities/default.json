@@ -14,6 +14,12 @@
           "cmd": "ffmpeg",
           "args": true,
           "sidecar": false
+        },
+        {
+          "name": "ffprobe",
+          "cmd": "ffprobe",
+          "args": true,
+          "sidecar": false
         }
       ]
     },
