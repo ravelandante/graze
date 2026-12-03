@@ -3,8 +3,8 @@
 Milestone in progress. Part of the [redesign](../redesign.md#triage-loop).
 
 - [x] [Add sidebar scopes](#add-sidebar-scopes)
-- [ ] [Add keyboard triage](#add-keyboard-triage)
-- [ ] [Reduce the playback toggles](#reduce-the-playback-toggles)
+- [x] [Add keyboard triage](#add-keyboard-triage)
+- [x] [Reduce the playback toggles](#reduce-the-playback-toggles)
 - [ ] [Add the Rejected view and Empty rejected](#add-the-rejected-view-and-empty-rejected)
 - [ ] [Apply decisions to multiple selections](#apply-decisions-to-multiple-selections)
 
@@ -30,9 +30,11 @@ Triage uses the same table and detail layout. In the Inbox:
 
 ## Reduce the playback toggles
 
-Remove Auto-advance. The Library keeps Autoplay and Loop, and Level match joins them in a later milestone. The Inbox hides Autoplay because selection always plays there.
+Remove Auto-advance. The Library keeps Autoplay and Loop, and Level match joins them in a later milestone. The Inbox has its own Autoplay setting, on by default, because triage plays each selection.
 
-**Verification.** Autoplay on and off in the Library, Loop in both scopes, and selection-triggered playback in the Inbox regardless of the Autoplay setting.
+Auto-advance was removed in [Add keyboard triage](#add-keyboard-triage), together with the Inbox Autoplay setting, because playback must stop at the end of each recording during triage.
+
+**Verification.** Autoplay on and off in the Library and in the Inbox, each keeping its own setting, and Loop in both scopes.
 
 ## Add the Rejected view and Empty rejected
 

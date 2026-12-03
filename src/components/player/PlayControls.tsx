@@ -1,6 +1,5 @@
 import {
   CirclePlay,
-  ChevronsRight,
   Pause,
   Play,
   Repeat,
@@ -16,13 +15,11 @@ interface Props {
   audioEl: HTMLAudioElement;
   isPlaying: boolean;
   isLooping: boolean;
-  isAutoAdvance: boolean;
   isAutoplay: boolean;
   onTogglePlay: () => void;
   onStop: () => void;
   onNext: () => void;
   onToggleLoop: () => void;
-  onToggleAutoAdvance: () => void;
   onToggleAutoplay: () => void;
 }
 
@@ -31,13 +28,11 @@ export function PlayControls({
   audioEl,
   isPlaying,
   isLooping,
-  isAutoAdvance,
   isAutoplay,
   onTogglePlay,
   onStop,
   onNext,
   onToggleLoop,
-  onToggleAutoAdvance,
   onToggleAutoplay,
 }: Props) {
   const currentTime = useAudioTime(audioEl);
@@ -102,7 +97,7 @@ export function PlayControls({
         </button>
       </div>
 
-      {/* Autoplay + Auto-advance + Loop */}
+      {/* Autoplay + Loop */}
       <div className="flex-1 flex justify-end gap-1">
         <button
           onClick={onToggleAutoplay}
@@ -110,13 +105,6 @@ export function PlayControls({
           title="Autoplay"
         >
           <CirclePlay size={16} strokeWidth={1.5} />
-        </button>
-        <button
-          onClick={onToggleAutoAdvance}
-          className={`p-1.5 rounded ${isAutoAdvance ? "text-white" : "text-zinc-600 hover:text-zinc-400"}`}
-          title="Auto-advance"
-        >
-          <ChevronsRight size={16} strokeWidth={1.5} />
         </button>
         <button
           onClick={onToggleLoop}

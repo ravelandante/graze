@@ -69,6 +69,7 @@ export function RecordingContextMenu({
         }}
       />
       <div
+        role="menu"
         className={`${MENU_PANEL} fixed z-50`}
         style={{ left, top, minWidth: MENU_WIDTH }}
       >

@@ -20,12 +20,15 @@ export function useAudioPlayer() {
   const [isLooping, setIsLooping] = useState(() =>
     loadSetting("isLooping", false),
   );
-  const [isAutoAdvance, setIsAutoAdvance] = useState(() =>
-    loadSetting("isAutoAdvance", false),
-  );
-  const [isAutoplay, setIsAutoplay] = useState(() =>
+  const isInbox = useStore((state) => state.scope.kind === "inbox");
+  const [isLibraryAutoplay, setIsLibraryAutoplay] = useState(() =>
     loadSetting("isAutoplay", true),
   );
+  // Triage plays each selection by default, separately from the Library.
+  const [isInboxAutoplay, setIsInboxAutoplay] = useState(() =>
+    loadSetting("isInboxAutoplay", true),
+  );
+  const isAutoplay = isInbox ? isInboxAutoplay : isLibraryAutoplay;
 
   const queue = useRef<number[]>([]);
   const autoplay = useRef(isAutoplay);
@@ -69,10 +72,7 @@ export function useAudioPlayer() {
     const handlers = {
       playing: () => setIsPlaying(true),
       pause: handlePause,
-      ended: () => {
-        handlePause();
-        if (isAutoAdvance) playNext();
-      },
+      ended: handlePause,
       error: handlePause,
       emptied: handlePause,
     };
@@ -84,7 +84,7 @@ export function useAudioPlayer() {
         audio.removeEventListener(event, handler);
       }
     };
-  }, [audio, isAutoAdvance, playNext]);
+  }, [audio]);
 
   useLayoutEffect(() => {
     const shouldPlay = requestedId.current === selectedId || autoplay.current;
@@ -115,26 +115,24 @@ export function useAudioPlayer() {
     saveSetting("isLooping", !isLooping);
   }
 
-  function toggleAutoAdvance() {
-    setIsAutoAdvance(!isAutoAdvance);
-    saveSetting("isAutoAdvance", !isAutoAdvance);
-  }
-
   function toggleAutoplay() {
-    setIsAutoplay(!isAutoplay);
-    saveSetting("isAutoplay", !isAutoplay);
+    if (isInbox) {
+      setIsInboxAutoplay(!isInboxAutoplay);
+      saveSetting("isInboxAutoplay", !isInboxAutoplay);
+    } else {
+      setIsLibraryAutoplay(!isLibraryAutoplay);
+      saveSetting("isAutoplay", !isLibraryAutoplay);
+    }
   }
 
   return {
     isPlaying,
     isLooping,
-    isAutoAdvance,
     isAutoplay,
     togglePlay,
     stop,
     playNext,
     toggleLoop,
-    toggleAutoAdvance,
     toggleAutoplay,
     setPlaybackQueue,
     audioEl: audio,

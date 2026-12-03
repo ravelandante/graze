@@ -1,5 +1,11 @@
 import type { ColumnFilter } from "@lib/filterColumns";
-import type { Collection, LibraryFolder, Recording, Scope } from "@types";
+import type {
+  Collection,
+  LibraryFolder,
+  Recording,
+  RecordingStatus,
+  Scope,
+} from "@types";
 
 export interface UiSlice {
   selectedRecordingId: number | null;
@@ -52,6 +58,10 @@ export interface LibrarySlice {
   addRecordingsToCollection: (
     recordingIds: number[],
     collectionId: number,
+  ) => Promise<void>;
+  setRecordingsStatus: (
+    ids: number[],
+    status: RecordingStatus,
   ) => Promise<void>;
   saveRecording: (updates: Partial<Recording>) => Promise<boolean>;
   normalizeRecording: () => Promise<void>;

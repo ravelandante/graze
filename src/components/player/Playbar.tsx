@@ -20,13 +20,11 @@ interface Props {
   audioEl: HTMLAudioElement;
   isPlaying: boolean;
   isLooping: boolean;
-  isAutoAdvance: boolean;
   isAutoplay: boolean;
   onTogglePlay: () => void;
   onStop: () => void;
   onNext: () => void;
   onToggleLoop: () => void;
-  onToggleAutoAdvance: () => void;
   onToggleAutoplay: () => void;
 }
 
@@ -36,13 +34,11 @@ export function Playbar({
   audioEl,
   isPlaying,
   isLooping,
-  isAutoAdvance,
   isAutoplay,
   onTogglePlay,
   onStop,
   onNext,
   onToggleLoop,
-  onToggleAutoAdvance,
   onToggleAutoplay,
 }: Props) {
   const recording = useStore(
@@ -66,7 +62,9 @@ export function Playbar({
   }, [selectedId, recordingPresence, loadPeaks]);
   const normalizeRecording = useStore((s) => s.normalizeRecording);
   const trimRecording = useStore((s) => s.trimRecording);
-  const [expanded, setExpanded] = useState(false);
+  const [isExpandedChoice, setExpanded] = useState(false);
+  const isInbox = useStore((s) => s.scope.kind === "inbox");
+  const expanded = isInbox || isExpandedChoice;
   const [playbarMode, setPlaybarMode] = useState<"waveform" | "spectrogram">(
     () => loadSetting("playbarMode", "waveform"),
   );
@@ -233,20 +231,22 @@ export function Playbar({
             <AudioWaveform size={12} strokeWidth={1.5} />
           )}
         </button>
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            setExpanded((v) => !v);
-          }}
-          className="bg-zinc-900 border border-b-0 border-zinc-800 rounded-t px-2 py-0.5 text-zinc-600 hover:text-zinc-400 flex items-center"
-          title={expanded ? "Collapse waveform" : "Expand waveform"}
-        >
-          {expanded ? (
-            <ChevronDown size={12} strokeWidth={1.5} />
-          ) : (
-            <ChevronUp size={12} strokeWidth={1.5} />
-          )}
-        </button>
+        {!isInbox && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              setExpanded((v) => !v);
+            }}
+            className="bg-zinc-900 border border-b-0 border-zinc-800 rounded-t px-2 py-0.5 text-zinc-600 hover:text-zinc-400 flex items-center"
+            title={expanded ? "Collapse waveform" : "Expand waveform"}
+          >
+            {expanded ? (
+              <ChevronDown size={12} strokeWidth={1.5} />
+            ) : (
+              <ChevronUp size={12} strokeWidth={1.5} />
+            )}
+          </button>
+        )}
       </div>
 
       {/* Waveform row */}
@@ -350,13 +350,11 @@ export function Playbar({
         audioEl={audioEl}
         isPlaying={isPlaying}
         isLooping={isLooping}
-        isAutoAdvance={isAutoAdvance}
         isAutoplay={isAutoplay}
         onTogglePlay={onTogglePlay}
         onStop={onStop}
         onNext={onNext}
         onToggleLoop={onToggleLoop}
-        onToggleAutoAdvance={onToggleAutoAdvance}
         onToggleAutoplay={onToggleAutoplay}
       />
     </div>

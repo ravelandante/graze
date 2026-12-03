@@ -1,4 +1,11 @@
-import { useDeferredValue, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Group,
   Panel,
@@ -17,6 +24,7 @@ import { Playbar } from "@components/player/Playbar";
 import { FirstRunSetup } from "@components/setup/FirstRunSetup";
 import { SettingsModal } from "@components/settings/SettingsModal";
 import { useAudioPlayer } from "./hooks/useAudioPlayer";
+import { useTriageKeys } from "./hooks/useTriageKeys";
 
 export default function App() {
   const recordings = useStore((s) => s.recordings);
@@ -121,17 +129,25 @@ export default function App() {
   const {
     isPlaying,
     isLooping,
-    isAutoAdvance,
     isAutoplay,
     togglePlay,
     stop,
     playNext,
     toggleLoop,
-    toggleAutoAdvance,
     toggleAutoplay,
     setPlaybackQueue,
     audioEl,
   } = useAudioPlayer();
+
+  const displayedIds = useRef<number[]>([]);
+  const handleDisplayedIdsChange = useCallback(
+    (ids: number[]) => {
+      displayedIds.current = ids;
+      setPlaybackQueue(ids);
+    },
+    [setPlaybackQueue],
+  );
+  useTriageKeys(displayedIds, togglePlay);
 
   if (needsSetup) return <FirstRunSetup />;
 
@@ -171,7 +187,7 @@ export default function App() {
             <RecordingList
               visibleRecordings={visibleRecordings}
               hasSearchQuery={deferredSearchQuery.length > 0}
-              onDisplayedIdsChange={setPlaybackQueue}
+              onDisplayedIdsChange={handleDisplayedIdsChange}
             />
           </Panel>
           <Separator className="relative w-1 bg-zinc-800 hover:bg-zinc-600 transition-colors cursor-col-resize overflow-visible">
@@ -227,13 +243,11 @@ export default function App() {
         audioEl={audioEl}
         isPlaying={isPlaying}
         isLooping={isLooping}
-        isAutoAdvance={isAutoAdvance}
         isAutoplay={isAutoplay}
         onTogglePlay={togglePlay}
         onStop={stop}
         onNext={playNext}
         onToggleLoop={toggleLoop}
-        onToggleAutoAdvance={toggleAutoAdvance}
         onToggleAutoplay={toggleAutoplay}
       />
     </div>

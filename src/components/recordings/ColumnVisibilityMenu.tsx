@@ -28,7 +28,10 @@ export function ColumnVisibilityMenu({ columns, visibility, onChange }: Props) {
       {open && (
         <>
           <div className="fixed inset-0 z-20" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-7 z-50 bg-zinc-800 border border-zinc-700 rounded shadow-xl min-w-40">
+          <div
+            role="menu"
+            className="absolute right-0 top-7 z-50 bg-zinc-800 border border-zinc-700 rounded shadow-xl min-w-40"
+          >
             {columns.map((col) => {
               const visible = visibility[col.id] !== false;
               return (

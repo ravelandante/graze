@@ -6,6 +6,7 @@ import type {
   LibraryFolder,
   Recording,
   RecordingPresence,
+  RecordingStatus,
 } from "@types";
 
 let dbReady: Promise<Database> | undefined;
@@ -234,6 +235,18 @@ export async function setRecordingsPresenceByPath(
   await d.execute(
     "UPDATE recordings SET presence = ? WHERE file_path IN (SELECT value FROM json_each(?))",
     [presence, JSON.stringify(paths)],
+  );
+}
+
+export async function setRecordingsStatus(
+  ids: number[],
+  status: RecordingStatus,
+): Promise<void> {
+  if (ids.length === 0) return;
+  const d = await getDb();
+  await d.execute(
+    "UPDATE recordings SET status = ? WHERE id IN (SELECT value FROM json_each(?))",
+    [status, JSON.stringify(ids)],
   );
 }
 

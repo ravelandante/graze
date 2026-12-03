@@ -210,6 +210,21 @@ export function RecordingTableView({
   useLayoutEffect(() => {
     onDisplayedIdsChange(displayedIds);
   }, [displayedIds, onDisplayedIdsChange]);
+  const selectedRecordingId = useStore((s) => s.selectedRecordingId);
+  const selectedIndex =
+    selectedRecordingId === null
+      ? -1
+      : displayedIds.indexOf(selectedRecordingId);
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || selectedIndex === -1) return;
+    // Row i sits below the sticky header, which is one row tall.
+    const top = selectedIndex * ROW_HEIGHT;
+    const bottom = (selectedIndex + 2) * ROW_HEIGHT;
+    if (top < scroller.scrollTop) scroller.scrollTop = top;
+    else if (bottom > scroller.scrollTop + scroller.clientHeight)
+      scroller.scrollTop = bottom - scroller.clientHeight;
+  }, [selectedIndex]);
   const {
     selectedIds,
     handleClick,

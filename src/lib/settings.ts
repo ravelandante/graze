@@ -1,6 +1,6 @@
 type SettingMap = {
   isAutoplay: boolean;
-  isAutoAdvance: boolean;
+  isInboxAutoplay: boolean;
   isLooping: boolean;
   waveformHeight: number;
   tableColumnVisibility: Record<string, boolean>;

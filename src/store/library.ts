@@ -20,6 +20,7 @@ import {
   insertCollection,
   upsertRecordings,
   setRecordingsPresenceByPath,
+  setRecordingsStatus as dbSetRecordingsStatus,
   updateRecording,
   type RecordingInsert,
 } from "@lib/db";
@@ -541,6 +542,32 @@ export const createLibrarySlice: StateCreator<
 
   addRecordingsToCollection: (recordingIds, collectionId) =>
     editCollectionMembership(store, recordingIds, collectionId, true),
+
+  setRecordingsStatus: async (ids, status) => {
+    const targets = new Set(ids);
+    const previous = new Map(
+      get()
+        .recordings.filter(({ id }) => targets.has(id))
+        .map(({ id, status }) => [id, status]),
+    );
+    // Update first so a decision feels instant; the write is undone if it fails.
+    set({
+      recordings: get().recordings.map((r) =>
+        targets.has(r.id) ? { ...r, status } : r,
+      ),
+    });
+    try {
+      await dbSetRecordingsStatus(ids, status);
+    } catch (error) {
+      set({
+        recordings: get().recordings.map((r) => {
+          const before = previous.get(r.id);
+          return before ? { ...r, status: before } : r;
+        }),
+      });
+      flashStatus(store, `Could not update the recording. ${String(error)}`);
+    }
+  },
 
   saveRecording: (updates) => {
     const { selectedRecordingId } = get();
