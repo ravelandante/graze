@@ -82,15 +82,18 @@ export async function upsertRecordings(
        time_reference, bwf_description, recorded_at, duration_seconds, sample_rate,
        bit_depth, channels, format, file_size_bytes, file_version)
      SELECT
-       (SELECT id FROM library_folders f
-        WHERE substr(value ->> '$.filePath', 1, length(f.path) + 1) = f.path || ?2),
+       f.id,
        value ->> '$.filePath', value ->> '$.fileName', value ->> '$.title',
        value ->> '$.artist', value ->> '$.notes', value ->> '$.originator',
        value ->> '$.originatorReference', value ->> '$.timeReference',
        value ->> '$.bwfDescription', value ->> '$.recordedAt', value ->> '$.durationSeconds',
        value ->> '$.sampleRate', value ->> '$.bitDepth', value ->> '$.channels',
        value ->> '$.format', value ->> '$.fileSizeBytes', value ->> '$.fileVersion'
-     FROM json_each(?1) WHERE true
+     FROM json_each(?1)
+     -- Library folders never overlap, so each path joins at most one folder.
+     JOIN library_folders f
+       ON substr(value ->> '$.filePath', 1, length(f.path) + 1) = f.path || ?2
+     WHERE true
      ON CONFLICT(file_path) DO UPDATE SET
        library_folder_id = excluded.library_folder_id,
        file_name = excluded.file_name,
@@ -222,14 +225,6 @@ export async function savePeaks(
   );
 }
 
-export async function deleteRecordings(ids: number[]): Promise<void> {
-  const d = await getDb();
-  await d.execute(
-    "DELETE FROM recordings WHERE id IN (SELECT value FROM json_each(?))",
-    [JSON.stringify(ids)],
-  );
-}
-
 export async function setRecordingsPresenceByPath(
   paths: string[],
   presence: RecordingPresence,
@@ -262,21 +257,6 @@ export async function insertLibraryFolder(
     [path, isDefault ? 1 : 0],
   );
   return { id: lastInsertId!, path, isDefault };
-}
-
-// Adopts rows that were imported from inside the folder before it was added.
-export async function claimRecordings(
-  folder: LibraryFolder,
-): Promise<string[]> {
-  const d = await getDb();
-  const rows = await d.select<{ filePath: string }[]>(
-    `UPDATE recordings SET library_folder_id = ?1
-     WHERE library_folder_id IS NULL
-       AND substr(file_path, 1, length(?2) + 1) = ?2 || ?3
-     RETURNING file_path AS filePath`,
-    [folder.id, folder.path, sep()],
-  );
-  return rows.map((row) => row.filePath);
 }
 
 export async function fetchFolderRecordingIds(

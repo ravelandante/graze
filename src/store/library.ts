@@ -4,14 +4,12 @@ import type { StateCreator, StoreApi } from "zustand";
 import type { Recording } from "@types";
 import {
   setCollectionMembership,
-  deleteRecordings,
   deleteCollection as dbDeleteCollection,
   renameCollection as dbRenameCollection,
   fetchCollections,
   fetchMemberships,
   fetchLibraryFolders,
   insertLibraryFolder,
-  claimRecordings,
   fetchFolderRecordingIds,
   deleteLibraryFolder,
   setDefaultLibraryFolder as dbSetDefaultLibraryFolder,
@@ -65,7 +63,7 @@ async function scanRecordings(
   store: StoreApi<AppState>,
   paths: string[],
   known: Recording[],
-  { force = false, allWaveforms = false } = {},
+  { allWaveforms = false } = {},
 ) {
   const changes = await invoke<{
     recordings: RecordingInsert[];
@@ -80,7 +78,6 @@ async function scanRecordings(
         { fileVersion, missing: presence === "missing" },
       ]),
     ),
-    force,
   });
   const affected = [
     ...changes.recordings.map(({ filePath }) => filePath),
@@ -399,7 +396,6 @@ export const createLibrarySlice: StateCreator<
         throw error;
       }
       set({ libraryFolders: [...get().libraryFolders, folder] });
-      await refreshRecordingPaths(store, await claimRecordings(folder));
       const known = get().recordings.filter(({ filePath }) =>
         isWithinPaths(filePath, roots, separator),
       );
@@ -481,7 +477,6 @@ export const createLibrarySlice: StateCreator<
         recordings: await fetchRecordings(),
       });
       await invoke("watch_paths", { paths: [folderPath] });
-      await refreshRecordingPaths(store, await claimRecordings(relocated));
       const known = get().recordings.filter(
         (recording) => recording.libraryFolderId === id,
       );
@@ -534,53 +529,11 @@ export const createLibrarySlice: StateCreator<
     });
   },
 
-  removeRecording: (ids) =>
-    reconcile(store, async () => {
-      if (ids.length === 0) return;
-      const idSet = new Set(ids);
-      const previousStatus = get().status;
-      const failureMessage = "Could not remove recordings.";
-      try {
-        await deleteRecordings([...idSet]);
-      } catch (error) {
-        const status = `${failureMessage} ${String(error)}`;
-        set({ status });
-        setTimeout(() => {
-          if (get().status === status) set({ status: null });
-        }, 5000);
-        return;
-      }
-      set({
-        ...withoutRecordings(get(), idSet),
-        ...(previousStatus?.startsWith(failureMessage) &&
-        get().status === previousStatus
-          ? { status: null }
-          : {}),
-      });
-    }),
-
   toggleCollectionMembership: (recordingIds, collectionId, isMember) =>
     editCollectionMembership(store, recordingIds, collectionId, !isMember),
 
   addRecordingsToCollection: (recordingIds, collectionId) =>
     editCollectionMembership(store, recordingIds, collectionId, true),
-
-  importRecordings: (filePaths) =>
-    reconcile(store, async () => {
-      const paths = new Set(filePaths);
-      const known = get().recordings.filter(({ filePath }) =>
-        paths.has(filePath),
-      );
-      set({
-        status: `Importing ${paths.size} file${paths.size !== 1 ? "s" : ""}…`,
-      });
-      try {
-        await scanRecordings(store, [...paths], known, { force: true });
-        set({ status: null });
-      } catch (error) {
-        set({ status: "Import failed: " + String(error) });
-      }
-    }),
 
   saveRecording: (updates) => {
     const { selectedRecordingId } = get();

@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronRight, Trash2 } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import { useStore } from "@store";
 import {
   MENU_ITEM,
-  MENU_ITEM_DANGER,
   MENU_ITEM_MUTED,
   MENU_PANEL,
   MenuSeparator,
@@ -34,11 +33,10 @@ export function RecordingContextMenu({
   const toggleCollectionMembership = useStore(
     (s) => s.toggleCollectionMembership,
   );
-  const removeRecording = useStore((s) => s.removeRecording);
 
   const [showCollections, setShowCollections] = useState(false);
 
-  const rootHeight = ITEM_HEIGHT * 2 + 1; // items + separator
+  const rootHeight = ITEM_HEIGHT;
   const collectionHeight = showCollections
     ? (collections.length || 1) * ITEM_HEIGHT + ITEM_HEIGHT + 1 // items + back row + separator
     : rootHeight;
@@ -89,22 +87,6 @@ export function RecordingContextMenu({
                 strokeWidth={1.5}
                 className="shrink-0 text-zinc-500"
               />
-            </button>
-            <MenuSeparator />
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                removeRecording(recordingIds);
-                onClose();
-              }}
-              className={`${MENU_ITEM_DANGER} flex items-center justify-between gap-3`}
-            >
-              <span>
-                {recordingIds.length > 1
-                  ? `Remove ${recordingIds.length} from library`
-                  : "Remove from library"}
-              </span>
-              <Trash2 size={12} strokeWidth={1.5} className="shrink-0" />
             </button>
           </>
         ) : (

@@ -3,7 +3,7 @@ export type RecordingPresence = "present" | "missing" | "offline";
 
 export interface Recording {
   id: number;
-  libraryFolderId: number | null;
+  libraryFolderId: number;
   filePath: string;
   fileName: string;
   title: string | null;

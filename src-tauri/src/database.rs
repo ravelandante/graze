@@ -56,7 +56,7 @@ async fn create_schema(connection: &mut SqliteConnection) -> Result<(), sqlx::Er
             ON library_folders (is_default) WHERE is_default = 1;
         CREATE TABLE recordings (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            library_folder_id INTEGER REFERENCES library_folders(id) ON DELETE CASCADE,
+            library_folder_id INTEGER NOT NULL REFERENCES library_folders(id) ON DELETE CASCADE,
             file_path TEXT UNIQUE NOT NULL,
             file_name TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'inbox'
@@ -182,13 +182,17 @@ mod tests {
         block_on(async {
             migrate(&path).await.unwrap();
             let mut connection = open(&path).await;
-            sqlx::query("INSERT INTO recordings (file_path, file_name) VALUES ('/a.wav', 'a.wav')")
+            sqlx::raw_sql(
+                "INSERT INTO library_folders (path) VALUES ('/library');
+                 INSERT INTO recordings (library_folder_id, file_path, file_name)
+                 VALUES (1, '/library/a.wav', 'a.wav');",
+            )
                 .execute(&mut connection)
                 .await
                 .unwrap();
             migrate(&path).await.unwrap();
             let row: (String, String) = sqlx::query_as(
-                "SELECT status, presence FROM recordings WHERE file_path = '/a.wav'",
+                "SELECT status, presence FROM recordings WHERE file_path = '/library/a.wav'",
             )
             .fetch_one(&mut connection)
             .await

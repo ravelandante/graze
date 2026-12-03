@@ -1,12 +1,12 @@
 # Foundation
 
-Milestone in progress. Part of the [redesign](../redesign.md#foundation).
+Milestone complete. Part of the [redesign](../redesign.md#foundation).
 
 - [x] [Start a fresh schema](#start-a-fresh-schema)
 - [x] [Add library folders](#add-library-folders)
 - [x] [Add first-run setup](#add-first-run-setup)
 - [x] [Add the Settings window](#add-the-settings-window)
-- [ ] [Remove the import entry points and Remove from library](#remove-the-import-entry-points-and-remove-from-library)
+- [x] [Remove the import entry points and Remove from library](#remove-the-import-entry-points-and-remove-from-library)
 
 ## Start a fresh schema
 

@@ -1,10 +1,6 @@
 import { useState } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
-import { readDir } from "@tauri-apps/plugin-fs";
-import { join } from "@tauri-apps/api/path";
 import { ColumnVisibilityMenu } from "./ColumnVisibilityMenu";
 import { FilterMenu } from "./filters/FilterMenu";
-import { ImportMenu } from "./ImportMenu";
 import type { Recording, RecordingColumnVisibility } from "@types";
 import { RecordingTableView } from "./RecordingTableView";
 import { loadSetting, saveSetting } from "@lib/settings";
@@ -29,8 +25,6 @@ export function RecordingList({
 }: Props) {
   const searchQuery = useStore((s) => s.searchQuery);
   const setSearchQuery = useStore((s) => s.setSearchQuery);
-  const importRecordings = useStore((s) => s.importRecordings);
-  const setStatus = useStore((s) => s.setStatus);
 
   const [columnVisibility, setColumnVisibility] =
     useState<RecordingColumnVisibility>(() =>
@@ -48,32 +42,6 @@ export function RecordingList({
     saveSetting("tableColumnVisibility", next);
   }
 
-  async function handleImport() {
-    const paths = await open({
-      multiple: true,
-      filters: [{ name: "Audio", extensions: ["wav", "mp3"] }],
-    });
-    if (!paths) return;
-    await importRecordings(Array.isArray(paths) ? paths : [paths]);
-  }
-
-  async function handleImportFolder() {
-    const folder = await open({ directory: true });
-    if (!folder || typeof folder !== "string") return;
-    const entries = await readDir(folder);
-    const filePaths = await Promise.all(
-      entries
-        .filter((e) => e.isFile && /\.(wav|mp3)$/i.test(e.name))
-        .map((e) => join(folder, e.name)),
-    );
-    if (filePaths.length === 0) {
-      setStatus("No audio files found in folder");
-      setTimeout(() => setStatus(null), 3000);
-      return;
-    }
-    await importRecordings(filePaths);
-  }
-
   return (
     <div className="flex flex-col h-full w-full">
       <div className="px-3 py-2 border-b border-zinc-800 flex gap-2 items-center">
@@ -83,10 +51,6 @@ export function RecordingList({
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Search recordings…"
           className="flex-1 min-w-0 bg-zinc-800 text-sm text-white placeholder-zinc-500 px-3 py-1.5 rounded focus:outline-none focus:ring-1 focus:ring-zinc-500"
-        />
-        <ImportMenu
-          onImport={handleImport}
-          onImportFolder={handleImportFolder}
         />
       </div>
       <div className="px-3 py-1.5 border-b border-zinc-800 flex items-center gap-1">

@@ -15,13 +15,15 @@ pub fn is_audio_file(path: &Path) -> bool {
     )
 }
 
-// Trims keep untrimmed originals here, and they must not reappear as new recordings.
-fn is_in_originals(path: &Path, roots: &[String]) -> bool {
+// Recordings only come from library folders. Trims keep untrimmed originals in
+// Originals at a folder root, and they must not reappear as new recordings.
+fn is_in_library(path: &Path, roots: &[String]) -> bool {
     roots.iter().any(|root| {
-        path.strip_prefix(root)
-            .ok()
-            .and_then(|rest| rest.components().next())
-            .is_some_and(|first| first.as_os_str().eq_ignore_ascii_case("Originals"))
+        path.strip_prefix(root).is_ok_and(|rest| {
+            rest.components()
+                .next()
+                .is_none_or(|first| !first.as_os_str().eq_ignore_ascii_case("Originals"))
+        })
     })
 }
 
@@ -35,7 +37,7 @@ fn audio_paths<'a>(
             WalkDir::new(folder)
                 .follow_links(true)
                 .into_iter()
-                .filter_entry(move |entry| !is_in_originals(entry.path(), roots))
+                .filter_entry(move |entry| is_in_library(entry.path(), roots))
         })
         .filter_map(Result::ok)
         .filter(|entry| entry.file_type().is_file() && is_audio_file(entry.path()))
@@ -61,15 +63,14 @@ fn inspect_recordings(
     paths: Vec<String>,
     roots: &[String],
     known: HashMap<String, KnownRecording>,
-    force: bool,
 ) -> RecordingChanges {
     let mut explicit = Vec::new();
     let mut folders = Vec::new();
     for path in paths {
-        if is_in_originals(Path::new(&path), roots) {
+        if !is_in_library(Path::new(&path), roots) {
             continue;
         }
-        if !force && Path::new(&path).is_dir() {
+        if Path::new(&path).is_dir() {
             folders.push(path);
         } else if is_audio_file(Path::new(&path)) {
             explicit.push(path);
@@ -105,7 +106,7 @@ fn inspect_recordings(
 
         let version = file_version::from_metadata(&metadata);
         let stored = prior.and_then(|row| row.file_version.as_ref());
-        if force || stored.is_none() || stored != version.as_ref() {
+        if stored.is_none() || stored != version.as_ref() {
             if let Ok(recording) = extract_metadata_sync(&path) {
                 changes.recordings.push(recording);
                 continue;
@@ -123,9 +124,8 @@ pub async fn scan_recordings(
     paths: Vec<String>,
     roots: Vec<String>,
     known: HashMap<String, KnownRecording>,
-    force: bool,
 ) -> Result<RecordingChanges, String> {
-    tauri::async_runtime::spawn_blocking(move || inspect_recordings(paths, &roots, known, force))
+    tauri::async_runtime::spawn_blocking(move || inspect_recordings(paths, &roots, known))
         .await
         .map_err(|e| e.to_string())
 }
@@ -173,7 +173,8 @@ mod tests {
                 },
             )])
         };
-        let first = inspect_recordings(folders.to_vec(), &[], known_recording(), false);
+        let roots = [folders[0].clone()];
+        let first = inspect_recordings(folders.to_vec(), &roots, known_recording());
         assert_eq!(first.recordings.len(), 1);
         assert_eq!(first.recordings[0].file_path, new.to_str().unwrap());
 
@@ -182,7 +183,7 @@ mod tests {
         replacement[40] += 2;
         replacement.extend([42, 0]);
         fs::write(&known, replacement).unwrap();
-        let changed = inspect_recordings(vec![], &[], known_recording(), false);
+        let changed = inspect_recordings(vec![], &roots, known_recording());
         assert_eq!(changed.recordings.len(), 1);
         assert_eq!(changed.recordings[0].file_path, known_path);
         assert_eq!(changed.recordings[0].file_size_bytes, Some(48));
@@ -203,7 +204,7 @@ mod tests {
             [&old, &new, &destination]
                 .map(|path| path.to_str().unwrap().to_owned())
                 .to_vec(),
-            &[],
+            &[folder.path().to_str().unwrap().to_owned()],
             HashMap::from([(
                 source.to_str().unwrap().to_owned(),
                 KnownRecording {
@@ -211,7 +212,6 @@ mod tests {
                     missing: false,
                 },
             )]),
-            false,
         );
 
         assert_eq!(changes.missing_paths, [source.to_str().unwrap()]);
@@ -242,7 +242,6 @@ mod tests {
             vec![root.clone(), originals.to_str().unwrap().to_owned()],
             &[root],
             HashMap::new(),
-            false,
         );
 
         let mut found: Vec<_> = changes
@@ -261,5 +260,24 @@ mod tests {
             found,
             ["2026/12/deep.wav", "2026/Originals/kept.wav", "take.wav"]
         );
+    }
+
+    #[test]
+    fn ignores_paths_outside_every_library_folder() {
+        let folder = tempfile::tempdir().unwrap();
+        let library = folder.path().join("Library");
+        let outside = folder.path().join("Library copy");
+        fs::create_dir_all(&library).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(library.join("inside.wav"), WAV).unwrap();
+        fs::write(outside.join("outside.wav"), WAV).unwrap();
+        let changes = inspect_recordings(
+            [folder.path(), &outside, &outside.join("outside.wav")]
+                .map(|path| path.to_str().unwrap().to_owned())
+                .to_vec(),
+            &[library.to_str().unwrap().to_owned()],
+            HashMap::new(),
+        );
+        assert!(changes.recordings.is_empty());
     }
 }
