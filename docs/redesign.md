@@ -74,7 +74,7 @@ Carried over from the [audit roadmap](roadmap.md#issues):
 - **Playhead stutter on playback start.** Worked around by smoothing the waveform playhead. Native playback would fix it properly.
 - **Playback interruption when switching views.** Fixed.
 - **Spectrogram downloads and decodes the whole file.** Its WaveSurfer instance fetches the entire recording through the asset protocol and decodes it in the WebView. On long recordings this costs memory and may starve the playing audio element of data. Computing the spectrogram data in Rust, like the waveform peaks, would avoid both.
-- **White space when overscrolling.** Still open.
+- **White space when overscrolling.** Fixed.
 
 ## Milestones
 

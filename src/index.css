@@ -13,6 +13,14 @@ body,
   margin: 0;
 }
 
+/* The page never scrolls, but macOS still rubber-bands it and reveals the
+   unstyled background. */
+html,
+body {
+  overscroll-behavior: none;
+  background-color: var(--color-zinc-900);
+}
+
 ::-webkit-scrollbar {
   width: 4px;
   height: 4px;
