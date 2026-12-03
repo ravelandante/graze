@@ -6,6 +6,9 @@ import { useStore } from "@store";
 
 type Trim = Pick<Recording, "trimStart" | "trimEnd">;
 
+// Seeking rounds the position, so a stop at the trim end can read just short of it.
+const END_TOLERANCE = 0.01;
+
 function playbackBounds(audio: HTMLAudioElement, { trimStart, trimEnd }: Trim) {
   const duration = Number.isFinite(audio.duration) ? audio.duration : Infinity;
   if (
@@ -68,7 +71,7 @@ export function useAudioPlayer() {
     if (
       audio.ended ||
       audio.currentTime < start ||
-      (end != null && audio.currentTime >= end)
+      (end != null && audio.currentTime >= end - END_TOLERANCE)
     ) {
       audio.currentTime = start;
     }
@@ -133,7 +136,7 @@ export function useAudioPlayer() {
       )
         return;
       const remaining = end - audio.currentTime;
-      if (remaining <= 0) {
+      if (remaining <= END_TOLERANCE) {
         finishPlayback();
       } else {
         endTimer = setTimeout(
