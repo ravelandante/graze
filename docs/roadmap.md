@@ -79,7 +79,8 @@ This roadmap captures the 14 correctness and performance findings from the Decem
 
 ### High for large libraries — Virtualize the recordings table
 
-- **Issue.** Every filtered row is rendered. Search recomputes on each keystroke and column resizing updates React state on every mousemove, so both can redraw thousands of rows. [Search](../src/App.tsx#L55) · [Table](../src/components/recordings/RecordingTableView.tsx#L169) · [Virtualization plan](plans/03-table-virtualization.md)
+- **Status.** In progress. Row virtualization is complete. [Implementation and verification](roadmap/large-library-performance.md#virtualize-recording-rows)
+- **Issue.** The table used to render every filtered row. Search still recomputes on each keystroke, and column resizing updates React state on every mousemove. [Search](../src/App.tsx#L55) · [Table](../src/components/recordings/RecordingTableView.tsx)
 - **Fix.** Virtualize rows, defer filtering, and apply column sizing through shared CSS variables or frame-throttled updates.
 - **Verification.** Measure rendered row count, typing latency, and resize responsiveness on a representative large library. Check sorting, range selection, and drag-to-collection after virtualization.
 

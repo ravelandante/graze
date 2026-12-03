@@ -7,4 +7,4 @@ The [audit roadmap](../roadmap.md) describes each finding and its verification c
 | [Data integrity and startup](data-integrity-and-startup.md) | Complete |
 | [Library synchronization](../roadmap.md#library-synchronization) | Pending |
 | [Audio editing, playback, and waveforms](../roadmap.md#audio-editing-playback-and-waveforms) | Pending |
-| [Large-library performance](../roadmap.md#large-library-performance) | Pending |
+| [Large-library performance](large-library-performance.md) | In progress |

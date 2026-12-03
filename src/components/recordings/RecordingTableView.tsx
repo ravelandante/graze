@@ -14,7 +14,7 @@ import {
   ChevronsUpDown,
   FileExclamationPoint,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Recording, RecordingColumnVisibility } from "@types";
 import { formatTime } from "@lib/format";
 import { useStore } from "@store";
@@ -28,6 +28,8 @@ interface Props {
 }
 
 const col = createColumnHelper<Recording>();
+const ROW_HEIGHT = 33;
+const OVERSCAN_ROWS = 6;
 
 function textCol<K extends keyof Recording>(
   key: K,
@@ -121,6 +123,34 @@ export function RecordingTableView({
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnSizing, setColumnSizing] = useState<ColumnSizingState>({});
   const [resizingColumnId, setResizingColumnId] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [viewport, setViewport] = useState({ firstRow: 0, rowCount: 0 });
+  const hasRecordings = recordings.length > 0;
+
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+
+    const updateViewport = () => {
+      // The sticky header covers the same height it occupies above the rows.
+      const firstRow = Math.floor(Math.max(0, scroller.scrollTop) / ROW_HEIGHT);
+      const rowCount = Math.ceil(scroller.clientHeight / ROW_HEIGHT);
+      setViewport((current) =>
+        current.firstRow === firstRow && current.rowCount === rowCount
+          ? current
+          : { firstRow, rowCount },
+      );
+    };
+
+    updateViewport();
+    scroller.addEventListener("scroll", updateViewport, { passive: true });
+    const observer = new ResizeObserver(updateViewport);
+    observer.observe(scroller);
+    return () => {
+      scroller.removeEventListener("scroll", updateViewport);
+      observer.disconnect();
+    };
+  }, [hasRecordings]);
 
   const table = useReactTable({
     data: recordings,
@@ -139,10 +169,20 @@ export function RecordingTableView({
           : updater;
       onColumnVisibilityChange(next as RecordingColumnVisibility);
     },
+    getRowId: (recording) => String(recording.id),
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
   });
   const rows = table.getRowModel().rows;
+  const firstRow = Math.min(
+    viewport.firstRow,
+    Math.max(0, rows.length - viewport.rowCount),
+  );
+  const start = Math.max(0, firstRow - OVERSCAN_ROWS);
+  const end = Math.min(
+    rows.length,
+    firstRow + viewport.rowCount + OVERSCAN_ROWS,
+  );
   const displayedIds = useMemo(
     () => rows.map((row) => row.original.id),
     [rows],
@@ -176,16 +216,15 @@ export function RecordingTableView({
     setContextMenu({ recordingId, targets, x: e.clientX, y: e.clientY });
   }
 
-  const totalSize = table
-    .getVisibleFlatColumns()
-    .reduce((sum, c) => sum + c.getSize(), 0);
+  const visibleColumns = table.getVisibleFlatColumns();
+  const totalSize = visibleColumns.reduce((sum, c) => sum + c.getSize(), 0);
+  const columnSpan = Math.max(1, visibleColumns.length);
 
   function makeResizeHandler(columnId: string) {
     return (e: React.MouseEvent) => {
       e.preventDefault();
       const startX = e.clientX;
 
-      const visibleColumns = table.getVisibleFlatColumns();
       const idx = visibleColumns.findIndex((c) => c.id === columnId);
       const thisCol = visibleColumns[idx];
       const nextCol = visibleColumns[idx + 1];
@@ -225,7 +264,7 @@ export function RecordingTableView({
     };
   }
 
-  if (recordings.length === 0) {
+  if (!hasRecordings) {
     return (
       <p className="text-zinc-500 text-sm text-center py-10 px-4">
         {searchQuery ? "No results" : "Import recordings to get started"}
@@ -234,14 +273,23 @@ export function RecordingTableView({
   }
 
   return (
-    <div className="flex-1 overflow-auto">
+    <div
+      ref={scrollRef}
+      className="flex-1 overflow-auto"
+      style={{ overflowAnchor: "none" }}
+    >
       <table
+        aria-rowcount={rows.length + 1}
         className="text-xs border-collapse w-full"
         style={{ tableLayout: "fixed" }}
       >
         <thead className="sticky top-0 bg-zinc-900 z-10">
           {table.getHeaderGroups().map((hg) => (
-            <tr key={hg.id} className="border-b border-zinc-800">
+            <tr
+              key={hg.id}
+              aria-rowindex={1}
+              className="border-b border-zinc-800"
+            >
               {hg.headers.map((header) => {
                 const canSort = header.column.getCanSort();
                 const sorted = header.column.getIsSorted();
@@ -300,9 +348,16 @@ export function RecordingTableView({
           ))}
         </thead>
         <tbody>
-          {rows.map((row) => (
+          {start > 0 && (
+            <tr aria-hidden="true">
+              <td colSpan={columnSpan} style={{ height: start * ROW_HEIGHT }} />
+            </tr>
+          )}
+          {rows.slice(start, end).map((row, index) => (
             <tr
               key={row.id}
+              aria-rowindex={start + index + 2}
+              style={{ height: ROW_HEIGHT }}
               onMouseDown={handleMouseDown}
               onClick={(e) => handleClick(e, row.original.id)}
               onContextMenu={(e) => onContextMenu(e, row.original.id)}
@@ -316,7 +371,7 @@ export function RecordingTableView({
               {row.getVisibleCells().map((cell) => (
                 <td
                   key={cell.id}
-                  className="px-3 py-2 whitespace-nowrap overflow-hidden"
+                  className="px-3 whitespace-nowrap overflow-hidden"
                   style={{
                     width: `${(cell.column.getSize() / totalSize) * 100}%`,
                   }}
@@ -326,6 +381,14 @@ export function RecordingTableView({
               ))}
             </tr>
           ))}
+          {end < rows.length && (
+            <tr aria-hidden="true">
+              <td
+                colSpan={columnSpan}
+                style={{ height: (rows.length - end) * ROW_HEIGHT }}
+              />
+            </tr>
+          )}
         </tbody>
       </table>
       {contextMenu && showContextMenu && (
