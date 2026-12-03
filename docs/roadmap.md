@@ -17,6 +17,7 @@ This roadmap captures the 14 correctness and performance findings from the Decem
 
 ### High — Keep bulk removal within the intended selection
 
+- **Status.** Complete. [Implementation and verification](roadmap/data-integrity-and-startup.md#keep-bulk-removal-within-the-intended-selection)
 - **Issue.** Shift-click follows the input order while the table displays sorted rows. Filtering can leave hidden recordings selected, and bulk removal submits the full selection. Deleting a recording row also removes its trim edits and collection memberships. [Table](../src/components/recordings/RecordingTableView.tsx#L120) · [Selection](../src/hooks/useRecordingSelection.ts#L24) · [Context menu](../src/components/recordings/RecordingContextMenu.tsx#L88)
 - **Fix.** Calculate ranges from the displayed row order, reset anchors that leave the results, and limit context-menu actions to the visible selection. Show the affected count for bulk removal.
 - **Verification.** The audit reproduced incorrect sorted ranges and an empty selection after the anchor was filtered out. Verify that removing visible rows leaves hidden rows and their edits and memberships intact.

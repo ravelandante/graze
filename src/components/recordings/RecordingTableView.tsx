@@ -14,7 +14,7 @@ import {
   ChevronsUpDown,
   FileExclamationPoint,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Recording, RecordingColumnVisibility } from "@types";
 import { formatTime } from "@lib/format";
 import { useStore } from "@store";
@@ -118,25 +118,6 @@ export function RecordingTableView({
   onColumnVisibilityChange,
 }: Props) {
   const searchQuery = useStore((s) => s.searchQuery);
-  const {
-    selectedIds,
-    handleClick,
-    handleMouseDown,
-    handleContextMenu,
-    getDragProps,
-  } = useRecordingSelection(recordings);
-
-  const [contextMenu, setContextMenu] = useState<{
-    recordingId: number;
-    x: number;
-    y: number;
-  } | null>(null);
-
-  function onContextMenu(e: React.MouseEvent, recordingId: number) {
-    handleContextMenu(e, recordingId);
-    setContextMenu({ recordingId, x: e.clientX, y: e.clientY });
-  }
-
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnSizing, setColumnSizing] = useState<ColumnSizingState>({});
   const [resizingColumnId, setResizingColumnId] = useState<string | null>(null);
@@ -161,6 +142,39 @@ export function RecordingTableView({
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
   });
+  const rows = table.getRowModel().rows;
+  const displayedIds = useMemo(
+    () => rows.map((row) => row.original.id),
+    [rows],
+  );
+  const {
+    selectedIds,
+    handleClick,
+    handleMouseDown,
+    handleContextMenu,
+    getDragProps,
+  } = useRecordingSelection(displayedIds);
+
+  const [contextMenu, setContextMenu] = useState<{
+    recordingId: number;
+    targets: Set<number>;
+    x: number;
+    y: number;
+  } | null>(null);
+  const menuRecordingIds = contextMenu
+    ? displayedIds.filter((id) => contextMenu.targets.has(id))
+    : [];
+  const showContextMenu =
+    contextMenu !== null && menuRecordingIds.includes(contextMenu.recordingId);
+
+  useEffect(() => {
+    if (!showContextMenu) setContextMenu(null);
+  }, [showContextMenu]);
+
+  function onContextMenu(e: React.MouseEvent, recordingId: number) {
+    const targets = handleContextMenu(e, recordingId);
+    setContextMenu({ recordingId, targets, x: e.clientX, y: e.clientY });
+  }
 
   const totalSize = table
     .getVisibleFlatColumns()
@@ -286,7 +300,7 @@ export function RecordingTableView({
           ))}
         </thead>
         <tbody>
-          {table.getRowModel().rows.map((row) => (
+          {rows.map((row) => (
             <tr
               key={row.id}
               onMouseDown={handleMouseDown}
@@ -314,9 +328,10 @@ export function RecordingTableView({
           ))}
         </tbody>
       </table>
-      {contextMenu && (
+      {contextMenu && showContextMenu && (
         <RecordingContextMenu
           recordingId={contextMenu.recordingId}
+          recordingIds={menuRecordingIds}
           x={contextMenu.x}
           y={contextMenu.y}
           onClose={() => setContextMenu(null)}

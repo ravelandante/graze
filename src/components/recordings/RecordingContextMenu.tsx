@@ -11,6 +11,7 @@ import {
 
 interface Props {
   recordingId: number;
+  recordingIds: number[];
   x: number;
   y: number;
   onClose: () => void;
@@ -19,7 +20,13 @@ interface Props {
 const MENU_WIDTH = 192;
 const ITEM_HEIGHT = 32;
 
-export function RecordingContextMenu({ recordingId, x, y, onClose }: Props) {
+export function RecordingContextMenu({
+  recordingId,
+  recordingIds,
+  x,
+  y,
+  onClose,
+}: Props) {
   const collections = useStore((s) => s.collections);
   const memberCollectionIds =
     useStore((s) => s.recordingMemberships.get(recordingId)) ??
@@ -28,7 +35,6 @@ export function RecordingContextMenu({ recordingId, x, y, onClose }: Props) {
     (s) => s.toggleCollectionMembership,
   );
   const removeRecording = useStore((s) => s.removeRecording);
-  const selectedIds = [...useStore((s) => s.selectedIds)];
 
   const [showCollections, setShowCollections] = useState(false);
 
@@ -88,12 +94,16 @@ export function RecordingContextMenu({ recordingId, x, y, onClose }: Props) {
             <button
               onClick={(e) => {
                 e.stopPropagation();
-                removeRecording(selectedIds);
+                removeRecording(recordingIds);
                 onClose();
               }}
               className={`${MENU_ITEM_DANGER} flex items-center justify-between gap-3`}
             >
-              <span>Remove from library</span>
+              <span>
+                {recordingIds.length > 1
+                  ? `Remove ${recordingIds.length} from library`
+                  : "Remove from library"}
+              </span>
               <Trash2 size={12} strokeWidth={1.5} className="shrink-0" />
             </button>
           </>
@@ -120,7 +130,7 @@ export function RecordingContextMenu({ recordingId, x, y, onClose }: Props) {
                   <button
                     key={c.id}
                     onClick={() => {
-                      toggleCollectionMembership(selectedIds, c.id, isMember);
+                      toggleCollectionMembership(recordingIds, c.id, isMember);
                       onClose();
                     }}
                     className={`${MENU_ITEM} flex items-center justify-between gap-3`}
