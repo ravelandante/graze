@@ -28,22 +28,41 @@ export default function App() {
   const reconcileLibrary = useStore((s) => s.reconcileLibrary);
   const handleFilesAdded = useStore((s) => s.handleFilesAdded);
   const handleFilesRemoved = useStore((s) => s.handleFilesRemoved);
+  const [startupAttempt, setStartupAttempt] = useState(0);
+  const [startupError, setStartupError] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
     let unlisten: (() => void) | null = null;
     async function setup() {
-      unlisten = await registerWatcherListeners(
-        handleFilesAdded,
-        handleFilesRemoved,
-      );
-      await loadAll();
-      await reconcileLibrary();
+      try {
+        const stop = await registerWatcherListeners(
+          handleFilesAdded,
+          handleFilesRemoved,
+        );
+        if (!active) {
+          stop();
+          return;
+        }
+        unlisten = stop;
+        await loadAll();
+        if (active) await reconcileLibrary();
+      } catch (error) {
+        if (active) setStartupError(String(error));
+      }
     }
     void setup();
     return () => {
+      active = false;
       unlisten?.();
     };
-  }, [loadAll, reconcileLibrary, handleFilesAdded, handleFilesRemoved]);
+  }, [
+    loadAll,
+    reconcileLibrary,
+    handleFilesAdded,
+    handleFilesRemoved,
+    startupAttempt,
+  ]);
 
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
     id: "graze-main",
@@ -97,6 +116,23 @@ export default function App() {
 
   return (
     <div className="flex flex-col h-screen bg-zinc-900 text-white overflow-hidden">
+      {startupError !== null && (
+        <div className="flex items-center justify-between gap-3 bg-red-950 px-4 py-2 text-sm text-red-200">
+          <p role="alert" className="min-w-0 break-words">
+            Could not load the library. {startupError}
+          </p>
+          <button
+            type="button"
+            className="shrink-0 rounded bg-red-900 px-3 py-1 hover:bg-red-800"
+            onClick={() => {
+              setStartupError(null);
+              setStartupAttempt((attempt) => attempt + 1);
+            }}
+          >
+            Retry
+          </button>
+        </div>
+      )}
       <div className="flex flex-1 min-h-0">
         <CollectionSidebar />
         <Group

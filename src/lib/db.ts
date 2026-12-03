@@ -1,94 +1,16 @@
+import { invoke } from "@tauri-apps/api/core";
 import Database from "@tauri-apps/plugin-sql";
 import type { Collection, Recording, RecordingStatus } from "@types";
 
-let db: Database | null = null;
+let dbReady: Promise<Database> | undefined;
 
-async function getDb(): Promise<Database> {
-  if (db) return db;
-  db = await Database.load("sqlite:graze.db");
-  await migrate(db);
-  return db;
-}
-
-async function migrate(db: Database) {
-  await db.execute(`
-    CREATE TABLE IF NOT EXISTS recordings (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      file_path TEXT UNIQUE NOT NULL,
-      file_name TEXT NOT NULL,
-      title TEXT,
-      artist TEXT,
-      comment TEXT,
-      originator TEXT,
-      originator_reference TEXT,
-      time_reference INTEGER,
-      bwf_description TEXT,
-      recorded_at TEXT,
-      duration_seconds REAL,
-      sample_rate INTEGER,
-      bit_depth INTEGER,
-      channels INTEGER,
-      format TEXT,
-      file_size_bytes INTEGER,
-      peaks TEXT,
-      status TEXT NOT NULL DEFAULT 'present',
-      imported_at TEXT NOT NULL DEFAULT (datetime('now'))
-    )
-  `);
-
-  // Column back-fills for databases created before peaks/status existed.
-  const cols = await db.select<{ name: string }[]>(
-    "PRAGMA table_info(recordings)",
-  );
-  if (!cols.some((c) => c.name === "peaks")) {
-    await db.execute("ALTER TABLE recordings ADD COLUMN peaks TEXT");
-  }
-  if (!cols.some((c) => c.name === "status")) {
-    await db.execute(
-      "ALTER TABLE recordings ADD COLUMN status TEXT NOT NULL DEFAULT 'present'",
-    );
-    if (cols.some((c) => c.name === "missing")) {
-      await db.execute(
-        "UPDATE recordings SET status = 'missing' WHERE missing = 1",
-      );
-    }
-  }
-
-  await db.execute(`
-    CREATE TABLE IF NOT EXISTS watched_folders (
-      path TEXT PRIMARY KEY NOT NULL
-    )
-  `);
-
-  await db.execute(`
-    CREATE TABLE IF NOT EXISTS collections (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      name TEXT NOT NULL,
-      description TEXT,
-      created_at TEXT NOT NULL DEFAULT (datetime('now'))
-    )
-  `);
-
-  await db.execute(`
-    CREATE TABLE IF NOT EXISTS recording_collections (
-      recording_id INTEGER NOT NULL REFERENCES recordings(id) ON DELETE CASCADE,
-      collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
-      PRIMARY KEY (recording_id, collection_id)
-    )
-  `);
-
-  await db.execute(`
-    CREATE TABLE IF NOT EXISTS recording_edits (
-      recording_id INTEGER PRIMARY KEY
-        REFERENCES recordings(id) ON DELETE CASCADE,
-      trim_start REAL,
-      trim_end   REAL
-    )
-  `);
-
-  // recordings_fts was created here historically but never populated or
-  // queried (search filters in JS), so clean it out of existing databases.
-  await db.execute("DROP TABLE IF EXISTS recordings_fts");
+function getDb(): Promise<Database> {
+  return (dbReady ??= invoke<string>("prepare_database")
+    .then((url) => Database.load(url))
+    .catch((error: unknown) => {
+      dbReady = undefined;
+      throw error;
+    }));
 }
 
 export async function fetchRecordings(): Promise<Recording[]> {

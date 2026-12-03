@@ -24,6 +24,7 @@ This roadmap captures the 14 correctness and performance findings from the Decem
 
 ### High — Make database initialization safe for concurrent callers
 
+- **Status.** Complete. [Implementation and verification](roadmap/data-integrity-and-startup.md#make-database-initialization-safe-for-concurrent-callers)
 - **Issue.** `getDb()` exposes the database handle before migrations finish. Parallel callers can query tables that have yet to be created or start separate migrations. [Database initialization](../src/lib/db.ts#L4) · [Startup queries](../src/store/library.ts#L110)
 - **Fix.** Cache and await a single initialization promise, clear it on failure so callers can retry, and surface initialization errors. Version migrations and verify upgrades from older schemas.
 - **Verification.** A controlled interleaving against SQLite reproduced `no such table: collections`. Exercise parallel startup against a fresh database and an older database, plus a failed migration followed by a retry.

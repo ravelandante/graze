@@ -1,3 +1,4 @@
+mod database;
 mod metadata;
 mod scan;
 mod wave_tags;
@@ -140,6 +141,7 @@ pub fn run() {
         .plugin(tauri_plugin_sql::Builder::default().build())
         .manage(watcher::WatcherState::default())
         .invoke_handler(tauri::generate_handler![
+            database::prepare_database,
             compute_peaks,
             metadata::extract_metadata,
             wave_tags::write_wave_tags,

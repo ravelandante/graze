@@ -1598,6 +1598,7 @@ dependencies = [
  "notify-debouncer-full",
  "serde",
  "serde_json",
+ "sqlx",
  "symphonia",
  "tauri",
  "tauri-build",

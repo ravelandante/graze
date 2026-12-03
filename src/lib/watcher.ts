@@ -12,7 +12,10 @@ export async function registerWatcherListeners(
   const unlistenRemoved = await listen<{ paths: string[] }>(
     "library:files-removed",
     (e) => onRemoved(e.payload.paths),
-  );
+  ).catch((error: unknown) => {
+    unlistenAdded();
+    throw error;
+  });
   return () => {
     unlistenAdded();
     unlistenRemoved();
