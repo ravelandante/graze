@@ -69,7 +69,10 @@ export function Waveform({
 
       ws.on("ready", () => {
         setStatus("ready");
+        // The frame loop draws the position during playback, and seeking the
+        // shared element mid-playback interrupts the audio.
         if (
+          audioEl.paused &&
           Number.isFinite(audioEl.duration) &&
           audioEl.duration > 0 &&
           audioEl.currentTime > 0

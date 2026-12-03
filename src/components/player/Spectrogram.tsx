@@ -56,11 +56,7 @@ export function Spectrogram({ filePath, height, audioEl }: Props) {
       }),
     );
 
-    ws.on("ready", () => {
-      setLoading(false);
-      const el = audioElRef.current;
-      if (el?.duration) ws.seekTo(el.currentTime / el.duration);
-    });
+    ws.on("ready", () => setLoading(false));
 
     return () => {
       ws.destroy();
