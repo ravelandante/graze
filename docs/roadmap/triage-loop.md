@@ -1,8 +1,8 @@
 # Triage loop
 
-Milestone not started. Part of the [redesign](../redesign.md#triage-loop).
+Milestone in progress. Part of the [redesign](../redesign.md#triage-loop).
 
-- [ ] [Add sidebar scopes](#add-sidebar-scopes)
+- [x] [Add sidebar scopes](#add-sidebar-scopes)
 - [ ] [Add keyboard triage](#add-keyboard-triage)
 - [ ] [Reduce the playback toggles](#reduce-the-playback-toggles)
 - [ ] [Add the Rejected view and Empty rejected](#add-the-rejected-view-and-empty-rejected)

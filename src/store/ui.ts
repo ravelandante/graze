@@ -7,6 +7,7 @@ export const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (
 ) => ({
   selectedRecordingId: null,
   selectedIds: new Set<number>(),
+  scope: { kind: "inbox" },
   filterCollectionIds: new Set<number>(),
   columnFilters: [],
   searchQuery: "",
@@ -24,6 +25,7 @@ export const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (
     });
   },
   setSelectedIds: (ids) => set({ selectedIds: ids }),
+  setScope: (scope) => set({ scope }),
   setFilterCollectionIds: (ids) => set({ filterCollectionIds: ids }),
   setColumnFilters: (filters) => set({ columnFilters: filters }),
   clearAllFilters: () =>

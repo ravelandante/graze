@@ -15,7 +15,8 @@ import {
   FileExclamationPoint,
 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { Recording, RecordingColumnVisibility } from "@types";
+import type { Recording, RecordingColumnVisibility, Scope } from "@types";
+import { isFilterActive } from "@lib/filterColumns";
 import { formatTime } from "@lib/format";
 import { useStore } from "@store";
 import { RecordingContextMenu } from "./RecordingContextMenu";
@@ -32,6 +33,13 @@ interface Props {
 const col = createColumnHelper<Recording>();
 const ROW_HEIGHT = 33;
 const OVERSCAN_ROWS = 6;
+
+const EMPTY_SCOPE_MESSAGES: Record<Scope["kind"], string> = {
+  inbox: "Nothing to triage",
+  library: "No kept recordings",
+  rejected: "No rejected recordings",
+  collection: "This collection is empty",
+};
 
 function textCol<K extends keyof Recording>(
   key: K,
@@ -132,6 +140,11 @@ export function RecordingTableView({
   const hasRecordings = recordings.length > 0;
   const isLibraryEmpty = useStore((s) => s.recordings.length === 0);
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
+  const scope = useStore((s) => s.scope);
+  const isFiltered = useStore(
+    (s) =>
+      s.filterCollectionIds.size > 0 || s.columnFilters.some(isFilterActive),
+  );
 
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
@@ -335,7 +348,11 @@ export function RecordingTableView({
   if (!hasRecordings) {
     return (
       <p className="text-zinc-500 text-sm text-center py-10 px-4">
-        {hasSearchQuery ? "No results" : "No matching recordings"}
+        {hasSearchQuery
+          ? "No results"
+          : isFiltered
+            ? "No matching recordings"
+            : EMPTY_SCOPE_MESSAGES[scope.kind]}
       </p>
     );
   }

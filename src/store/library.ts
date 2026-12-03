@@ -352,6 +352,11 @@ export const createLibrarySlice: StateCreator<
         fetchLibraryFolders(),
       ]);
       set({
+        // Open on Inbox only when there is something to triage.
+        ...(get().libraryLoaded ||
+        recordings.some(({ status }) => status === "inbox")
+          ? {}
+          : { scope: { kind: "library" } }),
         libraryLoaded: true,
         libraryFolders,
         recordings,
@@ -509,7 +514,9 @@ export const createLibrarySlice: StateCreator<
   },
 
   deleteCollection: async (id) => {
-    const { filterCollectionIds } = get();
+    const { filterCollectionIds, scope } = get();
+    if (scope.kind === "collection" && scope.id === id)
+      set({ scope: { kind: "library" } });
     if (filterCollectionIds.has(id)) {
       const next = new Set(filterCollectionIds);
       next.delete(id);

@@ -21,6 +21,7 @@ import { useAudioPlayer } from "./hooks/useAudioPlayer";
 export default function App() {
   const recordings = useStore((s) => s.recordings);
   const memberships = useStore((s) => s.memberships);
+  const scope = useStore((s) => s.scope);
   const filterCollectionIds = useStore((s) => s.filterCollectionIds);
   const columnFilters = useStore((s) => s.columnFilters);
   const searchQuery = useStore((s) => s.searchQuery);
@@ -85,6 +86,12 @@ export default function App() {
     const q = deferredSearchQuery.toLowerCase();
     const activeFilters = columnFilters.filter(isFilterActive);
     return recordings.filter((r) => {
+      if (scope.kind === "collection") {
+        if (r.status !== "library" || !memberships.get(scope.id)?.has(r.id))
+          return false;
+      } else if (r.status !== scope.kind) {
+        return false;
+      }
       if (filterCollectionIds.size > 0) {
         const inAny = [...filterCollectionIds].some((cid) =>
           memberships.get(cid)?.has(r.id),
@@ -105,6 +112,7 @@ export default function App() {
   }, [
     recordings,
     memberships,
+    scope,
     filterCollectionIds,
     columnFilters,
     deferredSearchQuery,

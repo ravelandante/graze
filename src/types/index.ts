@@ -1,6 +1,9 @@
 export type RecordingStatus = "inbox" | "library" | "rejected";
 export type RecordingPresence = "present" | "missing" | "offline";
 
+export type Scope =
+  { kind: RecordingStatus } | { kind: "collection"; id: number };
+
 export interface Recording {
   id: number;
   libraryFolderId: number;

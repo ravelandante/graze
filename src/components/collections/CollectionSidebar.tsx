@@ -1,12 +1,34 @@
 import { useRef, useState } from "react";
-import { Pencil, Settings, Trash } from "lucide-react";
+import {
+  CircleX,
+  Inbox,
+  Library,
+  Pencil,
+  Settings,
+  Trash,
+  type LucideIcon,
+} from "lucide-react";
 import { useStore } from "@store";
 import { useRecordingDropTargets } from "@hooks/useRecordingDropTargets";
+import type { RecordingStatus } from "@types";
+
+const STATUS_SCOPES: {
+  kind: RecordingStatus;
+  label: string;
+  Icon: LucideIcon;
+}[] = [
+  { kind: "inbox", label: "Inbox", Icon: Inbox },
+  { kind: "library", label: "Library", Icon: Library },
+  { kind: "rejected", label: "Rejected", Icon: CircleX },
+];
 
 export function CollectionSidebar() {
   const collections = useStore((s) => s.collections);
-  const filterCollectionIds = useStore((s) => s.filterCollectionIds);
-  const setFilterCollectionIds = useStore((s) => s.setFilterCollectionIds);
+  const scope = useStore((s) => s.scope);
+  const setScope = useStore((s) => s.setScope);
+  const inboxCount = useStore(
+    (s) => s.recordings.filter(({ status }) => status === "inbox").length,
+  );
   const createCollection = useStore((s) => s.createCollection);
   const renameCollection = useStore((s) => s.renameCollection);
   const deleteCollection = useStore((s) => s.deleteCollection);
@@ -18,9 +40,7 @@ export function CollectionSidebar() {
     addRecordingsToCollection,
   );
 
-  const isMultiple = filterCollectionIds.size > 1;
-  const singleSelectedId =
-    filterCollectionIds.size === 1 ? [...filterCollectionIds][0] : null;
+  const selectedCollectionId = scope.kind === "collection" ? scope.id : null;
 
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState("");
@@ -73,6 +93,27 @@ export function CollectionSidebar() {
 
   return (
     <aside className="w-52 shrink-0 border-r border-zinc-800 flex flex-col h-full">
+      <div className="border-b border-zinc-800 py-1">
+        {STATUS_SCOPES.map(({ kind, label, Icon }) => (
+          <button
+            key={kind}
+            onClick={() => setScope({ kind })}
+            className={`flex w-full items-center gap-2 px-4 py-2 text-left text-sm ${
+              scope.kind === kind
+                ? "bg-zinc-700 text-white"
+                : "text-zinc-300 hover:bg-zinc-800"
+            }`}
+          >
+            <Icon size={14} strokeWidth={1.75} className="shrink-0" />
+            <span className="flex-1 truncate">{label}</span>
+            {kind === "inbox" && inboxCount > 0 && (
+              <span className="text-xs tabular-nums text-zinc-400">
+                {inboxCount}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
       <div className="px-4 py-3 flex items-center justify-between border-b border-zinc-800">
         <span className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
           Collections
@@ -87,17 +128,6 @@ export function CollectionSidebar() {
       </div>
 
       <nav className="flex-1 overflow-y-auto">
-        <button
-          onClick={() => setFilterCollectionIds(new Set())}
-          className={`w-full text-left px-4 py-2 text-sm truncate ${
-            filterCollectionIds.size === 0
-              ? "bg-zinc-700 text-white"
-              : "text-zinc-300 hover:bg-zinc-800"
-          }`}
-        >
-          All recordings
-        </button>
-
         {collections.map((c) => (
           <div
             key={c.id}
@@ -105,7 +135,7 @@ export function CollectionSidebar() {
             className={`group flex items-center transition-colors ${
               dragOverId === c.id
                 ? "bg-zinc-600 ring-1 ring-inset ring-zinc-500"
-                : singleSelectedId === c.id
+                : selectedCollectionId === c.id
                   ? "bg-zinc-700"
                   : "hover:bg-zinc-800"
             }`}
@@ -122,9 +152,11 @@ export function CollectionSidebar() {
             ) : (
               <>
                 <button
-                  onClick={() => setFilterCollectionIds(new Set([c.id]))}
+                  onClick={() => setScope({ kind: "collection", id: c.id })}
                   className={`flex-1 text-left px-4 py-2 text-sm truncate min-w-0 ${
-                    singleSelectedId === c.id ? "text-white" : "text-zinc-300"
+                    selectedCollectionId === c.id
+                      ? "text-white"
+                      : "text-zinc-300"
                   }`}
                 >
                   {c.name}
@@ -155,12 +187,6 @@ export function CollectionSidebar() {
             )}
           </div>
         ))}
-
-        {isMultiple && (
-          <div className="w-full px-4 py-2 text-sm truncate bg-zinc-700 italic text-zinc-500">
-            (multiple)
-          </div>
-        )}
 
         {creating && (
           <input

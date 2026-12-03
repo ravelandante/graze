@@ -1,9 +1,10 @@
 import type { ColumnFilter } from "@lib/filterColumns";
-import type { Collection, LibraryFolder, Recording } from "@types";
+import type { Collection, LibraryFolder, Recording, Scope } from "@types";
 
 export interface UiSlice {
   selectedRecordingId: number | null;
   selectedIds: Set<number>;
+  scope: Scope;
   filterCollectionIds: Set<number>;
   columnFilters: ColumnFilter[];
   searchQuery: string;
@@ -12,6 +13,7 @@ export interface UiSlice {
 
   setSelectedRecordingId: (id: number | null) => void;
   setSelectedIds: (ids: Set<number>) => void;
+  setScope: (scope: Scope) => void;
   setFilterCollectionIds: (ids: Set<number>) => void;
   setColumnFilters: (filters: ColumnFilter[]) => void;
   clearAllFilters: () => void;
