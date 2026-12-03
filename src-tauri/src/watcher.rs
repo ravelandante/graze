@@ -2,8 +2,9 @@ use crate::scan::is_audio_file;
 use notify::event::ModifyKind;
 use notify::{recommended_watcher, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
-use std::collections::BTreeSet;
-use std::sync::{mpsc, Mutex};
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::AppHandle;
 use tauri::Emitter;
@@ -13,15 +14,39 @@ struct FilePathsPayload {
     paths: Vec<String>,
 }
 
-pub struct WatcherState(pub Mutex<Option<RecommendedWatcher>>);
+type WatchRoots = HashMap<PathBuf, BTreeSet<PathBuf>>;
 
-impl Default for WatcherState {
-    fn default() -> Self {
-        WatcherState(Mutex::new(None))
-    }
+#[derive(Default)]
+pub struct WatcherState {
+    watcher: Mutex<Option<RecommendedWatcher>>,
+    roots: Arc<Mutex<WatchRoots>>,
 }
 
-fn extend_affected_paths(paths: &mut BTreeSet<String>, event: Event) {
+// Native backends can report a canonical path for a watch added through a symlink.
+fn recording_paths(paths: BTreeSet<PathBuf>, roots: &WatchRoots) -> Vec<String> {
+    let mut resolved = BTreeSet::new();
+    for path in paths {
+        for root in path.ancestors() {
+            let Some(aliases) = roots.get(root) else {
+                continue;
+            };
+            let suffix = path.strip_prefix(root).unwrap();
+            for alias in aliases {
+                let mapped = if suffix.as_os_str().is_empty() {
+                    alias.clone()
+                } else {
+                    alias.join(suffix)
+                };
+                if let Ok(utf8) = mapped.into_os_string().into_string() {
+                    resolved.insert(utf8);
+                }
+            }
+        }
+    }
+    resolved.into_iter().collect()
+}
+
+fn extend_affected_paths(paths: &mut BTreeSet<PathBuf>, event: Event) {
     let may_affect_subtrees = matches!(
         event.kind,
         EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_))
@@ -31,8 +56,7 @@ fn extend_affected_paths(paths: &mut BTreeSet<String>, event: Event) {
             event
                 .paths
                 .into_iter()
-                .filter(|path| may_affect_subtrees || is_audio_file(path))
-                .filter_map(|path| path.into_os_string().into_string().ok()),
+                .filter(|path| may_affect_subtrees || is_audio_file(path)),
         );
     }
 }
@@ -40,6 +64,7 @@ fn extend_affected_paths(paths: &mut BTreeSet<String>, event: Event) {
 fn init_watcher_if_needed(
     guard: &mut Option<RecommendedWatcher>,
     app: &AppHandle,
+    roots: Arc<Mutex<WatchRoots>>,
 ) -> Result<(), String> {
     if guard.is_some() {
         return Ok(());
@@ -66,13 +91,12 @@ fn init_watcher_if_needed(
                         .checked_duration_since(Instant::now())
                         .and_then(|remaining| receive.recv_timeout(remaining).ok());
                 }
+                let paths = match roots.lock() {
+                    Ok(roots) => recording_paths(paths, &roots),
+                    Err(_) => break,
+                };
                 if !paths.is_empty() {
-                    let _ = app.emit(
-                        "library:paths-changed",
-                        FilePathsPayload {
-                            paths: paths.into_iter().collect(),
-                        },
-                    );
+                    let _ = app.emit("library:paths-changed", FilePathsPayload { paths });
                 }
             }
         })
@@ -87,16 +111,25 @@ pub async fn watch_paths(
     app: AppHandle,
     state: tauri::State<'_, WatcherState>,
 ) -> Result<(), String> {
-    let mut guard = state.0.lock().map_err(|e| e.to_string())?;
-    init_watcher_if_needed(&mut guard, &app)?;
+    let mut guard = state.watcher.lock().map_err(|e| e.to_string())?;
+    init_watcher_if_needed(&mut guard, &app, Arc::clone(&state.roots))?;
     let watcher = guard.as_mut().unwrap();
-    for path in &paths {
-        let p = std::path::Path::new(path);
-        if p.exists() {
-            watcher
-                .watch(p, RecursiveMode::Recursive)
-                .map_err(|e| e.to_string())?;
+    let mut roots = state.roots.lock().map_err(|e| e.to_string())?;
+    for path in paths {
+        let alias = PathBuf::from(path);
+        let root = match alias.canonicalize() {
+            Ok(root) => root,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error.to_string()),
+        };
+        if let Some(aliases) = roots.get_mut(&root) {
+            aliases.insert(alias);
+            continue;
         }
+        watcher
+            .watch(&root, RecursiveMode::Recursive)
+            .map_err(|e| e.to_string())?;
+        roots.insert(root, BTreeSet::from([alias]));
     }
     Ok(())
 }
@@ -106,10 +139,16 @@ pub async fn unwatch_folder(
     path: String,
     state: tauri::State<'_, WatcherState>,
 ) -> Result<(), String> {
-    let mut guard = state.0.lock().map_err(|e| e.to_string())?;
+    let mut guard = state.watcher.lock().map_err(|e| e.to_string())?;
     if let Some(watcher) = guard.as_mut() {
-        let path = std::path::Path::new(&path);
-        let _ = watcher.unwatch(path);
+        let mut roots = state.roots.lock().map_err(|e| e.to_string())?;
+        roots.retain(|root, aliases| {
+            aliases.remove(Path::new(&path));
+            if aliases.is_empty() {
+                let _ = watcher.unwatch(root);
+            }
+            !aliases.is_empty()
+        });
     }
     Ok(())
 }
@@ -120,6 +159,7 @@ mod tests {
     use notify::event::{AccessKind, ModifyKind, RenameMode};
     use notify::{Event, EventKind};
     use std::collections::BTreeSet;
+    use std::path::PathBuf;
 
     #[test]
     fn includes_rename_endpoints_and_audio_changes() {
@@ -146,7 +186,40 @@ mod tests {
         }
         assert_eq!(
             affected.into_iter().collect::<Vec<_>>(),
-            ["edit.MP3", "from", "outside.wav", "to"]
+            ["edit.MP3", "from", "outside.wav", "to"].map(PathBuf::from)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn maps_native_paths_into_each_watched_alias() {
+        use super::recording_paths;
+        use std::collections::HashMap;
+
+        let roots = HashMap::from([
+            (
+                PathBuf::from("/private/tmp/watch"),
+                BTreeSet::from([PathBuf::from("/tmp/watch"), PathBuf::from("/other")]),
+            ),
+            (
+                PathBuf::from("/private/tmp/watch/nested"),
+                BTreeSet::from([PathBuf::from("/tmp/nested")]),
+            ),
+        ]);
+        let paths = BTreeSet::from([
+            PathBuf::from("/private/tmp/watch"),
+            PathBuf::from("/private/tmp/watch/nested/recording.wav"),
+            PathBuf::from("/private/tmp/watch-other/outside.wav"),
+        ]);
+        assert_eq!(
+            recording_paths(paths, &roots),
+            [
+                "/other",
+                "/other/nested/recording.wav",
+                "/tmp/nested/recording.wav",
+                "/tmp/watch",
+                "/tmp/watch/nested/recording.wav"
+            ]
         );
     }
 }
