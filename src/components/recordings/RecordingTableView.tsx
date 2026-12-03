@@ -123,6 +123,7 @@ export function RecordingTableView({
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnSizing, setColumnSizing] = useState<ColumnSizingState>({});
   const [resizingColumnId, setResizingColumnId] = useState<string | null>(null);
+  const stopResizeRef = useRef<(() => void) | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ firstRow: 0, rowCount: 0 });
   const hasRecordings = recordings.length > 0;
@@ -147,6 +148,7 @@ export function RecordingTableView({
     const observer = new ResizeObserver(updateViewport);
     observer.observe(scroller);
     return () => {
+      stopResizeRef.current?.();
       scroller.removeEventListener("scroll", updateViewport);
       observer.disconnect();
     };
@@ -222,6 +224,7 @@ export function RecordingTableView({
 
   function makeResizeHandler(columnId: string) {
     return (e: React.MouseEvent) => {
+      if (e.button !== 0) return;
       e.preventDefault();
       const startX = e.clientX;
 
@@ -232,35 +235,66 @@ export function RecordingTableView({
 
       const startThisSize = thisCol.getSize();
       const startNextSize = nextCol?.getSize() ?? 0;
-      const thisMinSize = (thisCol.columnDef.minSize ?? 40) as number;
-      const nextMinSize = (nextCol?.columnDef.minSize ?? 40) as number;
+      const minDelta = (thisCol.columnDef.minSize ?? 40) - startThisSize;
+      const maxDelta = nextCol
+        ? startNextSize - (nextCol.columnDef.minSize ?? 40)
+        : 9999;
+      let latestX = startX;
+      let appliedDelta = 0;
+      let frame: number | null = null;
 
+      stopResizeRef.current?.();
       setResizingColumnId(columnId);
-      document.body.style.cursor = "col-resize";
-      document.body.style.userSelect = "none";
+      const { style } = document.body;
+      const { cursor, userSelect } = style;
+      style.cursor = "col-resize";
+      style.userSelect = "none";
 
-      function onMouseMove(ev: MouseEvent) {
-        const delta = ev.clientX - startX;
-        const maxDelta = nextCol ? startNextSize - nextMinSize : 9999;
-        const minDelta = -(startThisSize - thisMinSize);
-        const clamped = Math.max(minDelta, Math.min(maxDelta, delta));
+      function applyWidth() {
+        const delta = Math.max(minDelta, Math.min(maxDelta, latestX - startX));
+        if (delta === appliedDelta) return;
+        appliedDelta = delta;
         setColumnSizing((prev) => ({
           ...prev,
-          [columnId]: startThisSize + clamped,
-          ...(nextCol ? { [nextCol.id]: startNextSize - clamped } : {}),
+          [columnId]: startThisSize + delta,
+          ...(nextCol ? { [nextCol.id]: startNextSize - delta } : {}),
         }));
       }
 
-      function onMouseUp() {
+      function onMouseMove(ev: MouseEvent) {
+        latestX = ev.clientX;
+        frame ??= requestAnimationFrame(() => {
+          frame = null;
+          applyWidth();
+        });
+      }
+
+      function stopResize() {
+        if (frame !== null) cancelAnimationFrame(frame);
         document.removeEventListener("mousemove", onMouseMove);
         document.removeEventListener("mouseup", onMouseUp);
-        document.body.style.cursor = "";
-        document.body.style.userSelect = "";
+        window.removeEventListener("blur", finishResize);
+        style.cursor = cursor;
+        style.userSelect = userSelect;
+        stopResizeRef.current = null;
         setResizingColumnId(null);
       }
 
+      function finishResize() {
+        stopResize();
+        applyWidth();
+      }
+
+      function onMouseUp(ev: MouseEvent) {
+        if (ev.button !== 0) return;
+        latestX = ev.clientX;
+        finishResize();
+      }
+
+      stopResizeRef.current = stopResize;
       document.addEventListener("mousemove", onMouseMove);
       document.addEventListener("mouseup", onMouseUp);
+      window.addEventListener("blur", finishResize);
     };
   }
 
