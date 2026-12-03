@@ -8,6 +8,7 @@ export interface UiSlice {
   columnFilters: ColumnFilter[];
   searchQuery: string;
   status: string | null;
+  isSettingsOpen: boolean;
 
   setSelectedRecordingId: (id: number | null) => void;
   setSelectedIds: (ids: Set<number>) => void;
@@ -16,6 +17,7 @@ export interface UiSlice {
   clearAllFilters: () => void;
   setSearchQuery: (q: string) => void;
   setStatus: (s: string | null) => void;
+  setSettingsOpen: (open: boolean) => void;
 }
 
 export interface LibrarySlice {
@@ -34,6 +36,8 @@ export interface LibrarySlice {
   addLibraryFolder: (path: string, isDefault?: boolean) => Promise<void>;
   setUpLibrary: (paths: string[], defaultPath: string) => Promise<void>;
   removeLibraryFolder: (id: number) => Promise<void>;
+  setDefaultLibraryFolder: (id: number) => Promise<void>;
+  relocateLibraryFolder: (id: number, path: string) => Promise<void>;
   reconcileWatchPaths: (paths: string[]) => void;
   createCollection: (name: string) => Promise<void>;
   renameCollection: (id: number, name: string) => Promise<void>;

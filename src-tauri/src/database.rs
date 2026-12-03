@@ -106,7 +106,11 @@ async fn create_schema(connection: &mut SqliteConnection) -> Result<(), sqlx::Er
             tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
             PRIMARY KEY (recording_id, tag_id)
         );
-        CREATE INDEX recording_tags_tag ON recording_tags (tag_id);",
+        CREATE INDEX recording_tags_tag ON recording_tags (tag_id);
+        CREATE TABLE settings (
+            key TEXT PRIMARY KEY NOT NULL,
+            value TEXT NOT NULL
+        );",
         )
         .await?;
     Ok(())
@@ -164,6 +168,7 @@ mod tests {
                     "recording_collections",
                     "recording_tags",
                     "recordings",
+                    "settings",
                     "tags"
                 ]
             );

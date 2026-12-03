@@ -1,19 +1,15 @@
 import { useEffect, useState } from "react";
-import { FolderOpen, X } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { audioDir, join, sep } from "@tauri-apps/api/path";
-import { findOverlappingFolder } from "@lib/paths";
+import { findOverlappingFolder, folderName } from "@lib/paths";
 import { useStore } from "@store";
-
-function folderName(path: string) {
-  return path.split(sep()).filter(Boolean).pop() ?? path;
-}
+import { LibraryFolderList } from "@components/settings/LibraryFolderList";
 
 function findConflict(paths: string[]) {
   for (const [index, path] of paths.entries()) {
     const overlap = findOverlappingFolder(path, paths.slice(0, index), sep());
     if (overlap) {
-      return `${folderName(path)} overlaps ${folderName(overlap)}. Library folders cannot be inside each other.`;
+      return `${folderName(path, sep())} overlaps ${folderName(overlap, sep())}. Library folders cannot be inside each other.`;
     }
   }
   return null;
@@ -93,56 +89,16 @@ export function FirstRunSetup() {
           <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-500">
             Library folders
           </h2>
-          {folders.length > 0 && (
-            <ul className="space-y-1">
-              {folders.map((path) => (
-                <li
-                  key={path}
-                  className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-zinc-800 group"
-                >
-                  <input
-                    type="radio"
-                    name="default-folder"
-                    checked={path === defaultPath}
-                    onChange={() => setDefaultPath(path)}
-                    disabled={busy}
-                    aria-label={`Put new recordings in ${folderName(path)}`}
-                    title="Put new recordings here"
-                    className="shrink-0 accent-white"
-                  />
-                  <span
-                    className="flex-1 min-w-0 truncate text-sm text-zinc-300"
-                    title={path}
-                  >
-                    {path}
-                  </span>
-                  {path === defaultPath && (
-                    <span className="shrink-0 text-xs text-zinc-500">
-                      New recordings go here
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => removeFolder(path)}
-                    disabled={busy}
-                    className="shrink-0 rounded p-1 text-zinc-600 opacity-0 transition-opacity hover:text-red-400 group-hover:opacity-100"
-                    title="Remove"
-                  >
-                    <X size={13} strokeWidth={1.75} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <button
-            type="button"
-            onClick={addFolder}
+          <LibraryFolderList
+            folders={folders.map((path) => ({
+              path,
+              isDefault: path === defaultPath,
+            }))}
             disabled={busy}
-            className="flex items-center gap-1.5 rounded px-2 py-1.5 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-white disabled:opacity-50"
-          >
-            <FolderOpen size={13} strokeWidth={1.75} />
-            Add folder…
-          </button>
+            onAdd={addFolder}
+            onRemove={removeFolder}
+            onSetDefault={setDefaultPath}
+          />
         </section>
 
         {(conflict ?? error) && (

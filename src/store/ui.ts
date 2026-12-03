@@ -11,6 +11,7 @@ export const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (
   columnFilters: [],
   searchQuery: "",
   status: null,
+  isSettingsOpen: false,
 
   setSelectedRecordingId: (id) => {
     const { selectedIds, selectedRecordingId } = get();
@@ -29,4 +30,5 @@ export const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (
     set({ columnFilters: [], filterCollectionIds: new Set<number>() }),
   setSearchQuery: (q) => set({ searchQuery: q }),
   setStatus: (s) => set({ status: s }),
+  setSettingsOpen: (open) => set({ isSettingsOpen: open }),
 });

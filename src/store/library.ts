@@ -14,6 +14,8 @@ import {
   claimRecordings,
   fetchFolderRecordingIds,
   deleteLibraryFolder,
+  setDefaultLibraryFolder as dbSetDefaultLibraryFolder,
+  relocateLibraryFolder as dbRelocateLibraryFolder,
   fetchPeakVersions,
   fetchRecordings,
   fetchRecordingsByPaths,
@@ -24,7 +26,11 @@ import {
   type RecordingInsert,
 } from "@lib/db";
 import { normalizeFile, trimFile, writeFileMetadata } from "@lib/audio";
-import { findOverlappingFolder, isWithinPaths } from "@lib/paths";
+import {
+  findOverlappingFolder,
+  isWithinPaths,
+  normalizeFolderPath,
+} from "@lib/paths";
 import type { AppState, LibrarySlice } from "./types";
 
 async function refreshRecordingPaths(
@@ -94,6 +100,19 @@ async function scanRecordings(
       );
     }
   }
+}
+
+function flashStatus(store: StoreApi<AppState>, status: string) {
+  store.setState({ status });
+  setTimeout(() => {
+    if (store.getState().status === status) store.setState({ status: null });
+  }, 5000);
+}
+
+function overlapMessage(path: string, overlap: string) {
+  return overlap.toLowerCase() === path.toLowerCase()
+    ? "That folder is already in the library."
+    : `That folder overlaps the library folder ${overlap}.`;
 }
 
 function invertMemberships(
@@ -360,8 +379,7 @@ export const createLibrarySlice: StateCreator<
   addLibraryFolder: (path, isDefault = false) =>
     reconcile(store, async () => {
       const separator = sep();
-      const folderPath =
-        path.length > 1 && path.endsWith(separator) ? path.slice(0, -1) : path;
+      const folderPath = normalizeFolderPath(path, separator);
       const roots = new Set([folderPath]);
       const overlap = findOverlappingFolder(
         folderPath,
@@ -369,14 +387,7 @@ export const createLibrarySlice: StateCreator<
         separator,
       );
       if (overlap) {
-        const status =
-          overlap === folderPath
-            ? "That folder is already in the library."
-            : `That folder overlaps the library folder ${overlap}.`;
-        set({ status });
-        setTimeout(() => {
-          if (get().status === status) set({ status: null });
-        }, 5000);
+        flashStatus(store, overlapMessage(folderPath, overlap));
         return;
       }
       await invoke("watch_paths", { paths: [folderPath] });
@@ -411,10 +422,70 @@ export const createLibrarySlice: StateCreator<
       await invoke("unwatch_folder", { path: folder.path });
       const recordingIds = await fetchFolderRecordingIds(id);
       await deleteLibraryFolder(id);
+      let remaining = get().libraryFolders.filter((f) => f.id !== id);
+      // New recordings always need somewhere to go.
+      if (folder.isDefault && remaining.length > 0) {
+        await dbSetDefaultLibraryFolder(remaining[0].id);
+        remaining = remaining.map((f, index) => ({
+          ...f,
+          isDefault: index === 0,
+        }));
+      }
       set({
-        libraryFolders: get().libraryFolders.filter((f) => f.id !== id),
+        libraryFolders: remaining,
         ...withoutRecordings(get(), new Set(recordingIds)),
       });
+    }),
+
+  setDefaultLibraryFolder: (id) =>
+    reconcile(store, async () => {
+      await dbSetDefaultLibraryFolder(id);
+      set({
+        libraryFolders: get().libraryFolders.map((f) => ({
+          ...f,
+          isDefault: f.id === id,
+        })),
+      });
+    }),
+
+  relocateLibraryFolder: (id, path) =>
+    reconcile(store, async () => {
+      const separator = sep();
+      const folder = get().libraryFolders.find((f) => f.id === id);
+      if (!folder) return;
+      const folderPath = normalizeFolderPath(path, separator);
+      const overlap = findOverlappingFolder(
+        folderPath,
+        get()
+          .libraryFolders.filter((f) => f.id !== id)
+          .map((f) => f.path),
+        separator,
+      );
+      if (overlap) {
+        flashStatus(store, overlapMessage(folderPath, overlap));
+        return;
+      }
+      await invoke("unwatch_folder", { path: folder.path });
+      try {
+        await dbRelocateLibraryFolder(folder, folderPath);
+      } catch (error) {
+        await invoke("watch_paths", { paths: [folder.path] });
+        flashStatus(store, `Could not relocate the folder. ${String(error)}`);
+        return;
+      }
+      const relocated = { ...folder, path: folderPath };
+      set({
+        libraryFolders: get().libraryFolders.map((f) =>
+          f.id === id ? relocated : f,
+        ),
+        recordings: await fetchRecordings(),
+      });
+      await invoke("watch_paths", { paths: [folderPath] });
+      await refreshRecordingPaths(store, await claimRecordings(relocated));
+      const known = get().recordings.filter(
+        (recording) => recording.libraryFolderId === id,
+      );
+      await scanRecordings(store, [folderPath], known);
     }),
 
   reconcileWatchPaths: (paths) => {

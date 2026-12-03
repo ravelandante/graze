@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { WatchedFoldersModal } from "./WatchedFoldersModal";
 import { open } from "@tauri-apps/plugin-dialog";
 import { readDir } from "@tauri-apps/plugin-fs";
 import { join } from "@tauri-apps/api/path";
@@ -31,7 +30,6 @@ export function RecordingList({
   const searchQuery = useStore((s) => s.searchQuery);
   const setSearchQuery = useStore((s) => s.setSearchQuery);
   const importRecordings = useStore((s) => s.importRecordings);
-  const addLibraryFolder = useStore((s) => s.addLibraryFolder);
   const setStatus = useStore((s) => s.setStatus);
 
   const [columnVisibility, setColumnVisibility] =
@@ -44,7 +42,6 @@ export function RecordingList({
         importedAt: false,
       }),
     );
-  const [watchedFoldersOpen, setWatchedFoldersOpen] = useState(false);
 
   function handleColumnVisibilityChange(next: RecordingColumnVisibility) {
     setColumnVisibility(next);
@@ -77,12 +74,6 @@ export function RecordingList({
     await importRecordings(filePaths);
   }
 
-  async function handleWatchFolder() {
-    const folder = await open({ directory: true });
-    if (!folder || typeof folder !== "string") return;
-    await addLibraryFolder(folder);
-  }
-
   return (
     <div className="flex flex-col h-full w-full">
       <div className="px-3 py-2 border-b border-zinc-800 flex gap-2 items-center">
@@ -96,8 +87,6 @@ export function RecordingList({
         <ImportMenu
           onImport={handleImport}
           onImportFolder={handleImportFolder}
-          onWatchFolder={handleWatchFolder}
-          onManageWatchedFolders={() => setWatchedFoldersOpen(true)}
         />
       </div>
       <div className="px-3 py-1.5 border-b border-zinc-800 flex items-center gap-1">
@@ -110,9 +99,6 @@ export function RecordingList({
           />
         </div>
       </div>
-      {watchedFoldersOpen && (
-        <WatchedFoldersModal onClose={() => setWatchedFoldersOpen(false)} />
-      )}
       <RecordingTableView
         recordings={visibleRecordings}
         hasSearchQuery={hasSearchQuery}

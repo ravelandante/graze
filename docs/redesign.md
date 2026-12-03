@@ -82,7 +82,7 @@ Carried over from the [audit roadmap](roadmap.md#issues):
 ### Foundation
 
 - **Status.** In progress. [Track document](roadmap/foundation.md)
-- **Scope.** A fresh schema with status, tags, and the new fields. Library folders with first-run setup and a Settings window on `⌘,`. Removal of the import menu, the Watched Folders modal, Remove from library, `recording_edits`, and trim bounds.
+- **Scope.** A fresh schema with status, tags, and the new fields. Library folders with first-run setup and a Settings modal on `⌘,` or `Ctrl+,`. Removal of the import menu, the Watched Folders modal, Remove from library, `recording_edits`, and trim bounds.
 
 ### Triage loop
 

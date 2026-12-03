@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Pencil, Trash } from "lucide-react";
+import { Pencil, Settings, Trash } from "lucide-react";
 import { useStore } from "@store";
 import { useRecordingDropTargets } from "@hooks/useRecordingDropTargets";
 
@@ -10,6 +10,7 @@ export function CollectionSidebar() {
   const createCollection = useStore((s) => s.createCollection);
   const renameCollection = useStore((s) => s.renameCollection);
   const deleteCollection = useStore((s) => s.deleteCollection);
+  const setSettingsOpen = useStore((s) => s.setSettingsOpen);
   const addRecordingsToCollection = useStore(
     (s) => s.addRecordingsToCollection,
   );
@@ -173,6 +174,17 @@ export function CollectionSidebar() {
           />
         )}
       </nav>
+      <div className="border-t border-zinc-800 px-2 py-2">
+        <button
+          type="button"
+          onClick={() => setSettingsOpen(true)}
+          className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-sm text-zinc-400 hover:bg-zinc-800 hover:text-white"
+          title="Settings (⌘, or Ctrl+,)"
+        >
+          <Settings size={14} strokeWidth={1.75} />
+          Settings
+        </button>
+      </div>
     </aside>
   );
 }

@@ -5,7 +5,7 @@ Milestone in progress. Part of the [redesign](../redesign.md#foundation).
 - [x] [Start a fresh schema](#start-a-fresh-schema)
 - [x] [Add library folders](#add-library-folders)
 - [x] [Add first-run setup](#add-first-run-setup)
-- [ ] [Add the Settings window](#add-the-settings-window)
+- [x] [Add the Settings window](#add-the-settings-window)
 - [ ] [Remove the import entry points and Remove from library](#remove-the-import-entry-points-and-remove-from-library)
 
 ## Start a fresh schema
@@ -33,7 +33,7 @@ On first launch, a single screen asks where the library lives. It shows one list
 
 ## Add the Settings window
 
-Open a standard Settings window with `⌘,`. Sections:
+Open Settings as a modal over the main window, from a sidebar button or with `⌘,` on macOS and `Ctrl+,` on Windows. A modal rather than a native window keeps it the same on both platforms. Sections:
 
 - **Library.** Library folders, the default folder, add, remove, and relocate.
 - **Ingest and Organise.** Ingest subfolder, organise template, automatic organise. Filled in by later milestones.

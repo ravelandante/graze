@@ -295,3 +295,30 @@ export async function deleteLibraryFolder(id: number): Promise<void> {
   const d = await getDb();
   await d.execute("DELETE FROM library_folders WHERE id = ?", [id]);
 }
+
+export async function setDefaultLibraryFolder(id: number): Promise<void> {
+  const d = await getDb();
+  // Clearing first keeps the single-default index satisfied row by row.
+  await d.execute(
+    "UPDATE library_folders SET is_default = 0 WHERE is_default = 1",
+  );
+  await d.execute("UPDATE library_folders SET is_default = 1 WHERE id = ?", [
+    id,
+  ]);
+}
+
+export async function relocateLibraryFolder(
+  folder: LibraryFolder,
+  path: string,
+): Promise<void> {
+  const d = await getDb();
+  await d.execute(
+    `UPDATE recordings SET file_path = ?1 || substr(file_path, length(?2) + 1)
+     WHERE library_folder_id = ?3`,
+    [path, folder.path, folder.id],
+  );
+  await d.execute("UPDATE library_folders SET path = ? WHERE id = ?", [
+    path,
+    folder.id,
+  ]);
+}

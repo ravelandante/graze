@@ -15,6 +15,7 @@ import { RecordingList } from "@components/recordings/RecordingList";
 import { RecordingDetail } from "@components/recordings/RecordingDetail";
 import { Playbar } from "@components/player/Playbar";
 import { FirstRunSetup } from "@components/setup/FirstRunSetup";
+import { SettingsModal } from "@components/settings/SettingsModal";
 import { useAudioPlayer } from "./hooks/useAudioPlayer";
 
 export default function App() {
@@ -29,6 +30,8 @@ export default function App() {
   const loadAll = useStore((s) => s.loadAll);
   const reconcileLibrary = useStore((s) => s.reconcileLibrary);
   const reconcileWatchPaths = useStore((s) => s.reconcileWatchPaths);
+  const isSettingsOpen = useStore((s) => s.isSettingsOpen);
+  const setSettingsOpen = useStore((s) => s.setSettingsOpen);
   const needsSetup = useStore(
     (s) => s.libraryLoaded && s.libraryFolders.length === 0,
   );
@@ -58,6 +61,18 @@ export default function App() {
       unlisten?.();
     };
   }, [loadAll, reconcileLibrary, reconcileWatchPaths, startupAttempt]);
+
+  useEffect(() => {
+    // The conventional settings shortcut on both macOS and Windows.
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "," && (e.metaKey || e.ctrlKey) && !e.altKey) {
+        e.preventDefault();
+        setSettingsOpen(true);
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [setSettingsOpen]);
 
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
     id: "graze-main",
@@ -194,6 +209,7 @@ export default function App() {
           </Panel>
         </Group>
       </div>
+      {isSettingsOpen && <SettingsModal />}
       {status && (
         <div className="fixed bottom-16 right-4 z-50 bg-zinc-800 border border-zinc-700 rounded-lg shadow-lg px-4 py-2 text-xs text-zinc-300 pointer-events-none">
           {status}

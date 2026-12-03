@@ -1,20 +1,13 @@
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
-import { MENU_ITEM, MENU_PANEL, MenuSeparator } from "@components/common/menu";
+import { MENU_ITEM, MENU_PANEL } from "@components/common/menu";
 
 interface Props {
   onImport: () => void;
   onImportFolder: () => void;
-  onWatchFolder: () => void;
-  onManageWatchedFolders: () => void;
 }
 
-export function ImportMenu({
-  onImport,
-  onImportFolder,
-  onWatchFolder,
-  onManageWatchedFolders,
-}: Props) {
+export function ImportMenu({ onImport, onImportFolder }: Props) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -49,25 +42,6 @@ export function ImportMenu({
               className={MENU_ITEM}
             >
               Import folder
-            </button>
-            <button
-              onClick={() => {
-                setOpen(false);
-                onWatchFolder();
-              }}
-              className={MENU_ITEM}
-            >
-              Watch folder
-            </button>
-            <MenuSeparator />
-            <button
-              onClick={() => {
-                setOpen(false);
-                onManageWatchedFolders();
-              }}
-              className={MENU_ITEM}
-            >
-              Manage watched folders
             </button>
           </div>
         </>
