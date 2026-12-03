@@ -1,6 +1,6 @@
 # Large-library performance
 
-Milestone in progress.
+Milestone complete.
 
 - [x] [Virtualize recording rows](#virtualize-recording-rows)
 - [x] [Defer recording search and measure typing latency](#defer-recording-search)
@@ -12,7 +12,7 @@ Milestone in progress.
 - [x] [Render the selected waveform from native peaks when they arrive](#render-the-waveform-from-native-peaks)
 - [x] [Track file versions for queued work and persisted peaks](#track-peak-file-versions)
 - [x] [Batch bulk recording deletion](#batch-bulk-recording-deletion)
-- [ ] Batch collection edits.
+- [x] [Batch collection edits](#batch-collection-edits)
 
 ## Virtualize recording rows
 
@@ -75,3 +75,9 @@ The Rust tests verified migration from version 1 and rejection of a same-size Un
 Bulk removal sends the selected recording IDs in one SQLite delete. SQLite cascades the deletion to their trim edits and collection memberships. Graze updates its recordings, selection, memberships, and waveform state after the delete succeeds. A failure leaves the selection available for retry and shows an error.
 
 In a SQLite fixture with a mocked Tauri bridge, removing 10,000 recordings took one database call instead of 10,000 and ran in 18 ms instead of 103 ms. A trigger aborted the batch on the second recording and rolled back the first deletion. The fixture verified that both SQLite and the store retained their previous state, then verified a successful retry, preservation of recordings outside the batch and their edits, and a batch with 40,000 IDs. Chromium verified the context menu error, unchanged selection, and successful retry. Frontend lint and the production build passed.
+
+## Batch collection edits
+
+Drag-and-drop and the recording context menu both apply collection membership changes with one SQLite statement. Overlapping edits run in order, and the store updates both membership maps after SQLite commits.
+
+In a SQLite fixture with a mocked Tauri bridge, adding or removing 10,000 recordings took one database call instead of 10,000 for each operation. Addition took 5 ms instead of 50 ms, and removal took 6 ms instead of 32 ms. Injected failures rolled back both kinds of edit and left both store maps intact. The fixture also verified retry, overlapping edits, and a recording deleted while an addition was pending. Chromium verified drag-and-drop and context-menu edits, failure feedback, and retry. Frontend lint and the production build passed.

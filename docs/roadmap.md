@@ -100,8 +100,8 @@ This roadmap captures the 14 correctness and performance findings from the Decem
 
 ### Medium — Batch bulk deletion and collection edits
 
-- **Status.** In progress. Bulk recording deletion is batched. [Implementation and verification](roadmap/large-library-performance.md#batch-bulk-recording-deletion)
-- **Issue.** Bulk recording deletion used to issue one SQL call per recording. Collection edits still make serial calls and can leave SQLite partially updated if a call fails midway. [Bulk operations](../src/store/library.ts)
+- **Status.** Complete. [Bulk recording deletion](roadmap/large-library-performance.md#batch-bulk-recording-deletion) · [Collection edits](roadmap/large-library-performance.md#batch-collection-edits)
+- **Issue.** Bulk recording deletion and collection edits used to issue one SQL call per recording. A failure midway could leave SQLite partially updated while the UI still showed the previous state. [Bulk operations](../src/store/library.ts)
 - **Fix.** Use set-based SQL. Where several statements are needed, run them in a Rust-side transaction and patch the UI after commit.
 - **Verification.** Measure database calls for a large selection and inject a failure mid-operation to verify that the database and UI stay consistent.
 

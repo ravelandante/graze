@@ -148,14 +148,21 @@ export async function fetchMemberships(): Promise<Map<number, Set<number>>> {
   return map;
 }
 
-export async function addRecordingToCollection(
-  recordingId: number,
+export async function setCollectionMembership(
+  recordingIds: number[],
   collectionId: number,
+  member: boolean,
 ): Promise<void> {
   const d = await getDb();
+  // WHERE disambiguates SQLite's SELECT ... ON CONFLICT syntax.
   await d.execute(
-    "INSERT OR IGNORE INTO recording_collections (recording_id, collection_id) VALUES (?, ?)",
-    [recordingId, collectionId],
+    member
+      ? `INSERT INTO recording_collections (collection_id, recording_id)
+         SELECT ?, value FROM json_each(?) WHERE true
+         ON CONFLICT(recording_id, collection_id) DO NOTHING`
+      : `DELETE FROM recording_collections
+         WHERE collection_id = ? AND recording_id IN (SELECT value FROM json_each(?))`,
+    [collectionId, JSON.stringify(recordingIds)],
   );
 }
 
@@ -201,17 +208,6 @@ export async function deleteRecordings(ids: number[]): Promise<void> {
   await d.execute(
     "DELETE FROM recordings WHERE id IN (SELECT value FROM json_each(?))",
     [JSON.stringify(ids)],
-  );
-}
-
-export async function removeRecordingFromCollection(
-  recordingId: number,
-  collectionId: number,
-): Promise<void> {
-  const d = await getDb();
-  await d.execute(
-    "DELETE FROM recording_collections WHERE recording_id = ? AND collection_id = ?",
-    [recordingId, collectionId],
   );
 }
 

@@ -2,8 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { StateCreator, StoreApi } from "zustand";
 import type { Recording } from "@types";
 import {
-  addRecordingToCollection,
-  removeRecordingFromCollection,
+  setCollectionMembership,
   deleteRecordings,
   deleteCollection as dbDeleteCollection,
   renameCollection as dbRenameCollection,
@@ -113,6 +112,61 @@ function withMembership(
     memberships.delete(collectionId);
   }
   return { memberships, recordingMemberships };
+}
+
+const collectionEdits = new WeakMap<StoreApi<AppState>, Promise<void>>();
+
+async function editCollectionMembership(
+  store: StoreApi<AppState>,
+  recordingIds: number[],
+  collectionId: number,
+  member: boolean,
+) {
+  const previous = collectionEdits.get(store) ?? Promise.resolve();
+  // Overlapping edits must update both SQLite and the store in the same order.
+  const edit = previous.catch(() => undefined).then(async () => {
+    const before = store.getState();
+    const members = before.memberships.get(collectionId);
+    const changedIds = [...new Set(recordingIds)].filter(
+      (id) => (members?.has(id) ?? false) !== member,
+    );
+    if (changedIds.length === 0) return;
+
+    const failureMessage = "Could not update collection membership.";
+    try {
+      await setCollectionMembership(changedIds, collectionId, member);
+    } catch (error) {
+      const status = `${failureMessage} ${String(error)}`;
+      store.setState({ status });
+      setTimeout(() => {
+        if (store.getState().status === status) store.setState({ status: null });
+      }, 5000);
+      return;
+    }
+
+    store.setState((state) => {
+      if (!state.collections.some(({ id }) => id === collectionId)) return state;
+      // A concurrent recording deletion may already have removed a committed membership.
+      let appliedIds = changedIds;
+      if (member && state.recordings !== before.recordings) {
+        const remainingIds = new Set(state.recordings.map(({ id }) => id));
+        appliedIds = changedIds.filter((id) => remainingIds.has(id));
+      }
+      return {
+        ...withMembership(state, appliedIds, collectionId, member),
+        ...(state.status === before.status &&
+        state.status?.startsWith(failureMessage)
+          ? { status: null }
+          : {}),
+      };
+    });
+  });
+  collectionEdits.set(store, edit);
+  try {
+    await edit;
+  } finally {
+    if (collectionEdits.get(store) === edit) collectionEdits.delete(store);
+  }
 }
 
 export const createLibrarySlice: StateCreator<
@@ -342,29 +396,11 @@ export const createLibrarySlice: StateCreator<
     });
   },
 
-  toggleCollectionMembership: async (recordingIds, collectionId, isMember) => {
-    for (const recordingId of recordingIds) {
-      if (isMember) {
-        await removeRecordingFromCollection(recordingId, collectionId);
-      } else {
-        await addRecordingToCollection(recordingId, collectionId);
-      }
-    }
-    set(withMembership(get(), recordingIds, collectionId, !isMember));
-  },
+  toggleCollectionMembership: (recordingIds, collectionId, isMember) =>
+    editCollectionMembership(store, recordingIds, collectionId, !isMember),
 
-  addRecordingsToCollection: async (recordingIds, collectionId) => {
-    const { recordingMemberships } = get();
-    const toAdd = recordingIds.filter(
-      (id) => !(recordingMemberships.get(id)?.has(collectionId) ?? false),
-    );
-    for (const recordingId of toAdd) {
-      await addRecordingToCollection(recordingId, collectionId);
-    }
-    if (toAdd.length > 0) {
-      set(withMembership(get(), toAdd, collectionId, true));
-    }
-  },
+  addRecordingsToCollection: (recordingIds, collectionId) =>
+    editCollectionMembership(store, recordingIds, collectionId, true),
 
   importRecordings: async (filePaths) => {
     set({
