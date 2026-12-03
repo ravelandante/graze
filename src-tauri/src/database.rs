@@ -28,7 +28,7 @@ async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error + Send + S
         .await?;
 
     match version {
-        0..=3 => {
+        0..=4 => {
             if version == 0 {
                 migrate_v1(&mut transaction).await?;
             }
@@ -41,7 +41,17 @@ async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error + Send + S
                 sqlx::query("ALTER TABLE recordings ADD COLUMN file_version TEXT")
                     .execute(&mut *transaction)
                     .await?;
-                sqlx::query("PRAGMA user_version = 3")
+            }
+            if version < 4 {
+                // MP3 rows imported before probe tags were read need a metadata refresh.
+                sqlx::query(
+                    "UPDATE recordings SET file_version = NULL
+                     WHERE file_version IS NOT NULL
+                       AND lower(substr(file_path, -4)) = '.mp3'",
+                )
+                .execute(&mut *transaction)
+                .await?;
+                sqlx::query("PRAGMA user_version = 4")
                     .execute(&mut *transaction)
                     .await?;
             }
@@ -160,7 +170,7 @@ mod tests {
                         .fetch_all(&mut connection)
                         .await
                         .unwrap();
-                    assert_eq!(version(&mut connection).await, 3);
+                    assert_eq!(version(&mut connection).await, 4);
                 })
             })
             .collect();
@@ -189,6 +199,57 @@ mod tests {
                     .await
                     .unwrap();
             assert_eq!(peaks, ("[[0.5]]".into(), None));
+        });
+    }
+
+    #[test]
+    fn marks_existing_mp3_metadata_for_one_refresh() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join(DATABASE_FILE);
+        block_on(async {
+            let mut original = open(&path).await;
+            migrate_v1(&mut original).await.unwrap();
+            sqlx::raw_sql(
+                "ALTER TABLE recordings ADD COLUMN peaks_version TEXT;
+                 ALTER TABLE recordings ADD COLUMN file_version TEXT;
+                 PRAGMA user_version = 3;
+                 INSERT INTO recordings
+                    (id, file_path, file_name, format, file_version, peaks, peaks_version)
+                 VALUES
+                    (1, '/tagged.MP3', 'tagged.MP3', NULL, 'mp3-v', '[[0.5]]', 'mp3-v'),
+                    (2, '/tagged.wav', 'tagged.wav', 'wav', 'wav-v', '[[0.5]]', 'wav-v');",
+            )
+            .execute(&mut original)
+            .await
+            .unwrap();
+            original.close().await.unwrap();
+
+            migrate_in_parallel(&path).await;
+            let mut connection = open(&path).await;
+            let versions: Vec<(Option<String>, String)> =
+                sqlx::query_as("SELECT file_version, peaks_version FROM recordings ORDER BY id")
+                    .fetch_all(&mut connection)
+                    .await
+                    .unwrap();
+            assert_eq!(
+                versions,
+                [
+                    (None, "mp3-v".into()),
+                    (Some("wav-v".into()), "wav-v".into())
+                ]
+            );
+
+            sqlx::query("UPDATE recordings SET file_version = 'mp3-v' WHERE id = 1")
+                .execute(&mut connection)
+                .await
+                .unwrap();
+            migrate(&path).await.unwrap();
+            let version: String =
+                sqlx::query_scalar("SELECT file_version FROM recordings WHERE id = 1")
+                    .fetch_one(&mut connection)
+                    .await
+                    .unwrap();
+            assert_eq!(version, "mp3-v");
         });
     }
 
@@ -314,7 +375,7 @@ mod tests {
                 .await
                 .unwrap();
             migrate(&path).await.unwrap();
-            assert_eq!(version(&mut connection).await, 3);
+            assert_eq!(version(&mut connection).await, 4);
             let recording: (String, Option<String>) =
                 sqlx::query_as("SELECT status, peaks FROM recordings WHERE id = 4")
                     .fetch_one(&mut connection)

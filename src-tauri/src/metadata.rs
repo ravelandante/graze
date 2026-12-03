@@ -163,7 +163,7 @@ pub fn extract_metadata_sync(file_path: &str) -> Result<RecordingMeta, String> {
         hint.with_extension(ext);
     }
 
-    let probed = symphonia::default::get_probe()
+    let mut probed = symphonia::default::get_probe()
         .format(
             &hint,
             mss,
@@ -196,32 +196,36 @@ pub fn extract_metadata_sync(file_path: &str) -> Result<RecordingMeta, String> {
     };
 
     // Extract title/artist/comment from embedded tags (ID3, RIFF INFO, etc.).
-    let mut title: Option<String> = None;
-    let mut artist: Option<String> = None;
-    let mut comment: Option<String> = None;
+    let (mut title, mut artist, mut comment) = (None, None, None);
 
+    let format_metadata = format.metadata();
+    let probe_metadata = probed.metadata.get();
+    // Keep RIFF/format tags when both sources provide the same field.
+    for revision in [
+        format_metadata.current(),
+        probe_metadata
+            .as_ref()
+            .and_then(|metadata| metadata.current()),
+    ]
+    .into_iter()
+    .flatten()
     {
-        let meta = format.metadata();
-        if let Some(rev) = meta.current() {
-            for tag in rev.tags() {
-                match tag.std_key {
-                    Some(StandardTagKey::TrackTitle) if title.is_none() => {
-                        title = Some(tag.value.to_string());
-                    }
-                    Some(StandardTagKey::Artist) if artist.is_none() => {
-                        artist = Some(tag.value.to_string());
-                    }
-                    Some(StandardTagKey::Comment) if comment.is_none() => {
-                        comment = Some(tag.value.to_string());
-                    }
-                    _ => {}
-                }
-            }
+        for tag in revision.tags() {
+            let field = match tag.std_key {
+                Some(StandardTagKey::TrackTitle) => &mut title,
+                Some(StandardTagKey::Artist) => &mut artist,
+                Some(StandardTagKey::Comment) => &mut comment,
+                _ => continue,
+            };
+            field.get_or_insert_with(|| tag.value.to_string());
         }
     }
 
     if format_str.as_deref() == Some("wav") {
-        for tag in [&mut title, &mut comment].into_iter().flatten() {
+        for tag in [&mut title, &mut artist, &mut comment]
+            .into_iter()
+            .flatten()
+        {
             tag.truncate(trim_riff_tag(tag).len());
         }
     }
@@ -260,4 +264,92 @@ pub fn extract_metadata_sync(file_path: &str) -> Result<RecordingMeta, String> {
         file_size_bytes,
         file_version,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extract_metadata_sync;
+    use std::fs;
+
+    fn id3v23(frames: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+        let mut tag = b"ID3\x03\0\0\0\0\0\0".to_vec();
+        for (id, bytes) in frames {
+            tag.extend_from_slice(*id);
+            tag.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
+            tag.extend_from_slice(&[0, 0]);
+            tag.extend_from_slice(bytes);
+        }
+        let size = tag.len() - 10;
+        assert!(size < 128);
+        tag[9] = size as u8;
+        tag
+    }
+
+    fn riff_chunk(id: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+        let mut chunk = id.to_vec();
+        chunk.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+        chunk.extend_from_slice(payload);
+        if payload.len() % 2 != 0 {
+            chunk.push(0);
+        }
+        chunk
+    }
+
+    #[test]
+    fn reads_id3_title_artist_and_comment_from_mp3() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("tagged.mp3");
+        let mut bytes = id3v23(&[
+            (b"TIT2", b"\0Field Take"),
+            (b"TPE1", b"\0Field Artist"),
+            (b"COMM", b"\0eng\0Field Comment"),
+        ]);
+        let mut frame = [0; 417];
+        frame[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0x64]);
+        for _ in 0..4 {
+            bytes.extend_from_slice(&frame);
+        }
+        fs::write(&path, bytes).unwrap();
+
+        let meta = extract_metadata_sync(path.to_str().unwrap()).unwrap();
+        assert_eq!(meta.title.as_deref(), Some("Field Take"));
+        assert_eq!(meta.artist.as_deref(), Some("Field Artist"));
+        assert_eq!(meta.comment.as_deref(), Some("Field Comment"));
+    }
+
+    #[test]
+    fn prefers_riff_info_and_fills_missing_fields_from_id3() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("tagged.wav");
+        let mut info = b"INFO".to_vec();
+        info.extend(riff_chunk(b"INAM", b"RIFF Title\0"));
+        info.extend(riff_chunk(b"ICMT", b"RIFF Comment\0"));
+        let mut wave = b"WAVE".to_vec();
+        wave.extend(riff_chunk(
+            b"fmt ",
+            b"\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0",
+        ));
+        wave.extend(riff_chunk(b"LIST", &info));
+        wave.extend(riff_chunk(b"data", &[0, 0]));
+        let riff = riff_chunk(b"RIFF", &wave);
+        fs::write(&path, &riff).unwrap();
+
+        let meta = extract_metadata_sync(path.to_str().unwrap()).unwrap();
+        assert_eq!(meta.title.as_deref(), Some("RIFF Title"));
+        assert_eq!(meta.comment.as_deref(), Some("RIFF Comment"));
+        assert_eq!(meta.artist, None);
+
+        let mut bytes = id3v23(&[
+            (b"TIT2", b"\0ID3 Title"),
+            (b"TPE1", b"\0ID3 Artist"),
+            (b"COMM", b"\0eng\0ID3 Comment"),
+        ]);
+        bytes.extend(riff);
+        fs::write(&path, bytes).unwrap();
+
+        let meta = extract_metadata_sync(path.to_str().unwrap()).unwrap();
+        assert_eq!(meta.title.as_deref(), Some("RIFF Title"));
+        assert_eq!(meta.comment.as_deref(), Some("RIFF Comment"));
+        assert_eq!(meta.artist.as_deref(), Some("ID3 Artist"));
+    }
 }

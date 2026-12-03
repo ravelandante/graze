@@ -47,6 +47,7 @@ This roadmap captures the 14 correctness and performance findings from the Decem
 
 ### Medium — Import embedded MP3 tags
 
+- **Status.** Complete. [Implementation and verification](roadmap/library-synchronization.md#import-embedded-mp3-tags)
 - **Issue.** The metadata extractor skips the tags returned separately by Symphonia's probe. A tagged MP3 fixture imported with null title, artist, and comment. [Metadata extraction](../src-tauri/src/metadata.rs#L159)
 - **Fix.** Read tags from both probe and format metadata with defined precedence. Refresh existing MP3 rows whose tags were missed.
 - **Verification.** Check the extracted values for tagged MP3 and RIFF WAV fixtures, including a fixture with conflicting tag sources.
