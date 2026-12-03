@@ -196,9 +196,12 @@ export async function savePeaks(
   );
 }
 
-export async function deleteRecording(id: number): Promise<void> {
+export async function deleteRecordings(ids: number[]): Promise<void> {
   const d = await getDb();
-  await d.execute("DELETE FROM recordings WHERE id = ?", [id]);
+  await d.execute(
+    "DELETE FROM recordings WHERE id IN (SELECT value FROM json_each(?))",
+    [JSON.stringify(ids)],
+  );
 }
 
 export async function removeRecordingFromCollection(

@@ -4,7 +4,7 @@ import type { Recording } from "@types";
 import {
   addRecordingToCollection,
   removeRecordingFromCollection,
-  deleteRecording as dbDeleteRecording,
+  deleteRecordings,
   deleteCollection as dbDeleteCollection,
   renameCollection as dbRenameCollection,
   fetchCollections,
@@ -274,44 +274,71 @@ export const createLibrarySlice: StateCreator<
   },
 
   removeRecording: async (ids) => {
-    for (const id of ids) await dbDeleteRecording(id);
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    const previousStatus = get().status;
+    const failureMessage = "Could not remove recordings.";
+    try {
+      await deleteRecordings([...idSet]);
+    } catch (error) {
+      const status = `${failureMessage} ${String(error)}`;
+      set({ status });
+      setTimeout(() => {
+        if (get().status === status) set({ status: null });
+      }, 5000);
+      return;
+    }
     const {
       selectedRecordingId,
       peakVersions,
       peaksCache,
+      peakErrorId,
+      verifiedPeakId,
       selectedIds,
       memberships,
       recordingMemberships,
     } = get();
-    const idSet = new Set(ids);
     const nextPeakVersions = new Map(peakVersions);
     const nextPeaksCache = new Map(peaksCache);
-    for (const id of ids) {
+    const nextRecordingMemberships = new Map(recordingMemberships);
+    const affectedCollections = new Set<number>();
+    for (const id of idSet) {
       nextPeakVersions.delete(id);
       nextPeaksCache.delete(id);
+      for (const collectionId of recordingMemberships.get(id) ?? []) {
+        affectedCollections.add(collectionId);
+      }
+      nextRecordingMemberships.delete(id);
     }
-    // Strip deleted recordings from both membership maps (the DB rows are
-    // gone via ON DELETE CASCADE).
     const nextMemberships = new Map(memberships);
-    for (const [collectionId, recordingIds] of nextMemberships) {
-      if (![...idSet].some((id) => recordingIds.has(id))) continue;
-      const nextSet = new Set(recordingIds);
-      for (const id of idSet) nextSet.delete(id);
+    for (const collectionId of affectedCollections) {
+      const nextSet = new Set(
+        [...(memberships.get(collectionId) ?? [])].filter(
+          (id) => !idSet.has(id),
+        ),
+      );
       if (nextSet.size > 0) nextMemberships.set(collectionId, nextSet);
       else nextMemberships.delete(collectionId);
     }
-    const nextRecordingMemberships = new Map(recordingMemberships);
-    for (const id of idSet) nextRecordingMemberships.delete(id);
     set({
       recordings: get().recordings.filter((r) => !idSet.has(r.id)),
       peakVersions: nextPeakVersions,
       peaksCache: nextPeaksCache,
+      peakErrorId:
+        peakErrorId !== null && idSet.has(peakErrorId) ? null : peakErrorId,
+      verifiedPeakId:
+        verifiedPeakId !== null && idSet.has(verifiedPeakId) ? null : verifiedPeakId,
       memberships: nextMemberships,
       recordingMemberships: nextRecordingMemberships,
-      selectedRecordingId: idSet.has(selectedRecordingId!)
-        ? null
-        : selectedRecordingId,
+      selectedRecordingId:
+        selectedRecordingId !== null && idSet.has(selectedRecordingId)
+          ? null
+          : selectedRecordingId,
       selectedIds: new Set([...selectedIds].filter((id) => !idSet.has(id))),
+      ...(previousStatus?.startsWith(failureMessage) &&
+      get().status === previousStatus
+        ? { status: null }
+        : {}),
     });
   },
 

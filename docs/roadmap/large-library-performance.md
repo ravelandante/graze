@@ -11,7 +11,8 @@ Milestone in progress.
 - [x] [Share one bounded waveform queue](#share-one-bounded-waveform-queue)
 - [x] [Render the selected waveform from native peaks when they arrive](#render-the-waveform-from-native-peaks)
 - [x] [Track file versions for queued work and persisted peaks](#track-peak-file-versions)
-- [ ] Batch bulk deletion and collection edits.
+- [x] [Batch bulk recording deletion](#batch-bulk-recording-deletion)
+- [ ] Batch collection edits.
 
 ## Virtualize recording rows
 
@@ -68,3 +69,9 @@ A headless Chromium fixture with real audio playback and mocked native peak resp
 Queued jobs and persisted peaks use a file version built from size, modification time, and platform file identity where available. Startup reuses its presence check to collect versions. Imports, selection, and watched-file changes also check the current version. The decoder checks the opened file before decoding and checks the path again afterward. Version 2 of the database leaves legacy peaks unstamped so they are regenerated before reuse.
 
 The Rust tests verified migration from version 1 and rejection of a same-size Unix replacement with the original modification time. A SQLite fixture verified version-matched reads and replacement writes. A Chromium fixture with mocked watcher and native responses verified that a changed file evicts the displayed peaks and a stale completion cannot replace the new waveform. Rust tests, frontend lint, and the production build passed.
+
+## Batch bulk recording deletion
+
+Bulk removal sends the selected recording IDs in one SQLite delete. SQLite cascades the deletion to their trim edits and collection memberships. Graze updates its recordings, selection, memberships, and waveform state after the delete succeeds. A failure leaves the selection available for retry and shows an error.
+
+In a SQLite fixture with a mocked Tauri bridge, removing 10,000 recordings took one database call instead of 10,000 and ran in 18 ms instead of 103 ms. A trigger aborted the batch on the second recording and rolled back the first deletion. The fixture verified that both SQLite and the store retained their previous state, then verified a successful retry, preservation of recordings outside the batch and their edits, and a batch with 40,000 IDs. Chromium verified the context menu error, unchanged selection, and successful retry. Frontend lint and the production build passed.
