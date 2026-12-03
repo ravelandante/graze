@@ -46,6 +46,10 @@ fn trim_fixed(bytes: &[u8]) -> Option<String> {
     }
 }
 
+pub(crate) fn trim_riff_tag(tag: &str) -> &str {
+    tag.trim_end_matches('\0')
+}
+
 // Walk RIFF chunks to find and parse the BWF bext chunk.
 // Returns None for non-WAV files or WAV files without a bext chunk.
 fn parse_bext(file_path: &str) -> Option<BextFields> {
@@ -75,7 +79,7 @@ fn parse_bext(file_path: &str) -> Option<BextFields> {
             if size < 346 {
                 break;
             }
-            let mut data = vec![0u8; size];
+            let mut data = [0u8; 346];
             r.read_exact(&mut data).ok()?;
 
             let description = trim_fixed(&data[0..256]);
@@ -212,6 +216,12 @@ pub fn extract_metadata_sync(file_path: &str) -> Result<RecordingMeta, String> {
                     _ => {}
                 }
             }
+        }
+    }
+
+    if format_str.as_deref() == Some("wav") {
+        for tag in [&mut title, &mut comment].into_iter().flatten() {
+            tag.truncate(trim_riff_tag(tag).len());
         }
     }
 

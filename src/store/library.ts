@@ -318,34 +318,30 @@ export const createLibrarySlice: StateCreator<
   saveRecording: async (updates) => {
     const { selectedRecordingId, recordings } = get();
     const recording = recordings.find((r) => r.id === selectedRecordingId);
-    if (!recording || !selectedRecordingId) return;
-    set({ status: "Saving…" });
-    try {
-      await writeFileMetadata(recording.filePath, {
-        title: updates.title,
-        comment: updates.comment,
-      });
-    } catch (err) {
-      set({ status: "File write failed: " + String(err) });
-      setTimeout(() => set({ status: null }), 5000);
-      return;
-    }
-    await updateRecording(selectedRecordingId, {
+    if (!recording || !selectedRecordingId) return false;
+    const tags = {
       title: updates.title ?? null,
       comment: updates.comment ?? null,
-    });
+    };
+    set({ status: "Saving…" });
+    try {
+      await writeFileMetadata(recording.filePath, tags);
+      await updateRecording(selectedRecordingId, tags);
+    } catch (err) {
+      const status = "Save failed: " + String(err);
+      set({ status });
+      setTimeout(() => {
+        if (get().status === status) set({ status: null });
+      }, 5000);
+      return false;
+    }
     set({
       status: null,
       recordings: get().recordings.map((r) =>
-        r.id === selectedRecordingId
-          ? {
-              ...r,
-              title: updates.title ?? null,
-              comment: updates.comment ?? null,
-            }
-          : r,
+        r.id === selectedRecordingId ? { ...r, ...tags } : r,
       ),
     });
+    return true;
   },
 
   normalizeRecording: async () => {

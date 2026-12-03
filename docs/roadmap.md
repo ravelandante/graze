@@ -2,12 +2,15 @@
 
 This roadmap captures the 14 correctness and performance findings from the December 2026 audit of the working tree, including the incremental scan changes.
 
+[Implementation progress](roadmap/README.md)
+
 **Recommended order.** First, protect source metadata, prevent bulk removal from affecting the wrong recordings, and make startup database initialization reliable. Next, fix library synchronization and audio correctness. For large libraries, prioritize table virtualization, then reduce the work done by imports, waveform generation, and bulk operations.
 
 ## Data integrity and startup
 
 ### High — Preserve Broadcast Wave metadata when saving tags
 
+- **Status.** Complete. [Implementation and verification](roadmap/data-integrity-and-startup.md#preserve-broadcast-wave-metadata-when-saving-tags)
 - **Issue.** The FFmpeg remux drops the WAV's `bext` chunk. Saving a title and comment can erase the recorder time reference and other BWF metadata from the original file while Graze continues to show the old values from SQLite. [Metadata write](../src/lib/audio.ts#L57) · [Library update](../src/store/library.ts#L336)
 - **Fix.** Preserve the original `bext` and other untouched chunks. Write to a unique temporary file, validate the result before replacing the source, and keep the edit pending if saving fails.
 - **Verification.** The audit reproduced loss of `bext` with a BWF fixture. Add a regression check that compares the source and saved chunks and confirms title and comment changes persist.

@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { Command } from "@tauri-apps/plugin-shell";
 import { rename, remove } from "@tauri-apps/plugin-fs";
 
@@ -58,6 +59,13 @@ export async function writeFileMetadata(
   filePath: string,
   fields: { title?: string | null; comment?: string | null },
 ): Promise<void> {
+  if (/\.wav$/i.test(filePath)) {
+    return invoke("write_wave_tags", {
+      filePath,
+      title: fields.title ?? null,
+      comment: fields.comment ?? null,
+    });
+  }
   const ext = filePath.match(/\.\w+$/)?.[0] ?? "";
   const tmpPath = filePath.slice(0, -ext.length) + ".graze_tmp" + ext;
 

@@ -1,5 +1,6 @@
 mod metadata;
 mod scan;
+mod wave_tags;
 mod watcher;
 pub use metadata::RecordingMeta;
 
@@ -141,6 +142,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             compute_peaks,
             metadata::extract_metadata,
+            wave_tags::write_wave_tags,
             scan::scan_folder,
             scan::paths_exist,
             watcher::watch_paths,

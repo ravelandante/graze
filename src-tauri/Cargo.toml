@@ -31,4 +31,5 @@ symphonia = { version = "0.5", default-features = false, features = ["wav", "fla
 notify = "6"
 notify-debouncer-full = "0.3"
 walkdir = "2"
+tempfile = "3"
 

@@ -48,7 +48,7 @@ export interface LibrarySlice {
   ) => Promise<void>;
   removeRecording: (ids: number[]) => Promise<void>;
   importRecordings: (filePaths: string[]) => Promise<void>;
-  saveRecording: (updates: Partial<Recording>) => Promise<void>;
+  saveRecording: (updates: Partial<Recording>) => Promise<boolean>;
   normalizeRecording: () => Promise<void>;
   trimRecording: (start: number, end: number) => Promise<void>;
   setTrimMarkers: (

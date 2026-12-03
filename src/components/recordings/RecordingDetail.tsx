@@ -33,12 +33,18 @@ export function RecordingDetail() {
   const [title, setTitle] = useState(recording?.title ?? "");
   const [comment, setComment] = useState(recording?.comment ?? "");
   const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   if (!recording) return null;
 
-  function handleSave() {
-    saveRecording({ title: title || null, comment: comment || null });
-    setDirty(false);
+  async function handleSave() {
+    setSaving(true);
+    const saved = await saveRecording({
+      title: title || null,
+      comment: comment || null,
+    });
+    setSaving(false);
+    if (saved) setDirty(false);
   }
 
   return (
@@ -59,6 +65,7 @@ export function RecordingDetail() {
               <input
                 type="text"
                 value={title}
+                disabled={saving}
                 onChange={(e) => {
                   setTitle(e.target.value);
                   setDirty(true);
@@ -72,6 +79,7 @@ export function RecordingDetail() {
               </label>
               <textarea
                 value={comment}
+                disabled={saving}
                 onChange={(e) => {
                   setComment(e.target.value);
                   setDirty(true);
@@ -84,9 +92,10 @@ export function RecordingDetail() {
           {dirty && (
             <button
               onClick={handleSave}
+              disabled={saving}
               className="mt-3 bg-zinc-700 hover:bg-zinc-600 text-white text-xs px-4 py-2 rounded"
             >
-              Save changes
+              {saving ? "Saving…" : "Save changes"}
             </button>
           )}
         </section>
