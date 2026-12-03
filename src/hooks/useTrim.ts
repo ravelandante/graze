@@ -3,7 +3,6 @@ import WaveSurfer from "wavesurfer.js";
 import RegionsPlugin from "wavesurfer.js/plugins/regions";
 import type { Region } from "wavesurfer.js/plugins/regions";
 import type { Recording } from "@types";
-import { useStore } from "@store";
 
 export function useTrim(
   audioEl: HTMLAudioElement,
@@ -11,8 +10,6 @@ export function useTrim(
   expanded: boolean,
   onTrim?: (start: number, end: number) => void,
 ) {
-  const setTrimMarkers = useStore((s) => s.setTrimMarkers);
-
   const [trimIn, setTrimIn] = useState<number | null>(null);
   const [trimOut, setTrimOut] = useState<number | null>(null);
 
@@ -20,21 +17,6 @@ export function useTrim(
   const trimOutRef = useRef<number | null>(null);
   const regionsRef = useRef<RegionsPlugin | null>(null);
   const regionRef = useRef<Region | null>(null);
-
-  function persist() {
-    if (!recording) return;
-    const trimIn = trimInRef.current;
-    const trimOut = trimOutRef.current;
-    if (trimIn === null || trimOut === null) {
-      void setTrimMarkers(recording.id, null, null);
-    } else {
-      void setTrimMarkers(
-        recording.id,
-        Math.min(trimIn, trimOut),
-        Math.max(trimIn, trimOut),
-      );
-    }
-  }
 
   useEffect(() => {
     const inPt = trimInRef.current;
@@ -47,15 +29,13 @@ export function useTrim(
   }, [expanded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    const inPt = recording?.trimStart ?? null;
-    const outPt = recording?.trimEnd ?? null;
-    trimInRef.current = inPt;
-    trimOutRef.current = outPt;
-    setTrimIn(inPt);
-    setTrimOut(outPt);
+    trimInRef.current = null;
+    trimOutRef.current = null;
+    setTrimIn(null);
+    setTrimOut(null);
     regionRef.current = null;
     regionsRef.current = null;
-  }, [recording?.filePath]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [recording?.filePath]);
 
   function attachRegionListeners(region: Region) {
     region.on("update-end", () => {
@@ -63,7 +43,6 @@ export function useTrim(
       trimOutRef.current = region.end;
       setTrimIn(region.start);
       setTrimOut(region.end);
-      persist();
     });
   }
 
@@ -123,7 +102,6 @@ export function useTrim(
       setTrimOut(end);
     }
     updateRegion();
-    persist();
   }
 
   function handleSetOut() {
@@ -134,7 +112,6 @@ export function useTrim(
       setTrimIn(0);
     }
     updateRegion();
-    persist();
   }
 
   function handleTrimApply() {
@@ -152,7 +129,6 @@ export function useTrim(
     trimOutRef.current = null;
     setTrimIn(null);
     setTrimOut(null);
-    persist();
   }
 
   return {

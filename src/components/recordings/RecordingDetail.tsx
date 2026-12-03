@@ -31,7 +31,7 @@ export function RecordingDetail() {
   const saveRecording = useStore((s) => s.saveRecording);
 
   const [title, setTitle] = useState(recording?.title ?? "");
-  const [comment, setComment] = useState(recording?.comment ?? "");
+  const [notes, setNotes] = useState(recording?.notes ?? "");
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -41,7 +41,7 @@ export function RecordingDetail() {
     setSaving(true);
     const saved = await saveRecording({
       title: title || null,
-      comment: comment || null,
+      notes: notes || null,
     });
     setSaving(false);
     if (saved) setDirty(false);
@@ -49,7 +49,7 @@ export function RecordingDetail() {
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
-      {recording.status === "missing" && (
+      {recording.presence === "missing" && (
         <div className="px-4 py-2.5 bg-amber-950/50 border-b border-amber-900/50 text-amber-400 text-xs">
           File not found — it may have been moved or deleted.
         </div>
@@ -75,13 +75,13 @@ export function RecordingDetail() {
             </div>
             <div>
               <label className="block text-xs text-zinc-400 mb-1">
-                Comment
+                Notes
               </label>
               <textarea
-                value={comment}
+                value={notes}
                 disabled={saving}
                 onChange={(e) => {
-                  setComment(e.target.value);
+                  setNotes(e.target.value);
                   setDirty(true);
                 }}
                 rows={4}

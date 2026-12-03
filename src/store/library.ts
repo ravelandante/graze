@@ -17,9 +17,8 @@ import {
   fetchRecordingsByPaths,
   insertCollection,
   upsertRecordings,
-  setRecordingsStatusByPath,
+  setRecordingsPresenceByPath,
   updateRecording,
-  upsertRecordingEdits,
   type RecordingInsert,
 } from "@lib/db";
 import { normalizeFile, trimFile, writeFileMetadata } from "@lib/audio";
@@ -40,12 +39,7 @@ async function refreshRecordingPaths(
       const row = pending.get(recording.filePath);
       if (!row) return recording;
       pending.delete(recording.filePath);
-      // Trim edits can finish while the query is in flight.
-      return {
-        ...row,
-        trimStart: recording.trimStart,
-        trimEnd: recording.trimEnd,
-      };
+      return row;
     });
     merged.push(...pending.values());
     merged.sort((a, b) => {
@@ -71,9 +65,9 @@ async function scanRecordings(
   }>("scan_recordings", {
     paths,
     known: Object.fromEntries(
-      known.map(({ filePath, fileVersion, status }) => [
+      known.map(({ filePath, fileVersion, presence }) => [
         filePath,
-        { fileVersion, missing: status === "missing" },
+        { fileVersion, missing: presence === "missing" },
       ]),
     ),
     force,
@@ -85,8 +79,8 @@ async function scanRecordings(
   ];
   try {
     await upsertRecordings(changes.recordings);
-    await setRecordingsStatusByPath(changes.presentPaths, "present");
-    await setRecordingsStatusByPath(changes.missingPaths, "missing");
+    await setRecordingsPresenceByPath(changes.presentPaths, "present");
+    await setRecordingsPresenceByPath(changes.missingPaths, "missing");
   } finally {
     const targets = await refreshRecordingPaths(store, affected);
     if (allWaveforms || targets.length) {
@@ -255,7 +249,7 @@ async function exportRecording(
         !store
           .getState()
           .recordings.some(
-            (row) => row.filePath === output && row.status === "present",
+            (row) => row.filePath === output && row.presence === "present",
           )
       ) {
         throw new Error("Could not read the exported recording");
@@ -492,14 +486,17 @@ export const createLibrarySlice: StateCreator<
         (r) => r.id === selectedRecordingId,
       );
       if (!recording || !selectedRecordingId) return false;
-      const tags = {
+      const fields = {
         title: updates.title ?? null,
-        comment: updates.comment ?? null,
+        notes: updates.notes ?? null,
       };
       set({ status: "Saving…" });
       try {
-        await writeFileMetadata(recording.filePath, tags);
-        await updateRecording(selectedRecordingId, tags);
+        await writeFileMetadata(recording.filePath, {
+          title: fields.title,
+          comment: fields.notes,
+        });
+        await updateRecording(selectedRecordingId, fields);
       } catch (err) {
         const status = "Save failed: " + String(err);
         set({ status });
@@ -511,7 +508,7 @@ export const createLibrarySlice: StateCreator<
       set({
         status: null,
         recordings: get().recordings.map((r) =>
-          r.id === selectedRecordingId ? { ...r, ...tags } : r,
+          r.id === selectedRecordingId ? { ...r, ...fields } : r,
         ),
       });
       return true;
@@ -522,13 +519,4 @@ export const createLibrarySlice: StateCreator<
 
   trimRecording: (start, end) =>
     exportRecording(store, "Trim", (path) => trimFile(path, start, end)),
-
-  setTrimMarkers: async (recordingId, trimStart, trimEnd) => {
-    set({
-      recordings: get().recordings.map((r) =>
-        r.id === recordingId ? { ...r, trimStart, trimEnd } : r,
-      ),
-    });
-    await upsertRecordingEdits(recordingId, { trimStart, trimEnd });
-  },
 });

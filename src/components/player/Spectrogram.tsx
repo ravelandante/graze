@@ -88,7 +88,7 @@ export function Spectrogram({ recording, height, audioEl }: Props) {
     if (el.duration) el.currentTime = ratio * el.duration;
   }
 
-  if (recording.status === "missing") {
+  if (recording.presence === "missing") {
     return (
       <p
         role="status"

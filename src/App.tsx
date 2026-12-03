@@ -79,7 +79,7 @@ export default function App() {
       return (
         r.fileName?.toLowerCase().includes(q) ||
         r.title?.toLowerCase().includes(q) ||
-        r.comment?.toLowerCase().includes(q) ||
+        r.notes?.toLowerCase().includes(q) ||
         r.originator?.toLowerCase().includes(q)
       );
     });

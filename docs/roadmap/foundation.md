@@ -1,8 +1,8 @@
 # Foundation
 
-Milestone not started. Part of the [redesign](../redesign.md#foundation).
+Milestone in progress. Part of the [redesign](../redesign.md#foundation).
 
-- [ ] [Start a fresh schema](#start-a-fresh-schema)
+- [x] [Start a fresh schema](#start-a-fresh-schema)
 - [ ] [Add library folders](#add-library-folders)
 - [ ] [Add first-run setup](#add-first-run-setup)
 - [ ] [Add the Settings window](#add-the-settings-window)

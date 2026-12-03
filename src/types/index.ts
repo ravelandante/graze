@@ -1,12 +1,17 @@
-export type RecordingStatus = "present" | "missing";
+export type RecordingStatus = "inbox" | "library" | "rejected";
+export type RecordingPresence = "present" | "missing" | "offline";
 
 export interface Recording {
   id: number;
+  libraryFolderId: number | null;
   filePath: string;
   fileName: string;
   title: string | null;
   artist: string | null;
-  comment: string | null;
+  notes: string | null;
+  location: string | null;
+  mic: string | null;
+  perspective: string | null;
   // BWF bext chunk fields
   originator: string | null; // device/recorder name
   originatorReference: string | null;
@@ -23,8 +28,7 @@ export interface Recording {
   fileVersion: string | null;
   importedAt: string;
   status: RecordingStatus;
-  trimStart: number | null; // seconds
-  trimEnd: number | null; // seconds
+  presence: RecordingPresence;
 }
 
 export type RecordingColumn = keyof Recording;

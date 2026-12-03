@@ -14,7 +14,7 @@ pub struct RecordingMeta {
     pub file_name: String,
     pub title: Option<String>,
     pub artist: Option<String>,
-    pub comment: Option<String>,
+    pub notes: Option<String>,
     pub originator: Option<String>,
     pub originator_reference: Option<String>,
     pub time_reference: Option<i64>,
@@ -250,7 +250,7 @@ pub fn extract_metadata_sync(file_path: &str) -> Result<RecordingMeta, String> {
         file_name,
         title,
         artist,
-        comment,
+        notes: comment,
         originator,
         originator_reference,
         time_reference,
@@ -314,7 +314,7 @@ mod tests {
         let meta = extract_metadata_sync(path.to_str().unwrap()).unwrap();
         assert_eq!(meta.title.as_deref(), Some("Field Take"));
         assert_eq!(meta.artist.as_deref(), Some("Field Artist"));
-        assert_eq!(meta.comment.as_deref(), Some("Field Comment"));
+        assert_eq!(meta.notes.as_deref(), Some("Field Comment"));
     }
 
     #[test]
@@ -336,7 +336,7 @@ mod tests {
 
         let meta = extract_metadata_sync(path.to_str().unwrap()).unwrap();
         assert_eq!(meta.title.as_deref(), Some("RIFF Title"));
-        assert_eq!(meta.comment.as_deref(), Some("RIFF Comment"));
+        assert_eq!(meta.notes.as_deref(), Some("RIFF Comment"));
         assert_eq!(meta.artist, None);
 
         let mut bytes = id3v23(&[
@@ -349,7 +349,7 @@ mod tests {
 
         let meta = extract_metadata_sync(path.to_str().unwrap()).unwrap();
         assert_eq!(meta.title.as_deref(), Some("RIFF Title"));
-        assert_eq!(meta.comment.as_deref(), Some("RIFF Comment"));
+        assert_eq!(meta.notes.as_deref(), Some("RIFF Comment"));
         assert_eq!(meta.artist.as_deref(), Some("ID3 Artist"));
     }
 }

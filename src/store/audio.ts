@@ -102,7 +102,7 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
   function isCurrent({ recording, version }: PeakJob) {
     const current = getRecording(recording.id);
     return (
-      current?.status === "present" &&
+      current?.presence === "present" &&
       current.filePath === recording.filePath &&
       observed.get(recording.id)?.version === version
     );
@@ -118,7 +118,7 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
     console.warn(`Could not prepare waveform for ${recording.fileName}:`, err);
     if (
       get().selectedRecordingId === recording.id &&
-      getRecording(recording.id)?.status === "present"
+      getRecording(recording.id)?.presence === "present"
     ) {
       set({ peakErrorId: recording.id });
     }
@@ -210,7 +210,7 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
 
     loadPeaks: async (id) => {
       const recording = getRecording(id);
-      if (recording?.status !== "present" || reading.has(id)) return;
+      if (recording?.presence !== "present" || reading.has(id)) return;
       reading.add(id);
       let job: PeakJob | undefined;
       try {

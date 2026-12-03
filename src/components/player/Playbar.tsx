@@ -55,15 +55,15 @@ export function Playbar({
   );
   const loadPeaks = useStore((s) => s.loadPeaks);
   const selectedId = recording?.id ?? null;
-  const recordingStatus = recording?.status;
+  const recordingPresence = recording?.presence;
   const peakError = useStore(
     (s) => selectedId != null && s.peakErrorId === selectedId,
   );
   useEffect(() => {
-    if (selectedId != null && recordingStatus === "present") {
+    if (selectedId != null && recordingPresence === "present") {
       void loadPeaks(selectedId);
     }
-  }, [selectedId, recordingStatus, loadPeaks]);
+  }, [selectedId, recordingPresence, loadPeaks]);
   const normalizeRecording = useStore((s) => s.normalizeRecording);
   const trimRecording = useStore((s) => s.trimRecording);
   const [expanded, setExpanded] = useState(false);
@@ -268,7 +268,7 @@ export function Playbar({
                 visibility: playbarMode === "waveform" ? "visible" : "hidden",
               }}
             >
-              {recording.status === "missing" ? (
+              {recording.presence === "missing" ? (
                 <p
                   role="status"
                   className="grid h-full place-items-center text-xs text-zinc-400"

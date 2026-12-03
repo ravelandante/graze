@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Recording } from "@types";
 import { loadSpectrogram } from "@lib/spectrogram";
 
-type Source = Pick<Recording, "filePath" | "fileVersion" | "status">;
+type Source = Pick<Recording, "filePath" | "fileVersion" | "presence">;
 
 type SpectrogramState =
   | { status: "loading"; data?: undefined }
@@ -14,7 +14,7 @@ export function useSpectrogram(
   enabled: boolean,
 ) {
   const filePath =
-    enabled && recording?.status === "present" ? recording.filePath : undefined;
+    enabled && recording?.presence === "present" ? recording.filePath : undefined;
   const fileVersion = recording?.fileVersion ?? null;
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<SpectrogramState>({ status: "loading" });

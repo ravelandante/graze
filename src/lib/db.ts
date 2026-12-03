@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import Database from "@tauri-apps/plugin-sql";
-import type { Collection, Recording, RecordingStatus } from "@types";
+import type { Collection, Recording, RecordingPresence } from "@types";
 
 let dbReady: Promise<Database> | undefined;
 const PEAK_FORMAT_PREFIX = "2:";
@@ -16,7 +16,9 @@ function getDb(): Promise<Database> {
 
 const RECORDINGS_SELECT = `
     SELECT
-      id, title, artist, comment, originator, channels, format, status,
+      id, status, presence, title, notes, location, mic, perspective, artist,
+      originator, channels, format,
+      library_folder_id     as libraryFolderId,
       file_path             as filePath,
       file_name             as fileName,
       originator_reference  as originatorReference,
@@ -28,13 +30,10 @@ const RECORDINGS_SELECT = `
       bit_depth             as bitDepth,
       file_size_bytes       as fileSizeBytes,
       file_version          as fileVersion,
-      imported_at           as importedAt,
-      e.trim_start          as trimStart,
-      e.trim_end            as trimEnd
+      imported_at           as importedAt
     FROM recordings
-    LEFT JOIN recording_edits e ON e.recording_id = recordings.id
 `;
-const RECORDINGS_ORDER = "ORDER BY imported_at DESC, recordings.id";
+const RECORDINGS_ORDER = "ORDER BY imported_at DESC, id";
 
 export async function fetchRecordings(): Promise<Recording[]> {
   const d = await getDb();
@@ -56,22 +55,15 @@ export async function fetchRecordingsByPaths(
 
 export type RecordingInsert = Omit<
   Recording,
-  "id" | "importedAt" | "status" | "trimStart" | "trimEnd"
+  | "id"
+  | "libraryFolderId"
+  | "status"
+  | "presence"
+  | "location"
+  | "mic"
+  | "perspective"
+  | "importedAt"
 >;
-
-export async function upsertRecordingEdits(
-  recordingId: number,
-  edits: { trimStart: number | null; trimEnd: number | null },
-): Promise<void> {
-  const d = await getDb();
-  await d.execute(
-    `INSERT INTO recording_edits (recording_id, trim_start, trim_end)
-     VALUES (?, ?, ?)
-     ON CONFLICT(recording_id) DO UPDATE
-       SET trim_start = excluded.trim_start, trim_end = excluded.trim_end`,
-    [recordingId, edits.trimStart, edits.trimEnd],
-  );
-}
 
 export async function upsertRecordings(
   recordings: RecordingInsert[],
@@ -80,12 +72,12 @@ export async function upsertRecordings(
   const d = await getDb();
   await d.execute(
     `INSERT INTO recordings
-      (file_path, file_name, title, artist, comment, originator, originator_reference,
+      (file_path, file_name, title, artist, notes, originator, originator_reference,
        time_reference, bwf_description, recorded_at, duration_seconds, sample_rate,
        bit_depth, channels, format, file_size_bytes, file_version)
      SELECT
        value ->> '$.filePath', value ->> '$.fileName', value ->> '$.title',
-       value ->> '$.artist', value ->> '$.comment', value ->> '$.originator',
+       value ->> '$.artist', value ->> '$.notes', value ->> '$.originator',
        value ->> '$.originatorReference', value ->> '$.timeReference',
        value ->> '$.bwfDescription', value ->> '$.recordedAt', value ->> '$.durationSeconds',
        value ->> '$.sampleRate', value ->> '$.bitDepth', value ->> '$.channels',
@@ -95,7 +87,7 @@ export async function upsertRecordings(
        file_name = excluded.file_name,
        title = excluded.title,
        artist = excluded.artist,
-       comment = excluded.comment,
+       notes = excluded.notes,
        originator = excluded.originator,
        originator_reference = excluded.originator_reference,
        time_reference = excluded.time_reference,
@@ -108,7 +100,7 @@ export async function upsertRecordings(
        format = excluded.format,
        file_size_bytes = excluded.file_size_bytes,
        file_version = excluded.file_version,
-       status = 'present',
+       presence = 'present',
        peaks = CASE WHEN peaks_version = '${PEAK_FORMAT_PREFIX}' || excluded.file_version THEN peaks END,
        peaks_version = CASE WHEN peaks_version = '${PEAK_FORMAT_PREFIX}' || excluded.file_version THEN peaks_version END`,
     [JSON.stringify(recordings)],
@@ -117,12 +109,12 @@ export async function upsertRecordings(
 
 export async function updateRecording(
   id: number,
-  fields: { title: string | null; comment: string | null },
+  fields: { title: string | null; notes: string | null },
 ): Promise<void> {
   const d = await getDb();
-  await d.execute("UPDATE recordings SET title=?, comment=? WHERE id=?", [
+  await d.execute("UPDATE recordings SET title=?, notes=? WHERE id=?", [
     fields.title,
-    fields.comment,
+    fields.notes,
     id,
   ]);
 }
@@ -229,34 +221,34 @@ export async function deleteRecordings(ids: number[]): Promise<void> {
   );
 }
 
-export async function setRecordingsStatusByPath(
+export async function setRecordingsPresenceByPath(
   paths: string[],
-  status: RecordingStatus,
+  presence: RecordingPresence,
 ): Promise<void> {
   if (paths.length === 0) return;
   const d = await getDb();
   await d.execute(
-    "UPDATE recordings SET status = ? WHERE file_path IN (SELECT value FROM json_each(?))",
-    [status, JSON.stringify(paths)],
+    "UPDATE recordings SET presence = ? WHERE file_path IN (SELECT value FROM json_each(?))",
+    [presence, JSON.stringify(paths)],
   );
 }
 
 export async function fetchWatchedFolders(): Promise<string[]> {
   const d = await getDb();
   const rows = await d.select<{ path: string }[]>(
-    "SELECT path FROM watched_folders",
+    "SELECT path FROM library_folders ORDER BY id",
   );
   return rows.map((r) => r.path);
 }
 
 export async function insertWatchedFolder(path: string): Promise<void> {
   const d = await getDb();
-  await d.execute("INSERT OR IGNORE INTO watched_folders (path) VALUES (?)", [
+  await d.execute("INSERT OR IGNORE INTO library_folders (path) VALUES (?)", [
     path,
   ]);
 }
 
 export async function deleteWatchedFolder(path: string): Promise<void> {
   const d = await getDb();
-  await d.execute("DELETE FROM watched_folders WHERE path = ?", [path]);
+  await d.execute("DELETE FROM library_folders WHERE path = ?", [path]);
 }

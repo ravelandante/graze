@@ -75,7 +75,7 @@ fn save_wave_tags(path: &Path, title: Option<&str>, comment: Option<&str>) -> io
         .ok_or_else(|| invalid("Invalid WAV path"))?;
     let saved = extract_metadata_sync(candidate_path).map_err(invalid)?;
     if saved.title.as_deref().map(trim_riff_tag) != title
-        || saved.comment.as_deref().map(trim_riff_tag) != comment
+        || saved.notes.as_deref().map(trim_riff_tag) != comment
     {
         return Err(invalid("Edited WAV tags could not be verified"));
     }
@@ -322,7 +322,7 @@ mod tests {
         );
         let meta = extract_metadata_sync(path.to_str().unwrap()).unwrap();
         assert_eq!(meta.title.as_deref(), Some("Café"));
-        assert_eq!(meta.comment.as_deref(), Some("Take two"));
+        assert_eq!(meta.notes.as_deref(), Some("Take two"));
         assert_eq!(meta.time_reference, Some(123_456));
         assert_eq!(meta.originator.as_deref(), Some("Recorder"));
 
@@ -333,7 +333,7 @@ mod tests {
             wave(&[&fmt, &bext, &junk, &cleared_info, &labels, &audio, &xml])
         );
         let meta = extract_metadata_sync(path.to_str().unwrap()).unwrap();
-        assert_eq!((meta.title, meta.comment), (None, None));
+        assert_eq!((meta.title, meta.notes), (None, None));
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
