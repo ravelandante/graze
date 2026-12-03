@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { Recording } from "@types";
 import { loadSetting, saveSetting } from "@lib/settings";
@@ -27,9 +27,13 @@ export function useAudioPlayer(recordings: Recording[]) {
   const isAutoplayRef = useRef(isAutoplay);
   const selectedIdRef = useRef(selectedId);
   const setSelectedIdRef = useRef(setSelectedId);
-  recordingsRef.current = recordings;
   selectedIdRef.current = selectedId;
   setSelectedIdRef.current = setSelectedId;
+
+  // Playback follows the queue from the committed search results.
+  useLayoutEffect(() => {
+    recordingsRef.current = recordings;
+  }, [recordings]);
 
   useEffect(() => {
     audio.loop = isLooping;

@@ -17,12 +17,12 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Recording, RecordingColumnVisibility } from "@types";
 import { formatTime } from "@lib/format";
-import { useStore } from "@store";
 import { RecordingContextMenu } from "./RecordingContextMenu";
 import { useRecordingSelection } from "@hooks/useRecordingSelection";
 
 interface Props {
   recordings: Recording[];
+  hasSearchQuery: boolean;
   columnVisibility: RecordingColumnVisibility;
   onColumnVisibilityChange: (next: RecordingColumnVisibility) => void;
 }
@@ -116,10 +116,10 @@ const columns = [
 
 export function RecordingTableView({
   recordings,
+  hasSearchQuery,
   columnVisibility,
   onColumnVisibilityChange,
 }: Props) {
-  const searchQuery = useStore((s) => s.searchQuery);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnSizing, setColumnSizing] = useState<ColumnSizingState>({});
   const [resizingColumnId, setResizingColumnId] = useState<string | null>(null);
@@ -267,7 +267,7 @@ export function RecordingTableView({
   if (!hasRecordings) {
     return (
       <p className="text-zinc-500 text-sm text-center py-10 px-4">
-        {searchQuery ? "No results" : "Import recordings to get started"}
+        {hasSearchQuery ? "No results" : "Import recordings to get started"}
       </p>
     );
   }

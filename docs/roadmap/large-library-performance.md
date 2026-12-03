@@ -3,7 +3,7 @@
 Milestone in progress.
 
 - [x] [Virtualize recording rows](#virtualize-recording-rows)
-- [ ] Defer recording search and measure typing latency.
+- [x] [Defer recording search and measure typing latency](#defer-recording-search)
 - [ ] Reduce column resize updates and measure resize responsiveness.
 - [ ] Make import and watcher updates proportional to the batch.
 - [ ] Limit and deduplicate waveform work.
@@ -16,3 +16,9 @@ The table mounts the rows near the viewport and uses spacer rows to maintain the
 In a headless Chromium fixture with 20,000 recordings and a 600 px viewport, the table went from 20,000 mounted recording rows to 25 at either end and 31 in the middle. The fixture verified the sticky header, sorting, Shift-click across unmounted rows, context menu target counts, dragging a selection to a collection, column visibility, viewport resizing, and shrinking results. Frontend lint and the production build passed.
 
 A native macOS WKWebView fixture confirmed the initial and middle row counts, the sticky header, and final row alignment.
+
+## Defer recording search
+
+The search input updates immediately. A deferred query drives the table results, their empty state, and the player's filtered queue. Collection and column filters still apply immediately.
+
+In headless Chromium with 20,000 recordings and 50 sampled edits per run, the 95th-percentile time from `beforeinput` to the document's `input` listener dropped from 22.6–26.4 ms to 1.4–3.0 ms across two before-and-after runs and a final rerun. Time to the next animation-frame callback fell from 32.9–76.3 ms to 26.1–27.4 ms. The fixture verified case-insensitive matching, empty results, clearing search, collection filtering, rapid typing, and Next staying within the filtered queue. Frontend lint and the production build passed.

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import {
   Group,
   Panel,
@@ -22,6 +22,7 @@ export default function App() {
   const filterCollectionIds = useStore((s) => s.filterCollectionIds);
   const columnFilters = useStore((s) => s.columnFilters);
   const searchQuery = useStore((s) => s.searchQuery);
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const selectedRecordingId = useStore((s) => s.selectedRecordingId);
   const status = useStore((s) => s.status);
   const loadAll = useStore((s) => s.loadAll);
@@ -72,7 +73,7 @@ export default function App() {
   const [isDetailCollapsed, setIsDetailCollapsed] = useState(false);
 
   const visibleRecordings = useMemo(() => {
-    const q = searchQuery.toLowerCase();
+    const q = deferredSearchQuery.toLowerCase();
     const activeFilters = columnFilters.filter(isFilterActive);
     return recordings.filter((r) => {
       if (filterCollectionIds.size > 0) {
@@ -97,7 +98,7 @@ export default function App() {
     memberships,
     filterCollectionIds,
     columnFilters,
-    searchQuery,
+    deferredSearchQuery,
   ]);
 
   const {
@@ -147,7 +148,10 @@ export default function App() {
             minSize={12}
             className="flex flex-col"
           >
-            <RecordingList visibleRecordings={visibleRecordings} />
+            <RecordingList
+              visibleRecordings={visibleRecordings}
+              hasSearchQuery={deferredSearchQuery.length > 0}
+            />
           </Panel>
           <Separator className="relative w-1 bg-zinc-800 hover:bg-zinc-600 transition-colors cursor-col-resize overflow-visible">
             <button
