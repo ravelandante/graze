@@ -3,6 +3,7 @@ import Database from "@tauri-apps/plugin-sql";
 import type { Collection, Recording, RecordingStatus } from "@types";
 
 let dbReady: Promise<Database> | undefined;
+const PEAK_FORMAT_PREFIX = "2:";
 
 function getDb(): Promise<Database> {
   return (dbReady ??= invoke<string>("prepare_database")
@@ -72,7 +73,9 @@ export async function upsertRecordingEdits(
   );
 }
 
-export async function upsertRecordings(recordings: RecordingInsert[]): Promise<void> {
+export async function upsertRecordings(
+  recordings: RecordingInsert[],
+): Promise<void> {
   if (recordings.length === 0) return;
   const d = await getDb();
   await d.execute(
@@ -106,8 +109,8 @@ export async function upsertRecordings(recordings: RecordingInsert[]): Promise<v
        file_size_bytes = excluded.file_size_bytes,
        file_version = excluded.file_version,
        status = 'present',
-       peaks = CASE WHEN peaks_version = excluded.file_version THEN peaks END,
-       peaks_version = CASE WHEN peaks_version = excluded.file_version THEN peaks_version END`,
+       peaks = CASE WHEN peaks_version = '${PEAK_FORMAT_PREFIX}' || excluded.file_version THEN peaks END,
+       peaks_version = CASE WHEN peaks_version = '${PEAK_FORMAT_PREFIX}' || excluded.file_version THEN peaks_version END`,
     [JSON.stringify(recordings)],
   );
 }
@@ -181,9 +184,12 @@ export async function setCollectionMembership(
 export async function fetchPeakVersions(): Promise<Map<number, string>> {
   const d = await getDb();
   const rows = await d.select<{ id: number; peaks_version: string }[]>(
-    "SELECT id, peaks_version FROM recordings WHERE peaks IS NOT NULL AND peaks_version IS NOT NULL",
+    "SELECT id, peaks_version FROM recordings WHERE peaks IS NOT NULL AND peaks_version LIKE ?",
+    [PEAK_FORMAT_PREFIX + "%"],
   );
-  return new Map(rows.map((r) => [r.id, r.peaks_version]));
+  return new Map(
+    rows.map((r) => [r.id, r.peaks_version.slice(PEAK_FORMAT_PREFIX.length)]),
+  );
 }
 
 export async function fetchPeaks(
@@ -193,7 +199,7 @@ export async function fetchPeaks(
   const d = await getDb();
   const rows = await d.select<{ peaks: string }[]>(
     "SELECT peaks FROM recordings WHERE id = ? AND peaks_version = ? AND peaks IS NOT NULL",
-    [id, version],
+    [id, PEAK_FORMAT_PREFIX + version],
   );
   if (rows.length === 0) return null;
   try {
@@ -211,7 +217,7 @@ export async function savePeaks(
   const d = await getDb();
   await d.execute(
     "UPDATE recordings SET peaks = ?, peaks_version = ? WHERE id = ?",
-    [JSON.stringify(peaks), version, id],
+    [JSON.stringify(peaks), PEAK_FORMAT_PREFIX + version, id],
   );
 }
 

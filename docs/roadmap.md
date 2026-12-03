@@ -70,6 +70,7 @@ This roadmap captures the 14 correctness and performance findings from the Decem
 
 ### Medium — Generate peaks across the whole recording
 
+- **Status.** Complete. [Implementation and verification](roadmap/audio-editing-playback-and-waveforms.md#generate-peaks-across-the-whole-recording)
 - **Issue.** Peak generation rounds the bucket size down and stops when it reaches 2,000 buckets, which can omit the end of a recording. A 3,999-sample WAV with audio only after sample 2,000 produced a flat waveform in the audit. [Peak generation](../src-tauri/src/lib.rs#L47)
 - **Fix.** Aggregate the entire stream with proportional buckets or merge buckets as needed to bound memory. Version the cache so existing truncated waveforms are regenerated.
 - **Verification.** Include a fixture with audio near the end of a short file and verify waveform coverage when the frame count is unknown.
