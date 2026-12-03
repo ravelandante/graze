@@ -102,8 +102,9 @@ export default function App() {
     toggleLoop,
     toggleAutoAdvance,
     toggleAutoplay,
+    setPlaybackQueue,
     audioEl,
-  } = useAudioPlayer(visibleRecordings);
+  } = useAudioPlayer();
 
   return (
     <div className="flex flex-col h-screen bg-zinc-900 text-white overflow-hidden">
@@ -141,6 +142,7 @@ export default function App() {
             <RecordingList
               visibleRecordings={visibleRecordings}
               hasSearchQuery={deferredSearchQuery.length > 0}
+              onDisplayedIdsChange={setPlaybackQueue}
             />
           </Panel>
           <Separator className="relative w-1 bg-zinc-800 hover:bg-zinc-600 transition-colors cursor-col-resize overflow-visible">

@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import WaveSurfer from "wavesurfer.js";
-import { convertFileSrc } from "@tauri-apps/api/core";
 
 interface Props {
-  filePath: string;
   height?: number;
   peaks: number[][];
   duration?: number;
@@ -13,7 +11,6 @@ interface Props {
 }
 
 export function Waveform({
-  filePath,
   height = 64,
   peaks,
   duration,
@@ -35,56 +32,73 @@ export function Waveform({
 
   useEffect(() => {
     if (!containerRef.current) return;
-    wsRef.current?.destroy();
     setStatus("loading");
 
-    const url = convertFileSrc(filePath);
-    const ws = WaveSurfer.create({
-      container: containerRef.current,
-      waveColor: "#71717a",
-      progressColor: "#e4e4e7",
-      cursorColor: "#a1a1aa",
-      barWidth: 2,
-      barGap: 1,
-      height: Math.floor(heightRef.current / channelCount),
-      normalize: true,
-      url,
-      media: audioEl,
-      peaks,
-      duration,
-      ...(channelCount > 1
-        ? {
-            splitChannels: Array.from({ length: channelCount }, () => ({
-              waveColor: "#71717a",
-              progressColor: "#e4e4e7",
-              cursorColor: "#a1a1aa",
-            })),
-          }
-        : {}),
-    });
+    // WaveSurfer compares against currentSrc, which can still point at the previous
+    // file during a track change. Wait for the player's source to become current.
+    function renderWaveform() {
+      if (!containerRef.current || wsRef.current) return;
+      const ws = WaveSurfer.create({
+        container: containerRef.current,
+        waveColor: "#71717a",
+        progressColor: "#e4e4e7",
+        cursorColor: "#a1a1aa",
+        barWidth: 2,
+        barGap: 1,
+        height: Math.floor(heightRef.current / channelCount),
+        normalize: true,
+        media: audioEl,
+        peaks,
+        duration,
+        ...(channelCount > 1
+          ? {
+              splitChannels: Array.from({ length: channelCount }, () => ({
+                waveColor: "#71717a",
+                progressColor: "#e4e4e7",
+                cursorColor: "#a1a1aa",
+              })),
+            }
+          : {}),
+      });
 
-    ws.on("ready", () => {
-      setStatus("ready");
-      if (
-        Number.isFinite(audioEl.duration) &&
-        audioEl.duration > 0 &&
-        audioEl.currentTime > 0
-      ) {
-        ws.seekTo(audioEl.currentTime / audioEl.duration);
-      }
-      onReadyRef.current?.(ws);
-    });
-    ws.on("error", () =>
-      setStatus((current) => (current === "ready" ? current : "error")),
-    );
-    if (!duration && audioEl.src === url && audioEl.error) setStatus("error");
+      ws.on("ready", () => {
+        setStatus("ready");
+        if (
+          Number.isFinite(audioEl.duration) &&
+          audioEl.duration > 0 &&
+          audioEl.currentTime > 0
+        ) {
+          ws.seekTo(audioEl.currentTime / audioEl.duration);
+        }
+        onReadyRef.current?.(ws);
+      });
+      ws.on("error", () =>
+        setStatus((current) => (current === "ready" ? current : "error")),
+      );
+      wsRef.current = ws;
+    }
 
-    wsRef.current = ws;
+    function handleError() {
+      if (duration && audioEl.currentSrc === audioEl.src) renderWaveform();
+      else setStatus((current) => (current === "ready" ? current : "error"));
+    }
+    if (audioEl.error) {
+      handleError();
+    } else if (audioEl.readyState >= 1 && audioEl.currentSrc === audioEl.src) {
+      renderWaveform();
+    } else {
+      audioEl.addEventListener("loadedmetadata", renderWaveform, {
+        once: true,
+      });
+    }
+    audioEl.addEventListener("error", handleError);
     return () => {
-      ws.destroy();
+      audioEl.removeEventListener("loadedmetadata", renderWaveform);
+      audioEl.removeEventListener("error", handleError);
+      wsRef.current?.destroy();
       wsRef.current = null;
     };
-  }, [filePath, channelCount, peaks, duration, audioEl]);
+  }, [channelCount, peaks, duration, audioEl]);
 
   // Height changes re-render the existing instance instead of rebuilding it;
   // rAF-throttled so drag-resizing costs at most one redraw per frame.

@@ -77,6 +77,7 @@ This roadmap captures the 14 correctness and performance findings from the Decem
 
 ### Medium — Match playback to the displayed queue and persisted trim
 
+- **Status.** Complete. [Implementation and verification](roadmap/audio-editing-playback-and-waveforms.md#match-playback-to-the-displayed-queue-and-persisted-trim)
 - **Issue.** Next and Auto-advance use the unsorted list. With Autoplay off, Auto-advance can select the next track without starting it. Manual Play leaves rejections unhandled, and playback ignores persisted trim bounds. [Queue input](../src/App.tsx#L84) · [Playback hook](../src/hooks/useAudioPlayer.ts#L34) · [Trim spec](../.scratch/persisted-trim/spec.md)
 - **Fix.** Share the displayed queue with the player. Distinguish explicit playback and Auto-advance from selection-triggered Autoplay, and derive the playing state from media events. Apply persisted trim bounds to playback and seeking.
 - **Verification.** Verify playback order with sorting and filtering, Auto-advance with Autoplay off, and a failed media load. Check stop, seek, and loop behavior with persisted trim bounds.

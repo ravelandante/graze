@@ -15,6 +15,7 @@ import { useStore } from "@store";
 interface Props {
   visibleRecordings: Recording[];
   hasSearchQuery: boolean;
+  onDisplayedIdsChange: (ids: number[]) => void;
 }
 
 const TABLE_COLUMNS = FILTER_COLUMNS.filter((c) => c.tableColumn).map((c) => ({
@@ -22,7 +23,11 @@ const TABLE_COLUMNS = FILTER_COLUMNS.filter((c) => c.tableColumn).map((c) => ({
   label: c.label,
 }));
 
-export function RecordingList({ visibleRecordings, hasSearchQuery }: Props) {
+export function RecordingList({
+  visibleRecordings,
+  hasSearchQuery,
+  onDisplayedIdsChange,
+}: Props) {
   const searchQuery = useStore((s) => s.searchQuery);
   const setSearchQuery = useStore((s) => s.setSearchQuery);
   const importRecordings = useStore((s) => s.importRecordings);
@@ -113,6 +118,7 @@ export function RecordingList({ visibleRecordings, hasSearchQuery }: Props) {
         hasSearchQuery={hasSearchQuery}
         columnVisibility={columnVisibility}
         onColumnVisibilityChange={handleColumnVisibilityChange}
+        onDisplayedIdsChange={onDisplayedIdsChange}
       />
     </div>
   );

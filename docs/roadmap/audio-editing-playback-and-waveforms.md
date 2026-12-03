@@ -1,9 +1,11 @@
 # Audio editing, playback, and waveforms
 
+Milestone complete.
+
 - [x] [Preserve the intended PCM format when normalizing](#preserve-the-intended-pcm-format-when-normalizing)
 - [x] [Export accurate trims and register completed exports](#export-accurate-trims-and-register-completed-exports)
 - [x] [Generate peaks across the whole recording](#generate-peaks-across-the-whole-recording)
-- [ ] Match playback to the displayed queue and persisted trim
+- [x] [Match playback to the displayed queue and persisted trim](#match-playback-to-the-displayed-queue-and-persisted-trim)
 
 ## Preserve the intended PCM format when normalizing
 
@@ -22,3 +24,9 @@ A WAV fixture returned sample 808 first and exactly 1,008 frames. An MP3 trim de
 Graze decodes through the end of the stream and retains a final partial bucket. When the frame count is unknown or too low, it merges adjacent buckets to keep at most 2,000 peaks per channel. The cache key includes the peak algorithm version, so older waveforms are regenerated through the existing queue.
 
 A 3,999-frame WAV with audio only in its final frame produced a peak in the final bucket. Rust tests checked tail coverage and per-channel peaks across multiple bucket merges with unknown and underestimated frame counts. A SQLite fixture rejected the legacy cache and read back the replacement. Rust tests, frontend lint, and the production build passed.
+
+## Match playback to the displayed queue and persisted trim
+
+Next and Auto-advance use the filtered and sorted table order. Both can start playback with Autoplay disabled. Media events drive the play button, and rejected play requests are handled. Saved trim markers bound playback and seeks. Stop and Loop return to the trim start.
+
+Chromium and macOS WKWebView fixtures verified sorted and filtered playback, automatic advancement with Autoplay off, and trim-aware Stop, seek, and Loop. Chromium also verified live trim edits, playback in spectrogram mode, and recovery from a failed media load without an unhandled rejection. Both fixtures used the app frontend with mocked Tauri IPC. Frontend lint and the production build passed.

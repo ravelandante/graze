@@ -82,6 +82,7 @@ export function PlayControls({
         <button
           onClick={onTogglePlay}
           disabled={!recording}
+          aria-label={isPlaying ? "Pause" : "Play"}
           className="w-9 h-9 flex items-center justify-center rounded-full bg-white text-zinc-900 hover:bg-zinc-200 disabled:opacity-30 disabled:cursor-not-allowed"
         >
           {isPlaying ? (

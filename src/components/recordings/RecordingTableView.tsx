@@ -25,6 +25,7 @@ interface Props {
   hasSearchQuery: boolean;
   columnVisibility: RecordingColumnVisibility;
   onColumnVisibilityChange: (next: RecordingColumnVisibility) => void;
+  onDisplayedIdsChange: (ids: number[]) => void;
 }
 
 const col = createColumnHelper<Recording>();
@@ -119,6 +120,7 @@ export function RecordingTableView({
   hasSearchQuery,
   columnVisibility,
   onColumnVisibilityChange,
+  onDisplayedIdsChange,
 }: Props) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnSizing, setColumnSizing] = useState<ColumnSizingState>({});
@@ -189,6 +191,9 @@ export function RecordingTableView({
     () => rows.map((row) => row.original.id),
     [rows],
   );
+  useLayoutEffect(() => {
+    onDisplayedIdsChange(displayedIds);
+  }, [displayedIds, onDisplayedIdsChange]);
   const {
     selectedIds,
     handleClick,

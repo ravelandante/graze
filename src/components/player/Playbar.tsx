@@ -270,7 +270,6 @@ export function Playbar({
             >
               <Waveform
                 key={recording.filePath}
-                filePath={recording.filePath}
                 height={waveformHeight}
                 peaks={peaks}
                 duration={recording.durationSeconds ?? undefined}
