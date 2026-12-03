@@ -5,7 +5,9 @@ Milestone in progress.
 - [x] [Virtualize recording rows](#virtualize-recording-rows)
 - [x] [Defer recording search and measure typing latency](#defer-recording-search)
 - [x] [Reduce column resize updates and measure resize responsiveness](#limit-column-resize-updates)
-- [ ] Make import and watcher updates proportional to the batch.
+- [x] [Use path sets for import and watcher lookups](#use-path-sets-for-batch-lookups)
+- [ ] Fetch affected recording rows and patch the store.
+- [ ] Reuse known paths at startup and deduplicate overlapping folder listings.
 - [ ] Limit and deduplicate waveform work.
 - [ ] Batch bulk deletion and collection edits.
 
@@ -28,3 +30,9 @@ In headless Chromium with 20,000 recordings and 50 sampled edits per run, the 95
 Column resizing uses the latest pointer position once per animation frame during a drag. Mouse release applies its position immediately. The drag also ends on window blur or when the table disappears.
 
 In a headless Chromium fixture with 20,000 recordings, 100 mouse moves over about 435 ms produced 25 column width updates, down from 100. Both runs had 27 animation frame callbacks and ended at the same width. The 95th-percentile time from the most recent move to a width update rose from 0.9 ms to 5.3 ms. The fixture verified minimum widths, the final mouse position, resizing the last column, header and body alignment, and cleanup on blur and empty results. Frontend lint and the production build passed.
+
+## Use path sets for batch lookups
+
+Explicit imports, watched-folder scans, and watcher add and remove batches use a path set for their recording lookups. The actions preserve library order when handing recordings to waveform generation.
+
+In three runs of the import action against 20,000 recordings and 20,000 paths, elapsed time dropped from 764–812 ms to 9–20 ms with mocked Tauri IPC. The large import still made 40,004 calls and fetched 20,000 recording rows. The small watcher add fixture still made nine calls and fetched 20,000 recording rows. The watcher remove fixture made one call and fetched no rows in both versions. The fixtures verified duplicate paths, waveform target order, and preservation of unrelated rows. Frontend lint and the production build passed.

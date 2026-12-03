@@ -156,9 +156,9 @@ export const createLibrarySlice: StateCreator<
     await invoke("watch_paths", { paths: [path] });
     await get().loadAll();
     set({ watchedFolders: [...get().watchedFolders, path] });
-    const recordings = get().recordings;
-    const newOnes = recordings.filter((r) =>
-      metas.some((m) => m.filePath === r.filePath),
+    const scannedPaths = new Set(metas.map((meta) => meta.filePath));
+    const newOnes = get().recordings.filter((r) =>
+      scannedPaths.has(r.filePath),
     );
     get().startPeakComputation(newOnes);
   },
@@ -174,14 +174,12 @@ export const createLibrarySlice: StateCreator<
       for (const meta of metas) {
         await insertRecording(meta);
       }
-      await setRecordingsStatusByPath(
-        metas.map((m) => m.filePath),
-        "present",
-      );
+      const paths = metas.map((meta) => meta.filePath);
+      await setRecordingsStatusByPath(paths, "present");
       await get().loadAll();
-      const recordings = get().recordings;
-      const newOnes = recordings.filter((r) =>
-        metas.some((m) => m.filePath === r.filePath),
+      const addedPaths = new Set(paths);
+      const newOnes = get().recordings.filter((r) =>
+        addedPaths.has(r.filePath),
       );
       get().startPeakComputation(newOnes);
     })().catch((err) => console.error("handleFilesAdded:", err));
@@ -190,9 +188,10 @@ export const createLibrarySlice: StateCreator<
   handleFilesRemoved: (paths) => {
     void (async () => {
       await setRecordingsStatusByPath(paths, "missing");
+      const removedPaths = new Set(paths);
       set({
         recordings: get().recordings.map((r) =>
-          paths.includes(r.filePath) ? { ...r, status: "missing" as const } : r,
+          removedPaths.has(r.filePath) ? { ...r, status: "missing" as const } : r,
         ),
       });
     })().catch((err) => console.error("handleFilesRemoved:", err));
@@ -309,8 +308,9 @@ export const createLibrarySlice: StateCreator<
     }
     set({ status: null });
     await get().loadAll();
+    const importedPaths = new Set(filePaths);
     const imported = get().recordings.filter((r) =>
-      filePaths.includes(r.filePath),
+      importedPaths.has(r.filePath),
     );
     get().startPeakComputation(imported);
   },

@@ -86,6 +86,7 @@ This roadmap captures the 14 correctness and performance findings from the Decem
 
 ### Medium — Make import and watcher updates proportional to the batch
 
+- **Status.** In progress. Path lookups use sets. [Implementation and verification](roadmap/large-library-performance.md#use-path-sets-for-batch-lookups)
 - **Issue.** Import and watcher handlers compare every recording against every affected path and can reload the full library. A synthetic lookup with 20,000 recordings and 20,000 paths took about 920 ms for the nested comparison and 3 ms with a `Set`. [Library updates](../src/store/library.ts#L169) · [Incremental scan plan](plans/02-incremental-startup-scan.md) · [Lookup plan](plans/06-small-fixes.md)
 - **Fix.** Build a path `Set` once per batch, return affected rows from SQLite, and patch the store. Reuse the known paths already loaded at startup and deduplicate overlapping folder listings.
 - **Verification.** Compare elapsed time, IPC calls, and rows read for a small watcher batch and a large import. Confirm overlapping watched folders process each path once.
