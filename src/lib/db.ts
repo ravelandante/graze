@@ -26,6 +26,7 @@ const RECORDINGS_SELECT = `
       sample_rate           as sampleRate,
       bit_depth             as bitDepth,
       file_size_bytes       as fileSizeBytes,
+      file_version          as fileVersion,
       imported_at           as importedAt,
       e.trim_start          as trimStart,
       e.trim_end            as trimEnd
@@ -71,32 +72,43 @@ export async function upsertRecordingEdits(
   );
 }
 
-export async function insertRecording(r: RecordingInsert): Promise<void> {
+export async function upsertRecordings(recordings: RecordingInsert[]): Promise<void> {
+  if (recordings.length === 0) return;
   const d = await getDb();
   await d.execute(
-    `INSERT OR IGNORE INTO recordings
+    `INSERT INTO recordings
       (file_path, file_name, title, artist, comment, originator, originator_reference,
        time_reference, bwf_description, recorded_at, duration_seconds, sample_rate,
-       bit_depth, channels, format, file_size_bytes)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [
-      r.filePath,
-      r.fileName,
-      r.title,
-      r.artist,
-      r.comment,
-      r.originator,
-      r.originatorReference,
-      r.timeReference,
-      r.bwfDescription,
-      r.recordedAt,
-      r.durationSeconds,
-      r.sampleRate,
-      r.bitDepth,
-      r.channels,
-      r.format,
-      r.fileSizeBytes,
-    ],
+       bit_depth, channels, format, file_size_bytes, file_version)
+     SELECT
+       value ->> '$.filePath', value ->> '$.fileName', value ->> '$.title',
+       value ->> '$.artist', value ->> '$.comment', value ->> '$.originator',
+       value ->> '$.originatorReference', value ->> '$.timeReference',
+       value ->> '$.bwfDescription', value ->> '$.recordedAt', value ->> '$.durationSeconds',
+       value ->> '$.sampleRate', value ->> '$.bitDepth', value ->> '$.channels',
+       value ->> '$.format', value ->> '$.fileSizeBytes', value ->> '$.fileVersion'
+     FROM json_each(?) WHERE true
+     ON CONFLICT(file_path) DO UPDATE SET
+       file_name = excluded.file_name,
+       title = excluded.title,
+       artist = excluded.artist,
+       comment = excluded.comment,
+       originator = excluded.originator,
+       originator_reference = excluded.originator_reference,
+       time_reference = excluded.time_reference,
+       bwf_description = excluded.bwf_description,
+       recorded_at = excluded.recorded_at,
+       duration_seconds = excluded.duration_seconds,
+       sample_rate = excluded.sample_rate,
+       bit_depth = excluded.bit_depth,
+       channels = excluded.channels,
+       format = excluded.format,
+       file_size_bytes = excluded.file_size_bytes,
+       file_version = excluded.file_version,
+       status = 'present',
+       peaks = CASE WHEN peaks_version = excluded.file_version THEN peaks END,
+       peaks_version = CASE WHEN peaks_version = excluded.file_version THEN peaks_version END`,
+    [JSON.stringify(recordings)],
   );
 }
 
@@ -208,19 +220,6 @@ export async function deleteRecordings(ids: number[]): Promise<void> {
   await d.execute(
     "DELETE FROM recordings WHERE id IN (SELECT value FROM json_each(?))",
     [JSON.stringify(ids)],
-  );
-}
-
-export async function setRecordingsStatus(
-  ids: number[],
-  status: RecordingStatus,
-): Promise<void> {
-  if (ids.length === 0) return;
-  const d = await getDb();
-  const placeholders = ids.map(() => "?").join(",");
-  await d.execute(
-    `UPDATE recordings SET status = ? WHERE id IN (${placeholders})`,
-    [status, ...ids],
   );
 }
 

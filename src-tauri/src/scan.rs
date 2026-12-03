@@ -1,5 +1,7 @@
+use crate::file_version;
 use crate::metadata::{extract_metadata_sync, RecordingMeta};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::io::ErrorKind;
 use std::path::Path;
 use walkdir::WalkDir;
 
@@ -13,100 +15,94 @@ pub fn is_audio_file(path: &Path) -> bool {
     )
 }
 
-fn new_audio_paths(
-    folders: &[String],
-    known_paths: Vec<String>,
-) -> impl Iterator<Item = String> + '_ {
-    let mut seen: HashSet<_> = known_paths.into_iter().collect();
+fn audio_paths(folders: &[String]) -> impl Iterator<Item = String> + '_ {
     folders
         .iter()
         .flat_map(|folder| WalkDir::new(folder).follow_links(true))
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file() && is_audio_file(e.path()))
-        .filter_map(move |entry| {
-            let path = entry.path().to_str()?;
-            if seen.contains(path) {
-                return None;
-            }
-            let path = path.to_owned();
-            seen.insert(path.clone());
-            Some(path)
-        })
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_file() && is_audio_file(entry.path()))
+        .filter_map(|entry| entry.into_path().into_os_string().into_string().ok())
 }
 
-#[tauri::command]
-pub async fn scan_folder(path: String) -> Result<Vec<RecordingMeta>, String> {
-    scan_folders(vec![path], Vec::new()).await
-}
-
-#[tauri::command]
-pub async fn scan_folders(
-    paths: Vec<String>,
-    known_paths: Vec<String>,
-) -> Result<Vec<RecordingMeta>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        Ok(new_audio_paths(&paths, known_paths)
-            .filter_map(|path| extract_metadata_sync(&path).ok())
-            .collect())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KnownRecording {
+    file_version: Option<String>,
+    missing: bool,
 }
 
 #[derive(Default, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WatchChanges {
+pub struct RecordingChanges {
     recordings: Vec<RecordingMeta>,
     present_paths: Vec<String>,
     missing_paths: Vec<String>,
 }
 
-fn inspect_watch_paths(paths: Vec<String>, known_paths: Vec<String>) -> WatchChanges {
-    use std::io::ErrorKind;
-
-    let mut candidates: HashSet<_> = paths.iter().cloned().collect();
-    let subtrees: Vec<_> = paths
+fn inspect_recordings(
+    paths: Vec<String>,
+    known: HashMap<String, KnownRecording>,
+    force: bool,
+) -> RecordingChanges {
+    let mut explicit = Vec::new();
+    let mut folders = Vec::new();
+    for path in paths {
+        if !force && Path::new(&path).is_dir() {
+            folders.push(path);
+        } else if is_audio_file(Path::new(&path)) {
+            explicit.push(path);
+        }
+    }
+    let candidates = explicit
         .into_iter()
-        .filter(|path| Path::new(path).is_dir())
-        .collect();
-    candidates.extend(new_audio_paths(&subtrees, Vec::new()));
-    candidates.extend(known_paths.iter().cloned());
-    let known_paths: HashSet<_> = known_paths.into_iter().collect();
-
-    let mut changes = WatchChanges::default();
+        .chain(audio_paths(&folders))
+        .chain(known.keys().cloned());
+    let mut seen = HashSet::new();
+    let mut changes = RecordingChanges::default();
     for path in candidates {
-        if !is_audio_file(Path::new(&path)) {
+        if !seen.insert(path.clone()) {
             continue;
         }
-        let present = match std::fs::metadata(&path) {
-            Ok(metadata) => metadata.is_file(),
+        let prior = known.get(&path);
+        let metadata = match std::fs::metadata(&path) {
+            Ok(metadata) if metadata.is_file() => Some(metadata),
+            Ok(_) => None,
             Err(error)
                 if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
             {
-                false
+                None
             }
             Err(_) => continue,
         };
-        if present {
-            if known_paths.contains(&path) {
-                changes.present_paths.push(path);
-            } else if let Ok(recording) = extract_metadata_sync(&path) {
-                changes.present_paths.push(path);
-                changes.recordings.push(recording);
+        let Some(metadata) = metadata else {
+            if prior.is_some_and(|row| !row.missing) {
+                changes.missing_paths.push(path);
             }
-        } else if known_paths.contains(&path) {
-            changes.missing_paths.push(path);
+            continue;
+        };
+
+        let version = file_version::from_metadata(&metadata);
+        let stored = prior.and_then(|row| row.file_version.as_ref());
+        if force || stored.is_none() || stored != version.as_ref() {
+            if let Ok(recording) = extract_metadata_sync(&path) {
+                changes.recordings.push(recording);
+                continue;
+            }
+        }
+        if prior.is_some_and(|row| row.missing) {
+            changes.present_paths.push(path);
         }
     }
     changes
 }
 
 #[tauri::command]
-pub async fn reconcile_watch_paths(
+pub async fn scan_recordings(
     paths: Vec<String>,
-    known_paths: Vec<String>,
-) -> Result<WatchChanges, String> {
-    tauri::async_runtime::spawn_blocking(move || inspect_watch_paths(paths, known_paths))
+    known: HashMap<String, KnownRecording>,
+    force: bool,
+) -> Result<RecordingChanges, String> {
+    tauri::async_runtime::spawn_blocking(move || inspect_recordings(paths, known, force))
         .await
         .map_err(|e| e.to_string())
 }
@@ -125,26 +121,49 @@ pub async fn file_versions(paths: Vec<String>) -> Result<Vec<Option<String>>, St
 
 #[cfg(test)]
 mod tests {
-    use super::{inspect_watch_paths, new_audio_paths};
+    use super::*;
     use std::fs;
 
+    const WAV: &[u8] = b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x02\0\0\0\0\0";
+
     #[test]
-    fn startup_candidates_skip_known_paths_and_overlaps() {
+    fn scans_overlapping_roots_and_refreshes_only_changed_versions() {
         let folder = tempfile::tempdir().unwrap();
         let nested = folder.path().join("nested");
         fs::create_dir(&nested).unwrap();
         let known = nested.join("known.wav");
-        let new = nested.join("new.MP3");
-        fs::write(&known, []).unwrap();
-        fs::write(&new, []).unwrap();
+        let new = nested.join("new.wav");
+        fs::write(&known, WAV).unwrap();
+        fs::write(&new, WAV).unwrap();
         fs::write(nested.join("notes.txt"), []).unwrap();
         let folders = [folder.path(), nested.as_path(), folder.path()]
             .map(|path| path.to_str().unwrap().to_owned());
+        let known_path = known.to_str().unwrap();
+        let version = file_version::for_path(&known);
 
-        let candidates: Vec<_> =
-            new_audio_paths(&folders, vec![known.to_str().unwrap().to_owned()]).collect();
+        let known_recording = || {
+            HashMap::from([(
+                known_path.to_owned(),
+                KnownRecording {
+                    file_version: version.clone(),
+                    missing: false,
+                },
+            )])
+        };
+        let first = inspect_recordings(folders.to_vec(), known_recording(), false);
+        assert_eq!(first.recordings.len(), 1);
+        assert_eq!(first.recordings[0].file_path, new.to_str().unwrap());
 
-        assert_eq!(candidates, [new.to_str().unwrap()]);
+        let mut replacement = WAV.to_vec();
+        replacement[4] += 2;
+        replacement[40] += 2;
+        replacement.extend([42, 0]);
+        fs::write(&known, replacement).unwrap();
+        let changed = inspect_recordings(vec![], known_recording(), false);
+        assert_eq!(changed.recordings.len(), 1);
+        assert_eq!(changed.recordings[0].file_path, known_path);
+        assert_eq!(changed.recordings[0].file_size_bytes, Some(48));
+        assert_ne!(Some(&changed.recordings[0].file_version), version.as_ref());
     }
 
     #[test]
@@ -154,19 +173,24 @@ mod tests {
         let new = folder.path().join("new");
         fs::create_dir_all(old.join("nested")).unwrap();
         let source = old.join("nested/audio.wav");
-        let wav = b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x02\0\0\0\0\0";
-        fs::write(&source, wav).unwrap();
+        fs::write(&source, WAV).unwrap();
         fs::rename(&old, &new).unwrap();
         let destination = new.join("nested/audio.wav");
-        let changes = inspect_watch_paths(
+        let changes = inspect_recordings(
             [&old, &new, &destination]
                 .map(|path| path.to_str().unwrap().to_owned())
                 .to_vec(),
-            vec![source.to_str().unwrap().to_owned()],
+            HashMap::from([(
+                source.to_str().unwrap().to_owned(),
+                KnownRecording {
+                    file_version: None,
+                    missing: false,
+                },
+            )]),
+            false,
         );
 
         assert_eq!(changes.missing_paths, [source.to_str().unwrap()]);
-        assert_eq!(changes.present_paths, [destination.to_str().unwrap()]);
         assert_eq!(changes.recordings.len(), 1);
         assert_eq!(
             changes.recordings[0].file_path,

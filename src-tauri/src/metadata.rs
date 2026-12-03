@@ -1,3 +1,4 @@
+use crate::file_version;
 use serde::Serialize;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -25,6 +26,7 @@ pub struct RecordingMeta {
     pub channels: Option<i64>,
     pub format: Option<String>,
     pub file_size_bytes: Option<i64>,
+    pub file_version: String,
 }
 
 struct BextFields {
@@ -140,9 +142,11 @@ pub fn extract_metadata_sync(file_path: &str) -> Result<RecordingMeta, String> {
         _ => None,
     };
 
-    let file_size_bytes = std::fs::metadata(file_path)
-        .map(|m| m.len() as i64)
-        .ok();
+    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let metadata = file.metadata().map_err(|e| e.to_string())?;
+    let file_size_bytes = i64::try_from(metadata.len()).ok();
+    let file_version =
+        file_version::from_metadata(&metadata).ok_or("Could not read file version")?;
 
     // BWF bext chunk — WAV only, separate file open to avoid consuming the stream.
     let bext = if format_str.as_deref() == Some("wav") {
@@ -152,7 +156,6 @@ pub fn extract_metadata_sync(file_path: &str) -> Result<RecordingMeta, String> {
     };
 
     // Symphonia probe for codec parameters and embedded tags.
-    let file = std::fs::File::open(file_path).map_err(|e| e.to_string())?;
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
 
     let mut hint = Hint::new();
@@ -188,9 +191,7 @@ pub fn extract_metadata_sync(file_path: &str) -> Result<RecordingMeta, String> {
     };
 
     let duration_seconds = match (n_frames, time_base) {
-        (Some(frames), Some(tb)) => {
-            Some(frames as f64 * tb.numer as f64 / tb.denom as f64)
-        }
+        (Some(frames), Some(tb)) => Some(frames as f64 * tb.numer as f64 / tb.denom as f64),
         _ => None,
     };
 
@@ -225,8 +226,8 @@ pub fn extract_metadata_sync(file_path: &str) -> Result<RecordingMeta, String> {
         }
     }
 
-    let (bwf_description, originator, originator_reference, time_reference, recorded_at) =
-        bext.map_or((None, None, None, None, None), |b| {
+    let (bwf_description, originator, originator_reference, time_reference, recorded_at) = bext
+        .map_or((None, None, None, None, None), |b| {
             (
                 b.description,
                 b.originator,
@@ -235,6 +236,10 @@ pub fn extract_metadata_sync(file_path: &str) -> Result<RecordingMeta, String> {
                 b.recorded_at,
             )
         });
+
+    if file_version::for_path(path).as_deref() != Some(file_version.as_str()) {
+        return Err("File changed while reading metadata".into());
+    }
 
     Ok(RecordingMeta {
         file_path: file_path.to_string(),
@@ -253,12 +258,6 @@ pub fn extract_metadata_sync(file_path: &str) -> Result<RecordingMeta, String> {
         channels,
         format: format_str,
         file_size_bytes,
+        file_version,
     })
-}
-
-#[tauri::command]
-pub async fn extract_metadata(file_path: String) -> Result<RecordingMeta, String> {
-    tauri::async_runtime::spawn_blocking(move || extract_metadata_sync(&file_path))
-        .await
-        .map_err(|e| e.to_string())?
 }

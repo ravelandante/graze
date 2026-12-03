@@ -16,58 +16,80 @@ import {
   fetchRecordings,
   fetchRecordingsByPaths,
   insertCollection,
-  insertRecording,
-  setRecordingsStatus,
+  upsertRecordings,
   setRecordingsStatusByPath,
   updateRecording,
   upsertRecordingEdits,
   type RecordingInsert,
 } from "@lib/db";
-import { extractMetadata } from "@lib/metadata";
 import { normalizeFile, trimFile, writeFileMetadata } from "@lib/audio";
 import type { AppState, LibrarySlice } from "./types";
 
-async function refreshRecordingPaths(store: StoreApi<AppState>, paths: string[]) {
-  const before = store.getState().recordings;
+async function refreshRecordingPaths(
+  store: StoreApi<AppState>,
+  paths: string[],
+) {
   const rows = await fetchRecordingsByPaths(paths);
   if (rows.length === 0) return [];
 
   const fetched = new Map(rows.map((row) => [row.filePath, row]));
   let targets: Recording[] = [];
   store.setState(({ recordings }) => {
-    // A write can finish during the query. Keep newer statuses and deletions.
-    const previous =
-      recordings === before
-        ? null
-        : new Map(
-            before
-              .filter((row) => fetched.has(row.filePath))
-              .map((row) => [row.filePath, row]),
-          );
     const pending = new Map(fetched);
     const merged = recordings.map((recording) => {
       const row = pending.get(recording.filePath);
       if (!row) return recording;
       pending.delete(recording.filePath);
-      const prior = previous ? previous.get(recording.filePath) : recording;
-      if (row.id !== recording.id) return prior === recording ? row : recording;
-      if (row.status === recording.status || prior?.status !== recording.status) {
-        return recording;
-      }
-      return { ...recording, status: row.status };
+      // Trim edits can finish while the query is in flight.
+      return { ...row, trimStart: recording.trimStart, trimEnd: recording.trimEnd };
     });
-
-    for (const row of pending.values()) {
-      if (!previous?.has(row.filePath)) merged.push(row);
-    }
+    merged.push(...pending.values());
     merged.sort((a, b) => {
       if (a.importedAt === b.importedAt) return a.id - b.id;
       return a.importedAt > b.importedAt ? -1 : 1;
     });
-    targets = merged.filter((row) => fetched.has(row.filePath));
+    targets = merged.filter(({ filePath }) => fetched.has(filePath));
     return { recordings: merged };
   });
   return targets;
+}
+
+async function scanRecordings(
+  store: StoreApi<AppState>,
+  paths: string[],
+  known: Recording[],
+  { force = false, allWaveforms = false } = {},
+) {
+  const changes = await invoke<{
+    recordings: RecordingInsert[];
+    presentPaths: string[];
+    missingPaths: string[];
+  }>("scan_recordings", {
+    paths,
+    known: Object.fromEntries(
+      known.map(({ filePath, fileVersion, status }) => [
+        filePath,
+        { fileVersion, missing: status === "missing" },
+      ]),
+    ),
+    force,
+  });
+  const affected = [
+    ...changes.recordings.map(({ filePath }) => filePath),
+    ...changes.presentPaths,
+    ...changes.missingPaths,
+  ];
+  try {
+    await upsertRecordings(changes.recordings);
+    await setRecordingsStatusByPath(changes.presentPaths, "present");
+    await setRecordingsStatusByPath(changes.missingPaths, "missing");
+  } finally {
+    const targets = await refreshRecordingPaths(store, affected);
+    if (allWaveforms || targets.length) {
+      const state = store.getState();
+      await state.startPeakComputation(allWaveforms ? state.recordings : targets);
+    }
+  }
 }
 
 function isWithinPaths(path: string, roots: Set<string>, separator: string) {
@@ -186,9 +208,12 @@ async function editCollectionMembership(
   }
 }
 
-const libraryReconciliations = new WeakMap<StoreApi<AppState>, Promise<void>>();
+const libraryReconciliations = new WeakMap<
+  StoreApi<AppState>,
+  Promise<unknown>
+>();
 
-function reconcile(store: StoreApi<AppState>, task: () => Promise<void>) {
+function reconcile<T>(store: StoreApi<AppState>, task: () => Promise<T>) {
   const previous = libraryReconciliations.get(store) ?? Promise.resolve();
   // Each event reads the current filesystem after the preceding writes finish.
   const next = previous.catch(() => undefined).then(task);
@@ -208,70 +233,30 @@ export const createLibrarySlice: StateCreator<
   memberships: new Map(),
   recordingMemberships: new Map(),
 
-  loadAll: async () => {
-    const [recordings, collections, memberships, peakVersions] =
-      await Promise.all([
-        fetchRecordings(),
-        fetchCollections(),
-        fetchMemberships(),
-        fetchPeakVersions(),
-      ]);
-    set({
-      recordings,
-      collections,
-      memberships,
-      recordingMemberships: invertMemberships(memberships),
-      peakVersions,
-    });
-  },
+  loadAll: () =>
+    reconcile(store, async () => {
+      const [recordings, collections, memberships, peakVersions] =
+        await Promise.all([
+          fetchRecordings(),
+          fetchCollections(),
+          fetchMemberships(),
+          fetchPeakVersions(),
+        ]);
+      set({
+        recordings,
+        collections,
+        memberships,
+        recordingMemberships: invertMemberships(memberships),
+        peakVersions,
+      });
+    }),
 
   reconcileLibrary: () =>
     reconcile(store, async () => {
       const folders = await fetchWatchedFolders();
       set({ watchedFolders: folders });
-
-      if (folders.length > 0) {
-        await invoke("watch_paths", { paths: folders });
-        const metas = await invoke<RecordingInsert[]>("scan_folders", {
-          paths: folders,
-          knownPaths: get().recordings.map((r) => r.filePath),
-        });
-        for (const meta of metas) {
-          await insertRecording(meta);
-        }
-        await refreshRecordingPaths(
-          store,
-          metas.map((meta) => meta.filePath),
-        );
-      }
-
-      const recordings = get().recordings;
-      if (recordings.length === 0) return;
-
-      const versions = await get().checkPeakSources(recordings);
-
-      const nowMissingIds: number[] = [];
-      const nowPresentIds: number[] = [];
-      recordings.forEach((r, i) => {
-        if (!versions[i] && r.status !== "missing") nowMissingIds.push(r.id);
-        if (versions[i] && r.status === "missing") nowPresentIds.push(r.id);
-      });
-
-      await setRecordingsStatus(nowMissingIds, "missing");
-      await setRecordingsStatus(nowPresentIds, "present");
-
-      if (nowMissingIds.length > 0 || nowPresentIds.length > 0) {
-        const changed = new Map<number, "present" | "missing">();
-        nowMissingIds.forEach((id) => changed.set(id, "missing"));
-        nowPresentIds.forEach((id) => changed.set(id, "present"));
-        set({
-          recordings: get().recordings.map((r) =>
-            changed.has(r.id) ? { ...r, status: changed.get(r.id)! } : r,
-          ),
-        });
-      }
-
-      await get().startPeakComputation();
+      if (folders.length) await invoke("watch_paths", { paths: folders });
+      await scanRecordings(store, folders, get().recordings, { allWaveforms: true });
     }),
 
   addWatchedFolder: (path) =>
@@ -285,15 +270,12 @@ export const createLibrarySlice: StateCreator<
         throw error;
       }
       set({ watchedFolders: [...get().watchedFolders, path] });
-      const metas = await invoke<RecordingInsert[]>("scan_folder", { path });
-      for (const meta of metas) {
-        await insertRecording(meta);
-      }
-      const paths = metas.map((meta) => meta.filePath);
-      await setRecordingsStatusByPath(paths, "present");
-      await get().startPeakComputation(
-        await refreshRecordingPaths(store, paths),
+      const roots = new Set([path]);
+      const separator = sep();
+      const known = get().recordings.filter(({ filePath }) =>
+        isWithinPaths(filePath, roots, separator),
       );
+      await scanRecordings(store, [path], known);
     }),
 
   removeWatchedFolder: (path) =>
@@ -315,27 +297,10 @@ export const createLibrarySlice: StateCreator<
         paths.filter((path) => isWithinPaths(path, roots, separator)),
       );
       if (affected.size === 0) return;
-      const knownPaths = get()
-        .recordings.filter(({ filePath }) =>
-          isWithinPaths(filePath, affected, separator),
-        )
-        .map(({ filePath }) => filePath);
-      const changes = await invoke<{
-        recordings: RecordingInsert[];
-        presentPaths: string[];
-        missingPaths: string[];
-      }>("reconcile_watch_paths", { paths: [...affected], knownPaths });
-
-      for (const meta of changes.recordings) {
-        await insertRecording(meta);
-      }
-      await setRecordingsStatusByPath(changes.presentPaths, "present");
-      await setRecordingsStatusByPath(changes.missingPaths, "missing");
-      const targets = await refreshRecordingPaths(
-        store,
-        changes.presentPaths.concat(changes.missingPaths),
+      const known = get().recordings.filter(({ filePath }) =>
+        isWithinPaths(filePath, affected, separator),
       );
-      await get().startPeakComputation(targets);
+      await scanRecordings(store, [...affected], known);
     }).catch((err) => console.error("Could not reconcile watched paths:", err));
   },
 
@@ -370,74 +335,77 @@ export const createLibrarySlice: StateCreator<
     });
   },
 
-  removeRecording: async (ids) => {
-    if (ids.length === 0) return;
-    const idSet = new Set(ids);
-    const previousStatus = get().status;
-    const failureMessage = "Could not remove recordings.";
-    try {
-      await deleteRecordings([...idSet]);
-    } catch (error) {
-      const status = `${failureMessage} ${String(error)}`;
-      set({ status });
-      setTimeout(() => {
-        if (get().status === status) set({ status: null });
-      }, 5000);
-      return;
-    }
-    const {
-      selectedRecordingId,
-      peakVersions,
-      peaksCache,
-      peakErrorId,
-      verifiedPeakId,
-      selectedIds,
-      memberships,
-      recordingMemberships,
-    } = get();
-    const nextPeakVersions = new Map(peakVersions);
-    const nextPeaksCache = new Map(peaksCache);
-    const nextRecordingMemberships = new Map(recordingMemberships);
-    const affectedCollections = new Set<number>();
-    for (const id of idSet) {
-      nextPeakVersions.delete(id);
-      nextPeaksCache.delete(id);
-      for (const collectionId of recordingMemberships.get(id) ?? []) {
-        affectedCollections.add(collectionId);
+  removeRecording: (ids) =>
+    reconcile(store, async () => {
+      if (ids.length === 0) return;
+      const idSet = new Set(ids);
+      const previousStatus = get().status;
+      const failureMessage = "Could not remove recordings.";
+      try {
+        await deleteRecordings([...idSet]);
+      } catch (error) {
+        const status = `${failureMessage} ${String(error)}`;
+        set({ status });
+        setTimeout(() => {
+          if (get().status === status) set({ status: null });
+        }, 5000);
+        return;
       }
-      nextRecordingMemberships.delete(id);
-    }
-    const nextMemberships = new Map(memberships);
-    for (const collectionId of affectedCollections) {
-      const nextSet = new Set(
-        [...(memberships.get(collectionId) ?? [])].filter(
-          (id) => !idSet.has(id),
-        ),
-      );
-      if (nextSet.size > 0) nextMemberships.set(collectionId, nextSet);
-      else nextMemberships.delete(collectionId);
-    }
-    set({
-      recordings: get().recordings.filter((r) => !idSet.has(r.id)),
-      peakVersions: nextPeakVersions,
-      peaksCache: nextPeaksCache,
-      peakErrorId:
-        peakErrorId !== null && idSet.has(peakErrorId) ? null : peakErrorId,
-      verifiedPeakId:
-        verifiedPeakId !== null && idSet.has(verifiedPeakId) ? null : verifiedPeakId,
-      memberships: nextMemberships,
-      recordingMemberships: nextRecordingMemberships,
-      selectedRecordingId:
-        selectedRecordingId !== null && idSet.has(selectedRecordingId)
-          ? null
-          : selectedRecordingId,
-      selectedIds: new Set([...selectedIds].filter((id) => !idSet.has(id))),
-      ...(previousStatus?.startsWith(failureMessage) &&
-      get().status === previousStatus
-        ? { status: null }
-        : {}),
-    });
-  },
+      const {
+        selectedRecordingId,
+        peakVersions,
+        peaksCache,
+        peakErrorId,
+        verifiedPeakId,
+        selectedIds,
+        memberships,
+        recordingMemberships,
+      } = get();
+      const nextPeakVersions = new Map(peakVersions);
+      const nextPeaksCache = new Map(peaksCache);
+      const nextRecordingMemberships = new Map(recordingMemberships);
+      const affectedCollections = new Set<number>();
+      for (const id of idSet) {
+        nextPeakVersions.delete(id);
+        nextPeaksCache.delete(id);
+        for (const collectionId of recordingMemberships.get(id) ?? []) {
+          affectedCollections.add(collectionId);
+        }
+        nextRecordingMemberships.delete(id);
+      }
+      const nextMemberships = new Map(memberships);
+      for (const collectionId of affectedCollections) {
+        const nextSet = new Set(
+          [...(memberships.get(collectionId) ?? [])].filter(
+            (id) => !idSet.has(id),
+          ),
+        );
+        if (nextSet.size > 0) nextMemberships.set(collectionId, nextSet);
+        else nextMemberships.delete(collectionId);
+      }
+      set({
+        recordings: get().recordings.filter((r) => !idSet.has(r.id)),
+        peakVersions: nextPeakVersions,
+        peaksCache: nextPeaksCache,
+        peakErrorId:
+          peakErrorId !== null && idSet.has(peakErrorId) ? null : peakErrorId,
+        verifiedPeakId:
+          verifiedPeakId !== null && idSet.has(verifiedPeakId)
+            ? null
+            : verifiedPeakId,
+        memberships: nextMemberships,
+        recordingMemberships: nextRecordingMemberships,
+        selectedRecordingId:
+          selectedRecordingId !== null && idSet.has(selectedRecordingId)
+            ? null
+            : selectedRecordingId,
+        selectedIds: new Set([...selectedIds].filter((id) => !idSet.has(id))),
+        ...(previousStatus?.startsWith(failureMessage) &&
+        get().status === previousStatus
+          ? { status: null }
+          : {}),
+      });
+    }),
 
   toggleCollectionMembership: (recordingIds, collectionId, isMember) =>
     editCollectionMembership(store, recordingIds, collectionId, !isMember),
@@ -445,50 +413,54 @@ export const createLibrarySlice: StateCreator<
   addRecordingsToCollection: (recordingIds, collectionId) =>
     editCollectionMembership(store, recordingIds, collectionId, true),
 
-  importRecordings: async (filePaths) => {
-    set({
-      status: `Importing ${filePaths.length} file${filePaths.length !== 1 ? "s" : ""}…`,
-    });
-    for (const filePath of filePaths) {
+  importRecordings: (filePaths) =>
+    reconcile(store, async () => {
+      const paths = new Set(filePaths);
+      const known = get().recordings.filter(({ filePath }) =>
+        paths.has(filePath),
+      );
+      set({
+        status: `Importing ${paths.size} file${paths.size !== 1 ? "s" : ""}…`,
+      });
       try {
-        const meta = await extractMetadata(filePath);
-        await insertRecording(meta);
-      } catch (err) {
-        console.error("Failed to import", filePath, err);
+        await scanRecordings(store, [...paths], known, { force: true });
+        set({ status: null });
+      } catch (error) {
+        set({ status: "Import failed: " + String(error) });
       }
-    }
-    set({ status: null });
-    const imported = await refreshRecordingPaths(store, filePaths);
-    await get().startPeakComputation(imported);
-  },
+    }),
 
-  saveRecording: async (updates) => {
-    const { selectedRecordingId, recordings } = get();
-    const recording = recordings.find((r) => r.id === selectedRecordingId);
-    if (!recording || !selectedRecordingId) return false;
-    const tags = {
-      title: updates.title ?? null,
-      comment: updates.comment ?? null,
-    };
-    set({ status: "Saving…" });
-    try {
-      await writeFileMetadata(recording.filePath, tags);
-      await updateRecording(selectedRecordingId, tags);
-    } catch (err) {
-      const status = "Save failed: " + String(err);
-      set({ status });
-      setTimeout(() => {
-        if (get().status === status) set({ status: null });
-      }, 5000);
-      return false;
-    }
-    set({
-      status: null,
-      recordings: get().recordings.map((r) =>
-        r.id === selectedRecordingId ? { ...r, ...tags } : r,
-      ),
+  saveRecording: (updates) => {
+    const { selectedRecordingId } = get();
+    return reconcile(store, async () => {
+      const recording = get().recordings.find(
+        (r) => r.id === selectedRecordingId,
+      );
+      if (!recording || !selectedRecordingId) return false;
+      const tags = {
+        title: updates.title ?? null,
+        comment: updates.comment ?? null,
+      };
+      set({ status: "Saving…" });
+      try {
+        await writeFileMetadata(recording.filePath, tags);
+        await updateRecording(selectedRecordingId, tags);
+      } catch (err) {
+        const status = "Save failed: " + String(err);
+        set({ status });
+        setTimeout(() => {
+          if (get().status === status) set({ status: null });
+        }, 5000);
+        return false;
+      }
+      set({
+        status: null,
+        recordings: get().recordings.map((r) =>
+          r.id === selectedRecordingId ? { ...r, ...tags } : r,
+        ),
+      });
+      return true;
     });
-    return true;
   },
 
   normalizeRecording: async () => {

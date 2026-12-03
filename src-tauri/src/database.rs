@@ -28,7 +28,7 @@ async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error + Send + S
         .await?;
 
     match version {
-        0..=2 => {
+        0..=3 => {
             if version == 0 {
                 migrate_v1(&mut transaction).await?;
             }
@@ -36,7 +36,12 @@ async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error + Send + S
                 sqlx::query("ALTER TABLE recordings ADD COLUMN peaks_version TEXT")
                     .execute(&mut *transaction)
                     .await?;
-                sqlx::query("PRAGMA user_version = 2")
+            }
+            if version < 3 {
+                sqlx::query("ALTER TABLE recordings ADD COLUMN file_version TEXT")
+                    .execute(&mut *transaction)
+                    .await?;
+                sqlx::query("PRAGMA user_version = 3")
                     .execute(&mut *transaction)
                     .await?;
             }
@@ -155,7 +160,7 @@ mod tests {
                         .fetch_all(&mut connection)
                         .await
                         .unwrap();
-                    assert_eq!(version(&mut connection).await, 2);
+                    assert_eq!(version(&mut connection).await, 3);
                 })
             })
             .collect();
@@ -309,7 +314,7 @@ mod tests {
                 .await
                 .unwrap();
             migrate(&path).await.unwrap();
-            assert_eq!(version(&mut connection).await, 2);
+            assert_eq!(version(&mut connection).await, 3);
             let recording: (String, Option<String>) =
                 sqlx::query_as("SELECT status, peaks FROM recordings WHERE id = 4")
                     .fetch_one(&mut connection)

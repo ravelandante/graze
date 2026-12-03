@@ -20,6 +20,7 @@ export interface Recording {
   channels: number | null;
   format: string | null; // 'wav' | 'mp3'
   fileSizeBytes: number | null;
+  fileVersion: string | null;
   importedAt: string;
   status: RecordingStatus;
   trimStart: number | null; // seconds

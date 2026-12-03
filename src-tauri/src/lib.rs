@@ -169,12 +169,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             database::prepare_database,
             compute_peaks,
-            metadata::extract_metadata,
             wave_tags::write_wave_tags,
-            scan::scan_folder,
-            scan::scan_folders,
+            scan::scan_recordings,
             scan::file_versions,
-            scan::reconcile_watch_paths,
             watcher::watch_paths,
             watcher::unwatch_folder,
         ])

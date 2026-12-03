@@ -40,6 +40,7 @@ This roadmap captures the 14 correctness and performance findings from the Decem
 
 ### Medium — Refresh known paths on re-import and rescan
 
+- **Status.** Complete. [Implementation and verification](roadmap/library-synchronization.md#refresh-known-paths-on-re-import-and-rescan)
 - **Issue.** Startup skips known paths, and explicit re-import discards updated metadata when the path already exists. A replacement file can retain old tags, duration, waveform peaks, and a false missing status. [Scan](../src/store/library.ts#L79) · [Insert](../src/lib/db.ts#L184) · [Incremental scan plan](plans/02-incremental-startup-scan.md)
 - **Fix.** Compare modification time and size on rescan. Upsert file-derived fields and presence while retaining the recording ID, collections, and edits. Invalidate peaks when the audio changes.
 - **Verification.** The audit reproduced stale title, duration, and missing status in SQLite. Replace and re-import a file, then check that metadata, presence, and peaks refresh and the recording retains its collections and edits.
