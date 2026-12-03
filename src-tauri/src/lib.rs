@@ -146,6 +146,7 @@ pub fn run() {
             metadata::extract_metadata,
             wave_tags::write_wave_tags,
             scan::scan_folder,
+            scan::scan_folders,
             scan::paths_exist,
             watcher::watch_paths,
             watcher::unwatch_folder,

@@ -149,18 +149,16 @@ export const createLibrarySlice: StateCreator<
 
     if (folders.length > 0) {
       await invoke("watch_paths", { paths: folders });
-    }
-
-    const scanResults = await Promise.all(
-      folders.map((f) => invoke<RecordingInsert[]>("scan_folder", { path: f })),
-    );
-    for (const metas of scanResults) {
+      const metas = await invoke<RecordingInsert[]>("scan_folders", {
+        paths: folders,
+        knownPaths: get().recordings.map((r) => r.filePath),
+      });
       for (const meta of metas) {
         await insertRecording(meta);
       }
+      await refreshRecordingPaths(store, metas.map((meta) => meta.filePath));
     }
 
-    await get().loadAll();
     const recordings = get().recordings;
     if (recordings.length === 0) return;
 
