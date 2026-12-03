@@ -27,7 +27,7 @@ Library folders replace watched folders. Each is scanned recursively and watched
 
 ## Add first-run setup
 
-On first launch, a single screen asks where the library lives. It shows one list of library folders, prefilled with `~/Music/Graze`, where folders can be added and removed and one is marked as the default that new recordings go to. Continue creates any listed folder that does not exist. An empty Inbox then shows an "Ingest from card…" call to action, which becomes active in the Ingest milestone.
+On first launch, a single screen asks where the library lives. It shows one list of library folders, prefilled with `~/Music/Graze`, where folders can be added and removed and one is marked as the default that new recordings go to. Continue creates any listed folder that does not exist. An empty library then says "No recordings. Add a new folder or import new recordings.", where "Add a new folder" opens Settings, with an "Import…" button that becomes active in the Ingest milestone.
 
 **Verification.** First launch shows the screen. Later launches skip it. Choosing an existing folder of recordings fills the Inbox.
 

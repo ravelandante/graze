@@ -131,6 +131,7 @@ export function RecordingTableView({
   const [viewport, setViewport] = useState({ firstRow: 0, rowCount: 0 });
   const hasRecordings = recordings.length > 0;
   const isLibraryEmpty = useStore((s) => s.recordings.length === 0);
+  const setSettingsOpen = useStore((s) => s.setSettingsOpen);
 
   useLayoutEffect(() => {
     const scroller = scrollRef.current;
@@ -309,7 +310,15 @@ export function RecordingTableView({
     return (
       <div className="flex flex-col items-center gap-3 py-10 px-4 text-center">
         <p className="text-zinc-500 text-sm">
-          Copy recordings into a library folder, or ingest them from a card.
+          No recordings.{" "}
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="text-zinc-300 underline underline-offset-2 hover:text-white"
+          >
+            Add a new folder
+          </button>{" "}
+          or import new recordings.
         </p>
         <button
           type="button"
@@ -317,7 +326,7 @@ export function RecordingTableView({
           title="Coming in a later version"
           className="rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-300 disabled:opacity-50"
         >
-          Ingest from card…
+          Import…
         </button>
       </div>
     );
