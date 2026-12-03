@@ -1,3 +1,4 @@
+mod audio_export;
 mod database;
 mod file_version;
 mod metadata;
@@ -168,6 +169,7 @@ pub fn run() {
         .manage(watcher::WatcherState::default())
         .invoke_handler(tauri::generate_handler![
             database::prepare_database,
+            audio_export::finish_audio_export,
             compute_peaks,
             wave_tags::write_wave_tags,
             scan::scan_recordings,

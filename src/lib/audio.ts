@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { dirname, join } from "@tauri-apps/api/path";
 import { Command } from "@tauri-apps/plugin-shell";
 import { rename, remove } from "@tauri-apps/plugin-fs";
 
@@ -20,6 +21,8 @@ interface AudioStream {
   channels: number;
   bits_per_sample?: number;
   bits_per_raw_sample?: string;
+  duration_ts?: number;
+  time_base: string;
 }
 
 async function probeAudio(path: string): Promise<AudioStream> {
@@ -49,9 +52,8 @@ function bitDepth(stream: AudioStream) {
   return Number(stream.bits_per_raw_sample) || stream.bits_per_sample;
 }
 
-function exportCodec(input: AudioStream, outputPath: string) {
-  if (/\.mp3$/i.test(outputPath))
-    return { encoder: "libmp3lame", codec: "mp3" };
+function exportCodec(input: AudioStream, format: "wav" | "mp3") {
+  if (format === "mp3") return { encoder: "libmp3lame", codec: "mp3" };
   if (input.codec_name.startsWith("pcm_")) {
     return {
       encoder: input.codec_name,
@@ -92,50 +94,100 @@ function normalizationFilter(stderr: string) {
   ].join(":");
 }
 
-export async function normalizeFile(
+async function encodeExport(
   inputPath: string,
-  outputPath: string,
-): Promise<void> {
-  const input = await probeAudio(inputPath);
-  const { encoder, codec, depth } = exportCodec(input, outputPath);
-  const source = ["-i", inputPath, "-map", "0:a:0"];
-  const analysis = await ffmpeg([
-    ...source,
-    "-af",
-    `${LOUDNESS_TARGET}:print_format=json`,
-    "-f",
-    "null",
-    "-",
-  ]);
-
-  await ffmpeg([
-    ...source,
-    "-af",
-    normalizationFilter(analysis.stderr),
-    "-c:a",
-    encoder,
-    "-ar",
-    input.sample_rate,
-    "-n",
-    outputPath,
-  ]);
+  input: AudioStream,
+  kind: "normalized" | "trim",
+  filter: string,
+  expectedFrames?: number,
+): Promise<string> {
+  const format = /\.mp3$/i.test(inputPath) ? "mp3" : "wav";
+  const { encoder, codec, depth } = exportCodec(input, format);
+  const random = crypto.getRandomValues(new Uint8Array(16));
+  const token = Array.from(random, (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  const staged = await join(
+    await dirname(inputPath),
+    `.graze-export-${token}.tmp`,
+  );
 
   try {
-    const output = await probeAudio(outputPath);
+    await ffmpeg([
+      "-i",
+      inputPath,
+      "-map",
+      "0:a:0",
+      "-af",
+      filter,
+      "-c:a",
+      encoder,
+      "-ar",
+      input.sample_rate,
+      "-f",
+      format,
+      "-n",
+      staged,
+    ]);
+    const output = await probeAudio(staged);
     if (
       output.codec_name !== codec ||
       output.sample_rate !== input.sample_rate ||
       output.channels !== input.channels ||
       (depth != null && bitDepth(output) !== depth)
     ) {
-      throw new Error(
-        "Normalized output does not match the intended audio format",
-      );
+      throw new Error("Export does not match the intended audio format");
     }
+    const frames = streamFrames(output);
+    if (
+      !(frames > 0) ||
+      (expectedFrames != null && frames !== expectedFrames)
+    ) {
+      throw new Error("Export does not contain the requested audio");
+    }
+    return await invoke<string>("finish_audio_export", {
+      filePath: inputPath,
+      token,
+      kind,
+    });
   } catch (error) {
-    await remove(outputPath);
+    await invoke("finish_audio_export", {
+      filePath: inputPath,
+      token,
+      kind: null,
+    }).catch((cleanupError) =>
+      console.warn("Could not remove staged export:", cleanupError),
+    );
     throw error;
   }
+}
+
+export async function normalizeFile(inputPath: string): Promise<string> {
+  const input = await probeAudio(inputPath);
+  const analysis = await ffmpeg([
+    "-i",
+    inputPath,
+    "-map",
+    "0:a:0",
+    "-af",
+    `${LOUDNESS_TARGET}:print_format=json`,
+    "-f",
+    "null",
+    "-",
+  ]);
+  return encodeExport(
+    inputPath,
+    input,
+    "normalized",
+    normalizationFilter(analysis.stderr),
+  );
+}
+
+function streamFrames(stream: AudioStream) {
+  const [num, den] = stream.time_base.split("/").map(Number);
+  return Math.round(
+    ((stream.duration_ts ?? NaN) * num * Number(stream.sample_rate)) / den,
+  );
 }
 
 export async function writeFileMetadata(
@@ -182,20 +234,33 @@ export async function writeFileMetadata(
 
 export async function trimFile(
   inputPath: string,
-  outputPath: string,
   startSeconds: number,
   endSeconds: number,
-): Promise<void> {
-  const duration = endSeconds - startSeconds;
-  await ffmpeg([
-    "-i",
-    inputPath,
-    "-ss",
-    String(startSeconds),
-    "-t",
-    String(duration),
-    "-c",
-    "copy",
-    outputPath,
-  ]);
+): Promise<string> {
+  if (
+    !Number.isFinite(startSeconds) ||
+    !Number.isFinite(endSeconds) ||
+    startSeconds < 0 ||
+    endSeconds <= startSeconds
+  ) {
+    throw new Error("Invalid trim range");
+  }
+
+  const input = await probeAudio(inputPath);
+  const rate = Number(input.sample_rate);
+  const start = Math.round(startSeconds * rate);
+  const end = Math.round(endSeconds * rate);
+  if (
+    !Number.isSafeInteger(end) ||
+    end <= start ||
+    !(end <= streamFrames(input))
+  ) {
+    throw new Error(
+      "Trim range is outside the recording or contains no samples",
+    );
+  }
+  const filter = `atrim=start_sample=${start}:end_sample=${end},asetpts=PTS-STARTPTS`;
+  // MP3 encoding adds frame padding and stores the playback boundaries as gapless metadata.
+  const expectedFrames = /\.wav$/i.test(inputPath) ? end - start : undefined;
+  return encodeExport(inputPath, input, "trim", filter, expectedFrames);
 }

@@ -41,7 +41,11 @@ async function refreshRecordingPaths(
       if (!row) return recording;
       pending.delete(recording.filePath);
       // Trim edits can finish while the query is in flight.
-      return { ...row, trimStart: recording.trimStart, trimEnd: recording.trimEnd };
+      return {
+        ...row,
+        trimStart: recording.trimStart,
+        trimEnd: recording.trimEnd,
+      };
     });
     merged.push(...pending.values());
     merged.sort((a, b) => {
@@ -87,7 +91,9 @@ async function scanRecordings(
     const targets = await refreshRecordingPaths(store, affected);
     if (allWaveforms || targets.length) {
       const state = store.getState();
-      await state.startPeakComputation(allWaveforms ? state.recordings : targets);
+      await state.startPeakComputation(
+        allWaveforms ? state.recordings : targets,
+      );
     }
   }
 }
@@ -163,43 +169,47 @@ async function editCollectionMembership(
 ) {
   const previous = collectionEdits.get(store) ?? Promise.resolve();
   // Overlapping edits must update both SQLite and the store in the same order.
-  const edit = previous.catch(() => undefined).then(async () => {
-    const before = store.getState();
-    const members = before.memberships.get(collectionId);
-    const changedIds = [...new Set(recordingIds)].filter(
-      (id) => (members?.has(id) ?? false) !== member,
-    );
-    if (changedIds.length === 0) return;
+  const edit = previous
+    .catch(() => undefined)
+    .then(async () => {
+      const before = store.getState();
+      const members = before.memberships.get(collectionId);
+      const changedIds = [...new Set(recordingIds)].filter(
+        (id) => (members?.has(id) ?? false) !== member,
+      );
+      if (changedIds.length === 0) return;
 
-    const failureMessage = "Could not update collection membership.";
-    try {
-      await setCollectionMembership(changedIds, collectionId, member);
-    } catch (error) {
-      const status = `${failureMessage} ${String(error)}`;
-      store.setState({ status });
-      setTimeout(() => {
-        if (store.getState().status === status) store.setState({ status: null });
-      }, 5000);
-      return;
-    }
-
-    store.setState((state) => {
-      if (!state.collections.some(({ id }) => id === collectionId)) return state;
-      // A concurrent recording deletion may already have removed a committed membership.
-      let appliedIds = changedIds;
-      if (member && state.recordings !== before.recordings) {
-        const remainingIds = new Set(state.recordings.map(({ id }) => id));
-        appliedIds = changedIds.filter((id) => remainingIds.has(id));
+      const failureMessage = "Could not update collection membership.";
+      try {
+        await setCollectionMembership(changedIds, collectionId, member);
+      } catch (error) {
+        const status = `${failureMessage} ${String(error)}`;
+        store.setState({ status });
+        setTimeout(() => {
+          if (store.getState().status === status)
+            store.setState({ status: null });
+        }, 5000);
+        return;
       }
-      return {
-        ...withMembership(state, appliedIds, collectionId, member),
-        ...(state.status === before.status &&
-        state.status?.startsWith(failureMessage)
-          ? { status: null }
-          : {}),
-      };
+
+      store.setState((state) => {
+        if (!state.collections.some(({ id }) => id === collectionId))
+          return state;
+        // A concurrent recording deletion may already have removed a committed membership.
+        let appliedIds = changedIds;
+        if (member && state.recordings !== before.recordings) {
+          const remainingIds = new Set(state.recordings.map(({ id }) => id));
+          appliedIds = changedIds.filter((id) => remainingIds.has(id));
+        }
+        return {
+          ...withMembership(state, appliedIds, collectionId, member),
+          ...(state.status === before.status &&
+          state.status?.startsWith(failureMessage)
+            ? { status: null }
+            : {}),
+        };
+      });
     });
-  });
   collectionEdits.set(store, edit);
   try {
     await edit;
@@ -219,6 +229,49 @@ function reconcile<T>(store: StoreApi<AppState>, task: () => Promise<T>) {
   const next = previous.catch(() => undefined).then(task);
   libraryReconciliations.set(store, next);
   return next;
+}
+
+async function exportRecording(
+  store: StoreApi<AppState>,
+  action: "Normalize" | "Trim",
+  encode: (path: string) => Promise<string>,
+) {
+  const { selectedRecordingId, recordings } = store.getState();
+  const recording = recordings.find((row) => row.id === selectedRecordingId);
+  if (!recording) return;
+
+  store.setState({ status: action === "Trim" ? "Trimming…" : "Normalizing…" });
+  let status: string;
+  let path: string | undefined;
+  try {
+    const output = await encode(recording.filePath);
+    path = output;
+    await reconcile(store, async () => {
+      const known = store
+        .getState()
+        .recordings.filter((row) => row.filePath === output);
+      await scanRecordings(store, [output], known);
+      if (
+        !store
+          .getState()
+          .recordings.some(
+            (row) => row.filePath === output && row.status === "present",
+          )
+      ) {
+        throw new Error("Could not read the exported recording");
+      }
+    });
+    const name = path.split(sep()).pop();
+    status = `${action === "Trim" ? "Trimmed" : "Normalized"} → ${name}`;
+  } catch (error) {
+    status = path
+      ? `Saved ${path}. Import failed: ${String(error)}`
+      : `${action} failed: ${String(error)}`;
+  }
+  store.setState({ status });
+  setTimeout(() => {
+    if (store.getState().status === status) store.setState({ status: null });
+  }, 4000);
 }
 
 export const createLibrarySlice: StateCreator<
@@ -256,7 +309,9 @@ export const createLibrarySlice: StateCreator<
       const folders = await fetchWatchedFolders();
       set({ watchedFolders: folders });
       if (folders.length) await invoke("watch_paths", { paths: folders });
-      await scanRecordings(store, folders, get().recordings, { allWaveforms: true });
+      await scanRecordings(store, folders, get().recordings, {
+        allWaveforms: true,
+      });
     }),
 
   addWatchedFolder: (path) =>
@@ -463,38 +518,10 @@ export const createLibrarySlice: StateCreator<
     });
   },
 
-  normalizeRecording: async () => {
-    const { selectedRecordingId, recordings } = get();
-    const recording = recordings.find((r) => r.id === selectedRecordingId);
-    if (!recording) return;
-    const outPath = recording.filePath.replace(/(\.\w+)$/, "_normalized$1");
-    set({ status: "Normalizing…" });
-    try {
-      await normalizeFile(recording.filePath, outPath);
-      set({ status: "Normalized → " + outPath.split("/").pop() });
-    } catch (err) {
-      set({ status: "Normalize failed: " + String(err) });
-    }
-    setTimeout(() => set({ status: null }), 4000);
-  },
+  normalizeRecording: () => exportRecording(store, "Normalize", normalizeFile),
 
-  trimRecording: async (start, end) => {
-    const { selectedRecordingId, recordings } = get();
-    const recording = recordings.find((r) => r.id === selectedRecordingId);
-    if (!recording) return;
-    const outPath = recording.filePath.replace(
-      /(\.\w+)$/,
-      `_trim${start}-${end}$1`,
-    );
-    set({ status: "Trimming…" });
-    try {
-      await trimFile(recording.filePath, outPath, start, end);
-      set({ status: "Trimmed → " + outPath.split("/").pop() });
-    } catch (err) {
-      set({ status: "Trim failed: " + String(err) });
-    }
-    setTimeout(() => set({ status: null }), 4000);
-  },
+  trimRecording: (start, end) =>
+    exportRecording(store, "Trim", (path) => trimFile(path, start, end)),
 
   setTrimMarkers: async (recordingId, trimStart, trimEnd) => {
     set({

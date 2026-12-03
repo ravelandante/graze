@@ -63,6 +63,7 @@ This roadmap captures the 14 correctness and performance findings from the Decem
 
 ### Medium — Export accurate trims and register completed exports
 
+- **Status.** Complete. [Implementation and verification](roadmap/audio-editing-playback-and-waveforms.md#export-accurate-trims-and-register-completed-exports)
 - **Issue.** WAV stream copy can miss both requested boundaries. In the audit, a cut expected to start at sample 808 and return 1,008 frames started at 1,024 and returned 1,024 frames. Trim and normalize also depend on the watcher to discover the new file, so exports outside watched folders stay off the list. [Trim command](../src/lib/audio.ts#L92) · [Export actions](../src/store/library.ts#L369) · [Trim spec](../.scratch/persisted-trim/spec.md)
 - **Fix.** Validate trim ranges and cut PCM WAV by sample index. Use format-appropriate boundaries for MP3. Generate collision-safe filenames and explicitly import each completed export.
 - **Verification.** Assert the first sample and frame count on a WAV fixture. Export twice inside and outside watched folders and verify that each output is registered once and the source is intact.
