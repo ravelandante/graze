@@ -1,0 +1,41 @@
+# Spectrogram
+
+Milestone not started. Fixes the [known issue](../redesign.md#known-issues) that the spectrogram downloads and decodes the whole file in the WebView.
+
+The spectrogram view used to create a hidden WaveSurfer instance attached to the shared audio element. It fetched the entire recording through the asset protocol, decoded it with `decodeAudioData`, and ran FFTs over the first channel on the main thread. A one-hour 48 kHz stereo recording decoded to about 1.4 GB in the WebView, and the download competed with playback for the asset protocol. Rust now computes a small, fixed-size spectrogram, and the frontend draws it onto a canvas.
+
+- [ ] [Compute the spectrogram in Rust](#compute-the-spectrogram-in-rust)
+- [ ] [Load spectrograms for the selected recording](#load-spectrograms-for-the-selected-recording)
+- [ ] [Draw the spectrogram on a canvas](#draw-the-spectrogram-on-a-canvas)
+- [ ] [Verify long recordings](#verify-long-recordings)
+
+## Compute the spectrogram in Rust
+
+- `compute_spectrogram(file_path, version, columns)` decodes with Symphonia and mixes down to mono.
+- Each of `columns` evenly spaced 1,024-sample windows gets a Hann window, an FFT through `rustfft`, and a 256-band mel filter bank. Only one FFT runs per column, so memory stays constant regardless of file length.
+- Levels map to `u8` with the previous plugin settings: 20 dB gain and an 80 dB range.
+- The command returns raw bytes through `tauri::ipc::Response`, about 512 KB for 2,000 columns.
+- Like `compute_peaks`, it returns nothing if the file version changes during computation.
+- `columns` is a parameter so that zoom in the [Trim](trim.md#add-zoom-and-precise-editing) milestone can request higher resolution later.
+
+**Verification.** Rust tests check that a sine fixture peaks in the expected mel band, that audio near the end of a short file appears in the last columns, and that a changed file version returns nothing.
+
+## Load spectrograms for the selected recording
+
+- While spectrogram mode is on, the frontend requests the spectrogram for the selected recording.
+- Results are cached in memory for a few recordings, keyed by recording and file version, and are not persisted.
+- Results for a stale file version or a deselected recording are discarded.
+
+**Verification.** Switching between recordings and modes issues one request per recording and file version, and replacing the file on disk refreshes the spectrogram.
+
+## Draw the spectrogram on a canvas
+
+- `Spectrogram.tsx` paints the bytes into a canvas through `ImageData` with the roseus color map, copied from the MIT-licensed WaveSurfer plugin.
+- The existing cursor, click-to-seek, and loading state remain. A failed computation shows a Retry button, like the waveform.
+- The hidden WaveSurfer instance and the spectrogram plugin are removed.
+
+**Verification.** The spectrogram looks close to the previous rendering. Playback continues uninterrupted when switching views, and the Vite `worker_threads` warning is gone.
+
+## Verify long recordings
+
+**Verification.** On a recording of at least an hour, measure WebView memory and time to first draw before and after the change. Playback starts without delay while the spectrogram computes.
