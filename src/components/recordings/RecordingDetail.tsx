@@ -74,9 +74,7 @@ export function RecordingDetail() {
               />
             </div>
             <div>
-              <label className="block text-xs text-zinc-400 mb-1">
-                Notes
-              </label>
+              <label className="block text-xs text-zinc-400 mb-1">Notes</label>
               <textarea
                 value={notes}
                 disabled={saving}

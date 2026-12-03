@@ -9,9 +9,11 @@ import {
   renameCollection as dbRenameCollection,
   fetchCollections,
   fetchMemberships,
-  fetchWatchedFolders,
-  insertWatchedFolder,
-  deleteWatchedFolder,
+  fetchLibraryFolders,
+  insertLibraryFolder,
+  claimRecordings,
+  fetchFolderRecordingIds,
+  deleteLibraryFolder,
   fetchPeakVersions,
   fetchRecordings,
   fetchRecordingsByPaths,
@@ -64,6 +66,7 @@ async function scanRecordings(
     missingPaths: string[];
   }>("scan_recordings", {
     paths,
+    roots: store.getState().libraryFolders.map(({ path }) => path),
     known: Object.fromEntries(
       known.map(({ filePath, fileVersion, presence }) => [
         filePath,
@@ -151,6 +154,57 @@ function withMembership(
     memberships.delete(collectionId);
   }
   return { memberships, recordingMemberships };
+}
+
+function withoutRecordings(state: AppState, idSet: Set<number>) {
+  const {
+    selectedRecordingId,
+    peakVersions,
+    peaksCache,
+    peakErrorId,
+    verifiedPeakId,
+    selectedIds,
+    memberships,
+    recordingMemberships,
+  } = state;
+  const nextPeakVersions = new Map(peakVersions);
+  const nextPeaksCache = new Map(peaksCache);
+  const nextRecordingMemberships = new Map(recordingMemberships);
+  const affectedCollections = new Set<number>();
+  for (const id of idSet) {
+    nextPeakVersions.delete(id);
+    nextPeaksCache.delete(id);
+    for (const collectionId of recordingMemberships.get(id) ?? []) {
+      affectedCollections.add(collectionId);
+    }
+    nextRecordingMemberships.delete(id);
+  }
+  const nextMemberships = new Map(memberships);
+  for (const collectionId of affectedCollections) {
+    const nextSet = new Set(
+      [...(memberships.get(collectionId) ?? [])].filter((id) => !idSet.has(id)),
+    );
+    if (nextSet.size > 0) nextMemberships.set(collectionId, nextSet);
+    else nextMemberships.delete(collectionId);
+  }
+  return {
+    recordings: state.recordings.filter((r) => !idSet.has(r.id)),
+    peakVersions: nextPeakVersions,
+    peaksCache: nextPeaksCache,
+    peakErrorId:
+      peakErrorId !== null && idSet.has(peakErrorId) ? null : peakErrorId,
+    verifiedPeakId:
+      verifiedPeakId !== null && idSet.has(verifiedPeakId)
+        ? null
+        : verifiedPeakId,
+    memberships: nextMemberships,
+    recordingMemberships: nextRecordingMemberships,
+    selectedRecordingId:
+      selectedRecordingId !== null && idSet.has(selectedRecordingId)
+        ? null
+        : selectedRecordingId,
+    selectedIds: new Set([...selectedIds].filter((id) => !idSet.has(id))),
+  };
 }
 
 const collectionEdits = new WeakMap<StoreApi<AppState>, Promise<void>>();
@@ -276,7 +330,7 @@ export const createLibrarySlice: StateCreator<
 > = (set, get, store) => ({
   recordings: [],
   collections: [],
-  watchedFolders: [],
+  libraryFolders: [],
   memberships: new Map(),
   recordingMemberships: new Map(),
 
@@ -300,48 +354,71 @@ export const createLibrarySlice: StateCreator<
 
   reconcileLibrary: () =>
     reconcile(store, async () => {
-      const folders = await fetchWatchedFolders();
-      set({ watchedFolders: folders });
-      if (folders.length) await invoke("watch_paths", { paths: folders });
-      await scanRecordings(store, folders, get().recordings, {
+      const folders = await fetchLibraryFolders();
+      set({ libraryFolders: folders });
+      const paths = folders.map(({ path }) => path);
+      if (paths.length) await invoke("watch_paths", { paths });
+      await scanRecordings(store, paths, get().recordings, {
         allWaveforms: true,
       });
     }),
 
-  addWatchedFolder: (path) =>
+  addLibraryFolder: (path) =>
     reconcile(store, async () => {
-      if (get().watchedFolders.includes(path)) return;
-      await invoke("watch_paths", { paths: [path] });
+      const separator = sep();
+      const folderPath =
+        path.length > 1 && path.endsWith(separator) ? path.slice(0, -1) : path;
+      const roots = new Set([folderPath]);
+      // Each file must belong to exactly one library folder.
+      const overlap = get().libraryFolders.find(
+        (folder) =>
+          isWithinPaths(folderPath, new Set([folder.path]), separator) ||
+          isWithinPaths(folder.path, roots, separator),
+      );
+      if (overlap) {
+        const status =
+          overlap.path === folderPath
+            ? "That folder is already in the library."
+            : `That folder overlaps the library folder ${overlap.path}.`;
+        set({ status });
+        setTimeout(() => {
+          if (get().status === status) set({ status: null });
+        }, 5000);
+        return;
+      }
+      await invoke("watch_paths", { paths: [folderPath] });
+      let folder;
       try {
-        await insertWatchedFolder(path);
+        folder = await insertLibraryFolder(folderPath);
       } catch (error) {
-        await invoke("unwatch_folder", { path });
+        await invoke("unwatch_folder", { path: folderPath });
         throw error;
       }
-      set({ watchedFolders: [...get().watchedFolders, path] });
-      const roots = new Set([path]);
-      const separator = sep();
+      set({ libraryFolders: [...get().libraryFolders, folder] });
+      await refreshRecordingPaths(store, await claimRecordings(folder));
       const known = get().recordings.filter(({ filePath }) =>
         isWithinPaths(filePath, roots, separator),
       );
-      await scanRecordings(store, [path], known);
+      await scanRecordings(store, [folderPath], known);
     }),
 
-  removeWatchedFolder: (path) =>
+  removeLibraryFolder: (id) =>
     reconcile(store, async () => {
-      await deleteWatchedFolder(path);
+      const folder = get().libraryFolders.find((f) => f.id === id);
+      if (!folder) return;
+      await invoke("unwatch_folder", { path: folder.path });
+      const recordingIds = await fetchFolderRecordingIds(id);
+      await deleteLibraryFolder(id);
       set({
-        watchedFolders: get().watchedFolders.filter(
-          (folder) => folder !== path,
-        ),
+        libraryFolders: get().libraryFolders.filter((f) => f.id !== id),
+        ...withoutRecordings(get(), new Set(recordingIds)),
       });
-      await invoke("unwatch_folder", { path });
     }),
 
   reconcileWatchPaths: (paths) => {
     void reconcile(store, async () => {
       const separator = sep();
-      const roots = new Set(get().watchedFolders);
+      const roots = new Set(get().libraryFolders.map(({ path }) => path));
       const affected = new Set(
         paths.filter((path) => isWithinPaths(path, roots, separator)),
       );
@@ -400,55 +477,8 @@ export const createLibrarySlice: StateCreator<
         }, 5000);
         return;
       }
-      const {
-        selectedRecordingId,
-        peakVersions,
-        peaksCache,
-        peakErrorId,
-        verifiedPeakId,
-        selectedIds,
-        memberships,
-        recordingMemberships,
-      } = get();
-      const nextPeakVersions = new Map(peakVersions);
-      const nextPeaksCache = new Map(peaksCache);
-      const nextRecordingMemberships = new Map(recordingMemberships);
-      const affectedCollections = new Set<number>();
-      for (const id of idSet) {
-        nextPeakVersions.delete(id);
-        nextPeaksCache.delete(id);
-        for (const collectionId of recordingMemberships.get(id) ?? []) {
-          affectedCollections.add(collectionId);
-        }
-        nextRecordingMemberships.delete(id);
-      }
-      const nextMemberships = new Map(memberships);
-      for (const collectionId of affectedCollections) {
-        const nextSet = new Set(
-          [...(memberships.get(collectionId) ?? [])].filter(
-            (id) => !idSet.has(id),
-          ),
-        );
-        if (nextSet.size > 0) nextMemberships.set(collectionId, nextSet);
-        else nextMemberships.delete(collectionId);
-      }
       set({
-        recordings: get().recordings.filter((r) => !idSet.has(r.id)),
-        peakVersions: nextPeakVersions,
-        peaksCache: nextPeaksCache,
-        peakErrorId:
-          peakErrorId !== null && idSet.has(peakErrorId) ? null : peakErrorId,
-        verifiedPeakId:
-          verifiedPeakId !== null && idSet.has(verifiedPeakId)
-            ? null
-            : verifiedPeakId,
-        memberships: nextMemberships,
-        recordingMemberships: nextRecordingMemberships,
-        selectedRecordingId:
-          selectedRecordingId !== null && idSet.has(selectedRecordingId)
-            ? null
-            : selectedRecordingId,
-        selectedIds: new Set([...selectedIds].filter((id) => !idSet.has(id))),
+        ...withoutRecordings(get(), idSet),
         ...(previousStatus?.startsWith(failureMessage) &&
         get().status === previousStatus
           ? { status: null }

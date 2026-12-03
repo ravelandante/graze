@@ -3,7 +3,7 @@
 Milestone in progress. Part of the [redesign](../redesign.md#foundation).
 
 - [x] [Start a fresh schema](#start-a-fresh-schema)
-- [ ] [Add library folders](#add-library-folders)
+- [x] [Add library folders](#add-library-folders)
 - [ ] [Add first-run setup](#add-first-run-setup)
 - [ ] [Add the Settings window](#add-the-settings-window)
 - [ ] [Remove the import entry points and Remove from library](#remove-the-import-entry-points-and-remove-from-library)

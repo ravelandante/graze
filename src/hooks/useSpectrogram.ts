@@ -14,7 +14,9 @@ export function useSpectrogram(
   enabled: boolean,
 ) {
   const filePath =
-    enabled && recording?.presence === "present" ? recording.filePath : undefined;
+    enabled && recording?.presence === "present"
+      ? recording.filePath
+      : undefined;
   const fileVersion = recording?.fileVersion ?? null;
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<SpectrogramState>({ status: "loading" });

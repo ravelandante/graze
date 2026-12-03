@@ -36,6 +36,12 @@ export type RecordingColumnVisibility = Partial<
   Record<RecordingColumn, boolean>
 >;
 
+export interface LibraryFolder {
+  id: number;
+  path: string;
+  isDefault: boolean;
+}
+
 export interface Collection {
   id: number;
   name: string;

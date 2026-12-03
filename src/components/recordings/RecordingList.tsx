@@ -31,7 +31,7 @@ export function RecordingList({
   const searchQuery = useStore((s) => s.searchQuery);
   const setSearchQuery = useStore((s) => s.setSearchQuery);
   const importRecordings = useStore((s) => s.importRecordings);
-  const addWatchedFolder = useStore((s) => s.addWatchedFolder);
+  const addLibraryFolder = useStore((s) => s.addLibraryFolder);
   const setStatus = useStore((s) => s.setStatus);
 
   const [columnVisibility, setColumnVisibility] =
@@ -80,7 +80,7 @@ export function RecordingList({
   async function handleWatchFolder() {
     const folder = await open({ directory: true });
     if (!folder || typeof folder !== "string") return;
-    await addWatchedFolder(folder);
+    await addLibraryFolder(folder);
   }
 
   return (

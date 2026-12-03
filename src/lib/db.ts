@@ -1,6 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
+import { sep } from "@tauri-apps/api/path";
 import Database from "@tauri-apps/plugin-sql";
-import type { Collection, Recording, RecordingPresence } from "@types";
+import type {
+  Collection,
+  LibraryFolder,
+  Recording,
+  RecordingPresence,
+} from "@types";
 
 let dbReady: Promise<Database> | undefined;
 const PEAK_FORMAT_PREFIX = "2:";
@@ -72,18 +78,21 @@ export async function upsertRecordings(
   const d = await getDb();
   await d.execute(
     `INSERT INTO recordings
-      (file_path, file_name, title, artist, notes, originator, originator_reference,
+      (library_folder_id, file_path, file_name, title, artist, notes, originator, originator_reference,
        time_reference, bwf_description, recorded_at, duration_seconds, sample_rate,
        bit_depth, channels, format, file_size_bytes, file_version)
      SELECT
+       (SELECT id FROM library_folders f
+        WHERE substr(value ->> '$.filePath', 1, length(f.path) + 1) = f.path || ?2),
        value ->> '$.filePath', value ->> '$.fileName', value ->> '$.title',
        value ->> '$.artist', value ->> '$.notes', value ->> '$.originator',
        value ->> '$.originatorReference', value ->> '$.timeReference',
        value ->> '$.bwfDescription', value ->> '$.recordedAt', value ->> '$.durationSeconds',
        value ->> '$.sampleRate', value ->> '$.bitDepth', value ->> '$.channels',
        value ->> '$.format', value ->> '$.fileSizeBytes', value ->> '$.fileVersion'
-     FROM json_each(?) WHERE true
+     FROM json_each(?1) WHERE true
      ON CONFLICT(file_path) DO UPDATE SET
+       library_folder_id = excluded.library_folder_id,
        file_name = excluded.file_name,
        title = excluded.title,
        artist = excluded.artist,
@@ -103,7 +112,7 @@ export async function upsertRecordings(
        presence = 'present',
        peaks = CASE WHEN peaks_version = '${PEAK_FORMAT_PREFIX}' || excluded.file_version THEN peaks END,
        peaks_version = CASE WHEN peaks_version = '${PEAK_FORMAT_PREFIX}' || excluded.file_version THEN peaks_version END`,
-    [JSON.stringify(recordings)],
+    [JSON.stringify(recordings), sep()],
   );
 }
 
@@ -233,22 +242,55 @@ export async function setRecordingsPresenceByPath(
   );
 }
 
-export async function fetchWatchedFolders(): Promise<string[]> {
+export async function fetchLibraryFolders(): Promise<LibraryFolder[]> {
   const d = await getDb();
-  const rows = await d.select<{ path: string }[]>(
-    "SELECT path FROM library_folders ORDER BY id",
+  const rows = await d.select<
+    { id: number; path: string; isDefault: number }[]
+  >(
+    "SELECT id, path, is_default AS isDefault FROM library_folders ORDER BY id",
   );
-  return rows.map((r) => r.path);
+  return rows.map((row) => ({ ...row, isDefault: row.isDefault === 1 }));
 }
 
-export async function insertWatchedFolder(path: string): Promise<void> {
+export async function insertLibraryFolder(
+  path: string,
+): Promise<LibraryFolder> {
   const d = await getDb();
-  await d.execute("INSERT OR IGNORE INTO library_folders (path) VALUES (?)", [
-    path,
-  ]);
+  const { lastInsertId } = await d.execute(
+    "INSERT INTO library_folders (path) VALUES (?)",
+    [path],
+  );
+  return { id: lastInsertId!, path, isDefault: false };
 }
 
-export async function deleteWatchedFolder(path: string): Promise<void> {
+// Adopts rows that were imported from inside the folder before it was added.
+export async function claimRecordings(
+  folder: LibraryFolder,
+): Promise<string[]> {
   const d = await getDb();
-  await d.execute("DELETE FROM library_folders WHERE path = ?", [path]);
+  const rows = await d.select<{ filePath: string }[]>(
+    `UPDATE recordings SET library_folder_id = ?1
+     WHERE library_folder_id IS NULL
+       AND substr(file_path, 1, length(?2) + 1) = ?2 || ?3
+     RETURNING file_path AS filePath`,
+    [folder.id, folder.path, sep()],
+  );
+  return rows.map((row) => row.filePath);
+}
+
+export async function fetchFolderRecordingIds(
+  folderId: number,
+): Promise<number[]> {
+  const d = await getDb();
+  const rows = await d.select<{ id: number }[]>(
+    "SELECT id FROM recordings WHERE library_folder_id = ?",
+    [folderId],
+  );
+  return rows.map((row) => row.id);
+}
+
+// Recordings in the folder are removed by the foreign key cascade.
+export async function deleteLibraryFolder(id: number): Promise<void> {
+  const d = await getDb();
+  await d.execute("DELETE FROM library_folders WHERE id = ?", [id]);
 }

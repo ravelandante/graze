@@ -8,26 +8,26 @@ interface Props {
 }
 
 export function WatchedFoldersModal({ onClose }: Props) {
-  const watchedFolders = useStore((s) => s.watchedFolders);
-  const addWatchedFolder = useStore((s) => s.addWatchedFolder);
-  const removeWatchedFolder = useStore((s) => s.removeWatchedFolder);
+  const libraryFolders = useStore((s) => s.libraryFolders);
+  const addLibraryFolder = useStore((s) => s.addLibraryFolder);
+  const removeLibraryFolder = useStore((s) => s.removeLibraryFolder);
 
   async function handleAdd() {
     const folder = await open({ directory: true });
     if (!folder || typeof folder !== "string") return;
-    await addWatchedFolder(folder);
+    await addLibraryFolder(folder);
   }
 
   return (
-    <Modal title="Watched Folders" onClose={onClose}>
+    <Modal title="Library Folders" onClose={onClose}>
       <div className="space-y-3">
-        {watchedFolders.length === 0 ? (
-          <p className="text-sm text-zinc-500 py-2">No watched folders yet.</p>
+        {libraryFolders.length === 0 ? (
+          <p className="text-sm text-zinc-500 py-2">No library folders yet.</p>
         ) : (
           <ul className="space-y-1">
-            {watchedFolders.map((folder) => (
+            {libraryFolders.map((folder) => (
               <li
-                key={folder}
+                key={folder.id}
                 className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-zinc-800 group"
               >
                 <FolderOpen
@@ -37,12 +37,12 @@ export function WatchedFoldersModal({ onClose }: Props) {
                 />
                 <span
                   className="flex-1 text-sm text-zinc-300 truncate"
-                  title={folder}
+                  title={folder.path}
                 >
-                  {folder}
+                  {folder.path}
                 </span>
                 <button
-                  onClick={() => removeWatchedFolder(folder)}
+                  onClick={() => removeLibraryFolder(folder.id)}
                   className="shrink-0 text-zinc-600 hover:text-red-400 p-1 rounded opacity-0 group-hover:opacity-100 transition-opacity"
                   title="Remove"
                 >

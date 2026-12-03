@@ -182,11 +182,12 @@ mod tests {
                 .await
                 .unwrap();
             migrate(&path).await.unwrap();
-            let row: (String, String) =
-                sqlx::query_as("SELECT status, presence FROM recordings WHERE file_path = '/a.wav'")
-                    .fetch_one(&mut connection)
-                    .await
-                    .unwrap();
+            let row: (String, String) = sqlx::query_as(
+                "SELECT status, presence FROM recordings WHERE file_path = '/a.wav'",
+            )
+            .fetch_one(&mut connection)
+            .await
+            .unwrap();
             assert_eq!(row, ("inbox".into(), "present".into()));
         });
     }
@@ -197,7 +198,10 @@ mod tests {
         let path = dir.path().join(DATABASE_FILE);
         block_on(async {
             let mut connection = open(&path).await;
-            connection.execute("PRAGMA user_version = 99").await.unwrap();
+            connection
+                .execute("PRAGMA user_version = 99")
+                .await
+                .unwrap();
             let error = migrate(&path).await.unwrap_err();
             assert!(error.to_string().contains("version 99"), "{error}");
         });

@@ -1,5 +1,5 @@
 import type { ColumnFilter } from "@lib/filterColumns";
-import type { Collection, Recording } from "@types";
+import type { Collection, LibraryFolder, Recording } from "@types";
 
 export interface UiSlice {
   selectedRecordingId: number | null;
@@ -21,7 +21,7 @@ export interface UiSlice {
 export interface LibrarySlice {
   recordings: Recording[];
   collections: Collection[];
-  watchedFolders: string[];
+  libraryFolders: LibraryFolder[];
   // collectionId → Set<recordingId>
   memberships: Map<number, Set<number>>;
   // recordingId → Set<collectionId> (inverse of memberships, computed on load)
@@ -29,8 +29,8 @@ export interface LibrarySlice {
 
   loadAll: () => Promise<void>;
   reconcileLibrary: () => Promise<void>;
-  addWatchedFolder: (path: string) => Promise<void>;
-  removeWatchedFolder: (path: string) => Promise<void>;
+  addLibraryFolder: (path: string) => Promise<void>;
+  removeLibraryFolder: (id: number) => Promise<void>;
   reconcileWatchPaths: (paths: string[]) => void;
   createCollection: (name: string) => Promise<void>;
   renameCollection: (id: number, name: string) => Promise<void>;
