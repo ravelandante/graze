@@ -71,6 +71,16 @@ export function Playbar({
     () => loadSetting("playbarMode", "waveform"),
   );
   const [stereo, setStereo] = useState(true);
+  // The spectrogram mounts the first time it is shown for a recording, then
+  // stays mounted so switching back to it is instant.
+  const [keptSpectrogram, setKeptSpectrogram] = useState<string | null>(null);
+  if (
+    playbarMode === "spectrogram" &&
+    recording &&
+    keptSpectrogram !== recording.filePath
+  ) {
+    setKeptSpectrogram(recording.filePath);
+  }
   const isStereo = (recording?.channels ?? 1) > 1;
   const [waveformHeight, setWaveformHeight] = useState(() =>
     loadSetting("waveformHeight", 128),
@@ -143,7 +153,6 @@ export function Playbar({
     ? (dragHeight ?? waveformHeight)
     : COMPACT_HEIGHT;
   const waveScale = displayHeight / waveformHeight;
-  const spectroScale = displayHeight / maxWaveformHeight;
   const easing = isHeightDragging ? undefined : "0.15s ease";
   // The render that commits the drag height resets the scale to 1 in the same
   // frame the layout height changes; transitioning that reset would animate a
@@ -248,71 +257,83 @@ export function Playbar({
           transition: easing ? `height ${easing}` : undefined,
         }}
       >
-        {recording && playbarMode === "waveform" ? (
-          recording.status === "missing" ? (
-            <p
-              role="status"
-              className="grid h-full place-items-center text-xs text-zinc-400"
-            >
-              File missing
-            </p>
-          ) : peaks ? (
+        {recording ? (
+          // Both views stay mounted once shown and the inactive one is only
+          // hidden: mounting a waveform costs WebKit a 100–300 ms paint, and
+          // display: none would make WaveSurfer redraw on its return.
+          <div className="relative h-full">
             <div
+              className="h-full"
               style={{
-                height: waveformHeight,
-                transform: `scaleY(${waveScale})`,
-                transformOrigin: "top",
-                transition:
-                  easing && !justCommittedDrag
-                    ? `transform ${easing}`
-                    : undefined,
+                visibility: playbarMode === "waveform" ? "visible" : "hidden",
               }}
             >
-              <Waveform
-                key={recording.filePath}
-                height={waveformHeight}
-                peaks={peaks}
-                duration={recording.durationSeconds ?? undefined}
-                audioEl={audioEl}
-                onReady={handleWsReady}
-                channelCount={
-                  stereo && isStereo ? (recording.channels ?? 1) : 1
-                }
-              />
+              {recording.status === "missing" ? (
+                <p
+                  role="status"
+                  className="grid h-full place-items-center text-xs text-zinc-400"
+                >
+                  File missing
+                </p>
+              ) : peaks ? (
+                <div
+                  style={{
+                    height: waveformHeight,
+                    transform: `scaleY(${waveScale})`,
+                    transformOrigin: "top",
+                    transition:
+                      easing && !justCommittedDrag
+                        ? `transform ${easing}`
+                        : undefined,
+                  }}
+                >
+                  <Waveform
+                    key={recording.filePath}
+                    height={waveformHeight}
+                    peaks={peaks}
+                    duration={recording.durationSeconds ?? undefined}
+                    audioEl={audioEl}
+                    onReady={handleWsReady}
+                    channelCount={
+                      stereo && isStereo ? (recording.channels ?? 1) : 1
+                    }
+                  />
+                </div>
+              ) : peakError ? (
+                <div className="grid h-full place-items-center">
+                  <button
+                    type="button"
+                    onClick={() => void loadPeaks(recording.id)}
+                    className="rounded bg-zinc-800 px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-700"
+                  >
+                    Retry waveform
+                  </button>
+                </div>
+              ) : (
+                <div
+                  role="status"
+                  className="h-full animate-pulse rounded bg-zinc-800"
+                >
+                  <span className="sr-only">Preparing waveform</span>
+                </div>
+              )}
             </div>
-          ) : peakError ? (
-            <div className="grid h-full place-items-center">
-              <button
-                type="button"
-                onClick={() => void loadPeaks(recording.id)}
-                className="rounded bg-zinc-800 px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-700"
+            {keptSpectrogram === recording.filePath && (
+              <div
+                className="absolute inset-0"
+                style={{
+                  visibility:
+                    playbarMode === "spectrogram" ? "visible" : "hidden",
+                }}
               >
-                Retry waveform
-              </button>
-            </div>
-          ) : (
-            <div
-              role="status"
-              className="h-full animate-pulse rounded bg-zinc-800"
-            >
-              <span className="sr-only">Preparing waveform</span>
-            </div>
-          )
-        ) : recording && playbarMode === "spectrogram" ? (
-          <div
-            style={{
-              height: maxWaveformHeight,
-              transform: `scaleY(${spectroScale})`,
-              transformOrigin: "top",
-              transition: easing ? `transform ${easing}` : undefined,
-            }}
-          >
-            <Spectrogram
-              key={recording.filePath}
-              filePath={recording.filePath}
-              height={maxWaveformHeight}
-              audioEl={audioEl}
-            />
+                <Spectrogram
+                  key={recording.filePath}
+                  recording={recording}
+                  height={displayHeight}
+                  audioEl={audioEl}
+                />
+              </div>
+            )}
           </div>
         ) : (
           <div

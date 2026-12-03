@@ -1,67 +1,85 @@
-import { useEffect, useRef, useState } from "react";
-import WaveSurfer from "wavesurfer.js";
-import SpectrogramPlugin from "wavesurfer.js/plugins/spectrogram";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { useEffect, useRef } from "react";
+import type { Recording } from "@types";
+import { useSpectrogram } from "@hooks/useSpectrogram";
+import { createPlaybackClock } from "@lib/playbackClock";
+import { ROSEUS } from "@lib/roseus";
+import { SPECTROGRAM_BANDS, SPECTROGRAM_COLUMNS } from "@lib/spectrogram";
 
 interface Props {
-  filePath: string;
+  recording: Recording;
   height: number;
   audioEl: HTMLAudioElement;
 }
 
-export function Spectrogram({ filePath, height, audioEl }: Props) {
-  const waveformRef = useRef<HTMLDivElement>(null);
-  const spectrogramRef = useRef<HTMLDivElement>(null);
+export function Spectrogram({ recording, height, audioEl }: Props) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const cursorRef = useRef<HTMLDivElement>(null);
   const audioElRef = useRef(audioEl);
-  const [loading, setLoading] = useState(true);
-  const [cursorPct, setCursorPct] = useState(() =>
-    audioEl.duration ? (audioEl.currentTime / audioEl.duration) * 100 : 0,
-  );
+  const { status, data, retry } = useSpectrogram(recording, true);
 
   useEffect(() => {
     audioElRef.current = audioEl;
   }, [audioEl]);
 
   useEffect(() => {
-    function onTimeUpdate() {
-      if (audioEl.duration) {
-        setCursorPct((audioEl.currentTime / audioEl.duration) * 100);
+    const context = canvasRef.current?.getContext("2d");
+    if (!context || !data) return;
+    const image = context.createImageData(
+      SPECTROGRAM_COLUMNS,
+      SPECTROGRAM_BANDS,
+    );
+    for (let column = 0; column < SPECTROGRAM_COLUMNS; column++) {
+      for (let band = 0; band < SPECTROGRAM_BANDS; band++) {
+        const color = data[column * SPECTROGRAM_BANDS + band] * 3;
+        // Low frequencies at the bottom.
+        const pixel =
+          ((SPECTROGRAM_BANDS - 1 - band) * SPECTROGRAM_COLUMNS + column) * 4;
+        image.data[pixel] = ROSEUS[color];
+        image.data[pixel + 1] = ROSEUS[color + 1];
+        image.data[pixel + 2] = ROSEUS[color + 2];
+        image.data[pixel + 3] = 255;
       }
     }
-    audioEl.addEventListener("timeupdate", onTimeUpdate);
-    return () => audioEl.removeEventListener("timeupdate", onTimeUpdate);
-  }, [audioEl]);
+    context.putImageData(image, 0, 0);
+  }, [data]);
 
+  // Moved per frame outside React, and through the same smoothed clock as the
+  // waveform playhead so both views move alike.
   useEffect(() => {
-    if (!waveformRef.current || !spectrogramRef.current) return;
-    setLoading(true);
-
-    const ws = WaveSurfer.create({
-      container: waveformRef.current,
-      height: 1,
-      waveColor: "transparent",
-      progressColor: "transparent",
-      cursorColor: "transparent",
-      url: convertFileSrc(filePath),
-      media: audioElRef.current,
-    });
-
-    ws.registerPlugin(
-      SpectrogramPlugin.create({
-        container: spectrogramRef.current,
-        height: height - 1,
-        labels: false,
-        colorMap: "roseus",
-        scale: "mel",
-      }),
-    );
-
-    ws.on("ready", () => setLoading(false));
-
+    const clock = createPlaybackClock(audioEl);
+    let frame = 0;
+    function draw() {
+      const cursor = cursorRef.current;
+      if (!cursor || !Number.isFinite(audioEl.duration) || !audioEl.duration)
+        return;
+      cursor.style.left = `${(clock.currentTime() / audioEl.duration) * 100}%`;
+    }
+    function tick() {
+      draw();
+      frame = requestAnimationFrame(tick);
+    }
+    function start() {
+      cancelAnimationFrame(frame);
+      tick();
+    }
+    function stop() {
+      cancelAnimationFrame(frame);
+      draw();
+    }
+    const stillEvents = ["seeked", "timeupdate", "durationchange"];
+    audioEl.addEventListener("play", start);
+    for (const event of stillEvents) audioEl.addEventListener(event, draw);
+    audioEl.addEventListener("pause", stop);
+    if (audioEl.paused) draw();
+    else start();
     return () => {
-      ws.destroy();
+      cancelAnimationFrame(frame);
+      audioEl.removeEventListener("play", start);
+      for (const event of stillEvents) audioEl.removeEventListener(event, draw);
+      audioEl.removeEventListener("pause", stop);
+      clock.dispose();
     };
-  }, [filePath, height]);
+  }, [audioEl]);
 
   function handleClick(e: React.MouseEvent) {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -70,32 +88,49 @@ export function Spectrogram({ filePath, height, audioEl }: Props) {
     if (el.duration) el.currentTime = ratio * el.duration;
   }
 
+  if (recording.status === "missing") {
+    return (
+      <p
+        role="status"
+        className="grid place-items-center text-xs text-zinc-400"
+        style={{ height }}
+      >
+        File missing
+      </p>
+    );
+  }
+
   return (
     <div className="relative w-full" style={{ height }}>
-      {loading && (
+      {status === "loading" && (
         <div className="absolute inset-0 animate-pulse rounded bg-zinc-800" />
       )}
-      <div
-        ref={waveformRef}
-        style={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          height: 1,
-          overflow: "hidden",
-        }}
-      />
-      <div
-        ref={spectrogramRef}
-        className="w-full"
-        style={{ height: height - 1, marginTop: 1, cursor: "pointer" }}
+      {status === "error" && (
+        <div className="absolute inset-0 grid place-items-center">
+          <button
+            type="button"
+            onClick={retry}
+            className="rounded bg-zinc-800 px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-700"
+          >
+            Retry spectrogram
+          </button>
+        </div>
+      )}
+      <canvas
+        ref={canvasRef}
+        width={SPECTROGRAM_COLUMNS}
+        height={SPECTROGRAM_BANDS}
+        className="block h-full w-full cursor-pointer"
+        // Inherit once ready: an explicit "visible" would override the
+        // Playbar hiding this view.
+        style={{ visibility: status === "ready" ? undefined : "hidden" }}
         onClick={handleClick}
       />
       <div
-        className="absolute top-0 bottom-0 pointer-events-none"
+        ref={cursorRef}
+        className="pointer-events-none absolute top-0 bottom-0"
         style={{
-          left: `${cursorPct}%`,
+          left: 0,
           width: 1,
           background: "rgba(228,228,231,0.5)",
           zIndex: 10,

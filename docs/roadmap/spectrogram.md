@@ -6,7 +6,7 @@ The spectrogram view used to create a hidden WaveSurfer instance attached to the
 
 - [x] [Compute the spectrogram in Rust](#compute-the-spectrogram-in-rust)
 - [x] [Load spectrograms for the selected recording](#load-spectrograms-for-the-selected-recording)
-- [ ] [Draw the spectrogram on a canvas](#draw-the-spectrogram-on-a-canvas)
+- [x] [Draw the spectrogram on a canvas](#draw-the-spectrogram-on-a-canvas)
 - [ ] [Verify long recordings](#verify-long-recordings)
 
 ## Compute the spectrogram in Rust
@@ -36,11 +36,15 @@ Rust tests verified that a 1 kHz tone peaks in its mel band at full level, that 
 
 ## Draw the spectrogram on a canvas
 
-- `Spectrogram.tsx` paints the bytes into a canvas through `ImageData` with the roseus color map, copied from the MIT-licensed WaveSurfer plugin.
+- `Spectrogram.tsx` paints the bytes into a canvas through `ImageData` with the MIT-licensed roseus color map that the WaveSurfer plugin used.
 - The existing cursor, click-to-seek, and loading state remain. A failed computation shows a Retry button, like the waveform.
 - The hidden WaveSurfer instance and the spectrogram plugin are removed.
 
 **Verification.** The spectrogram looks close to the previous rendering. Playback continues uninterrupted when switching views, and the Vite `worker_threads` warning is gone.
+
+`Spectrogram.tsx` paints the 2,000 × 256 levels into one canvas that CSS stretches to the playbar, so resizing never repaints it. Its cursor follows the same smoothed playback clock as the waveform playhead and moves every frame. The playbar keeps the waveform mounted and mounts the spectrogram the first time it is shown for a recording, then hides whichever view is inactive with `visibility: hidden`. Mounting a waveform costs WebKit a 60–290 ms frame, which made switching back from the spectrogram lag; see the [known issue](../redesign.md#known-issues). Dev builds now optimize Rust dependencies fully and Graze lightly, since unoptimized decoding took 3.5 s for a five-minute WAV.
+
+In the macOS app, the spectrogram appeared promptly on longer recordings, switching views was instant in both directions while playing and paused, seeking worked from both views, and a newly selected recording showed its own spectrogram. Frontend lint, type checking, the production build, and Rust tests passed.
 
 ## Verify long recordings
 
