@@ -13,9 +13,7 @@ function getDb(): Promise<Database> {
     }));
 }
 
-export async function fetchRecordings(): Promise<Recording[]> {
-  const d = await getDb();
-  return d.select<Recording[]>(`
+const RECORDINGS_SELECT = `
     SELECT
       id, title, artist, comment, originator, channels, format, status,
       file_path             as filePath,
@@ -33,8 +31,25 @@ export async function fetchRecordings(): Promise<Recording[]> {
       e.trim_end            as trimEnd
     FROM recordings
     LEFT JOIN recording_edits e ON e.recording_id = recordings.id
-    ORDER BY imported_at DESC
-  `);
+`;
+const RECORDINGS_ORDER = "ORDER BY imported_at DESC, recordings.id";
+
+export async function fetchRecordings(): Promise<Recording[]> {
+  const d = await getDb();
+  return d.select<Recording[]>(`${RECORDINGS_SELECT} ${RECORDINGS_ORDER}`);
+}
+
+export async function fetchRecordingsByPaths(
+  paths: string[],
+): Promise<Recording[]> {
+  if (paths.length === 0) return [];
+  const d = await getDb();
+  return d.select<Recording[]>(
+    `${RECORDINGS_SELECT}
+     WHERE file_path IN (SELECT value FROM json_each(?))
+     ${RECORDINGS_ORDER}`,
+    [JSON.stringify([...new Set(paths)])],
+  );
 }
 
 export type RecordingInsert = Omit<

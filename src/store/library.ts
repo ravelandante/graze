@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { StateCreator } from "zustand";
+import type { StateCreator, StoreApi } from "zustand";
+import type { Recording } from "@types";
 import {
   addRecordingToCollection,
   removeRecordingFromCollection,
@@ -13,6 +14,7 @@ import {
   deleteWatchedFolder,
   fetchPeaksIds,
   fetchRecordings,
+  fetchRecordingsByPaths,
   insertCollection,
   insertRecording,
   setRecordingsStatus,
@@ -24,6 +26,49 @@ import {
 import { extractMetadata } from "@lib/metadata";
 import { normalizeFile, trimFile, writeFileMetadata } from "@lib/audio";
 import type { AppState, LibrarySlice } from "./types";
+
+async function refreshRecordingPaths(store: StoreApi<AppState>, paths: string[]) {
+  const before = store.getState().recordings;
+  const rows = await fetchRecordingsByPaths(paths);
+  if (rows.length === 0) return [];
+
+  const fetched = new Map(rows.map((row) => [row.filePath, row]));
+  let targets: Recording[] = [];
+  store.setState(({ recordings }) => {
+    // A write can finish during the query. Keep newer statuses and deletions.
+    const previous =
+      recordings === before
+        ? null
+        : new Map(
+            before
+              .filter((row) => fetched.has(row.filePath))
+              .map((row) => [row.filePath, row]),
+          );
+    const pending = new Map(fetched);
+    const merged = recordings.map((recording) => {
+      const row = pending.get(recording.filePath);
+      if (!row) return recording;
+      pending.delete(recording.filePath);
+      const prior = previous ? previous.get(recording.filePath) : recording;
+      if (row.id !== recording.id) return prior === recording ? row : recording;
+      if (row.status === recording.status || prior?.status !== recording.status) {
+        return recording;
+      }
+      return { ...recording, status: row.status };
+    });
+
+    for (const row of pending.values()) {
+      if (!previous?.has(row.filePath)) merged.push(row);
+    }
+    merged.sort((a, b) => {
+      if (a.importedAt === b.importedAt) return a.id - b.id;
+      return a.importedAt > b.importedAt ? -1 : 1;
+    });
+    targets = merged.filter((row) => fetched.has(row.filePath));
+    return { recordings: merged };
+  });
+  return targets;
+}
 
 function invertMemberships(
   memberships: Map<number, Set<number>>,
@@ -75,7 +120,7 @@ export const createLibrarySlice: StateCreator<
   [],
   [],
   LibrarySlice
-> = (set, get) => ({
+> = (set, get, store) => ({
   recordings: [],
   collections: [],
   watchedFolders: [],
@@ -154,12 +199,11 @@ export const createLibrarySlice: StateCreator<
       await insertRecording(meta);
     }
     await invoke("watch_paths", { paths: [path] });
-    await get().loadAll();
-    set({ watchedFolders: [...get().watchedFolders, path] });
-    const scannedPaths = new Set(metas.map((meta) => meta.filePath));
-    const newOnes = get().recordings.filter((r) =>
-      scannedPaths.has(r.filePath),
+    const newOnes = await refreshRecordingPaths(
+      store,
+      metas.map((meta) => meta.filePath),
     );
+    set({ watchedFolders: [...get().watchedFolders, path] });
     get().startPeakComputation(newOnes);
   },
 
@@ -176,11 +220,7 @@ export const createLibrarySlice: StateCreator<
       }
       const paths = metas.map((meta) => meta.filePath);
       await setRecordingsStatusByPath(paths, "present");
-      await get().loadAll();
-      const addedPaths = new Set(paths);
-      const newOnes = get().recordings.filter((r) =>
-        addedPaths.has(r.filePath),
-      );
+      const newOnes = await refreshRecordingPaths(store, paths);
       get().startPeakComputation(newOnes);
     })().catch((err) => console.error("handleFilesAdded:", err));
   },
@@ -307,11 +347,7 @@ export const createLibrarySlice: StateCreator<
       }
     }
     set({ status: null });
-    await get().loadAll();
-    const importedPaths = new Set(filePaths);
-    const imported = get().recordings.filter((r) =>
-      importedPaths.has(r.filePath),
-    );
+    const imported = await refreshRecordingPaths(store, filePaths);
     get().startPeakComputation(imported);
   },
 

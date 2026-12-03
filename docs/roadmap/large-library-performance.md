@@ -6,7 +6,7 @@ Milestone in progress.
 - [x] [Defer recording search and measure typing latency](#defer-recording-search)
 - [x] [Reduce column resize updates and measure resize responsiveness](#limit-column-resize-updates)
 - [x] [Use path sets for import and watcher lookups](#use-path-sets-for-batch-lookups)
-- [ ] Fetch affected recording rows and patch the store.
+- [x] [Fetch affected recording rows and patch the store](#refresh-only-affected-recordings)
 - [ ] Reuse known paths at startup and deduplicate overlapping folder listings.
 - [ ] Limit and deduplicate waveform work.
 - [ ] Batch bulk deletion and collection edits.
@@ -36,3 +36,9 @@ In a headless Chromium fixture with 20,000 recordings, 100 mouse moves over abou
 Explicit imports, watched-folder scans, and watcher add and remove batches use a path set for their recording lookups. The actions preserve library order when handing recordings to waveform generation.
 
 In three runs of the import action against 20,000 recordings and 20,000 paths, elapsed time dropped from 764–812 ms to 9–20 ms with mocked Tauri IPC. The large import still made 40,004 calls and fetched 20,000 recording rows. The small watcher add fixture still made nine calls and fetched 20,000 recording rows. The watcher remove fixture made one call and fetched no rows in both versions. The fixtures verified duplicate paths, waveform target order, and preservation of unrelated rows. Frontend lint and the production build passed.
+
+## Refresh only affected recordings
+
+Imports, watched-folder additions, and watcher add events query SQLite by path and merge the results into the current library. The merge preserves existing trim edits, collection memberships, and waveform state. Recordings stay ordered by newest import timestamp, with the recording ID breaking ties.
+
+An in-memory SQLite fixture with a mocked Tauri bridge measured a two-file watcher addition against 20,000 recordings. Returned recording rows fell from 20,000 to two and bridge calls from seven to four. It took 13 ms, down from 166 ms. Importing 10,000 new files into that library returned 10,000 rows instead of 30,000 and made 20,001 bridge calls instead of 20,004. It took about 209 ms, down from 600 ms. The fixture verified indexed lookup, duplicate and quoted paths, a query for 40,000 paths, and preservation of a trim edit, missing status, and deletion that finished during a pending read. Frontend lint and the production build passed.
