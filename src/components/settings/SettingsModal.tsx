@@ -5,6 +5,7 @@ import { loadSetting, loadTrimFadeMs, saveSetting } from "@lib/settings";
 import { TRASH_NAME } from "@lib/paths";
 import { useStore } from "@store";
 import { LibraryFolderList } from "./LibraryFolderList";
+import { OrganiseTemplateSetting } from "./OrganiseTemplateSetting";
 
 const SECTIONS = [
   { id: "library", label: "Library" },
@@ -14,12 +15,6 @@ const SECTIONS = [
 ] as const;
 
 type SectionId = (typeof SECTIONS)[number]["id"];
-
-const PLANNED: Record<Exclude<SectionId, "library" | "editing">, string> = {
-  ingest:
-    "The ingest subfolder and the organise template come with the Ingest and Organise milestones.",
-  playback: "The level match target comes with the Level match milestone.",
-};
 
 function LibrarySection() {
   const folders = useStore((s) => s.libraryFolders);
@@ -165,10 +160,14 @@ export function SettingsModal() {
         <div className="flex-1 min-w-0 overflow-y-auto p-5">
           {section === "library" ? (
             <LibrarySection />
+          ) : section === "ingest" ? (
+            <OrganiseTemplateSetting />
           ) : section === "editing" ? (
             <EditingSection />
           ) : (
-            <p className="text-sm text-zinc-500">{PLANNED[section]}</p>
+            <p className="text-sm text-zinc-500">
+              The level match target comes with the Level match milestone.
+            </p>
           )}
         </div>
       </div>

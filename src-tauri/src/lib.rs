@@ -6,6 +6,7 @@ mod file_version;
 mod ixml;
 mod library;
 mod metadata;
+mod organise;
 mod relink;
 mod scan;
 mod spectrogram;
@@ -158,6 +159,7 @@ pub fn run() {
             database::upsert_recordings,
             library::create_library_folder,
             library::trash_recordings,
+            organise::preview_organise_template,
             audio_export::finish_audio_export,
             compute_peaks,
             waveform_detail::compute_waveform_detail,

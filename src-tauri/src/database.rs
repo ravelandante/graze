@@ -8,7 +8,7 @@ use tauri_plugin_sql::{DbInstances, DbPool};
 
 // The redesign started a new file so the pre-redesign graze.db is never read or altered.
 const DATABASE_FILE: &str = "library.db";
-const SCHEMA_VERSION: i64 = 5;
+const SCHEMA_VERSION: i64 = 6;
 
 #[tauri::command]
 pub async fn prepare_database(app: tauri::AppHandle) -> Result<String, String> {
@@ -37,7 +37,7 @@ pub async fn set_recordings_tag(
         .map_err(|error| error.to_string())
 }
 
-async fn library_pool(instances: &DbInstances) -> Result<SqlitePool, String> {
+pub(crate) async fn library_pool(instances: &DbInstances) -> Result<SqlitePool, String> {
     let instances = instances.0.read().await;
     let Some(DbPool::Sqlite(pool)) = instances.get(&format!("sqlite:{DATABASE_FILE}")) else {
         return Err("Library database is not open".into());
@@ -101,12 +101,12 @@ async fn upsert_recording_metadata(
     }
     sqlx::query(
         r#"INSERT INTO recordings
-      (library_folder_id, file_path, file_name, title, artist, notes, originator, originator_reference,
+      (library_folder_id, file_path, file_name, original_file_name, title, artist, notes, originator, originator_reference,
        time_reference, bwf_description, recorded_at, duration_seconds, sample_rate,
        bit_depth, channels, format, file_size_bytes, file_version, audio_hash, loudness_lufs)
      SELECT
        f.id,
-       value ->> '$.filePath', value ->> '$.fileName', value ->> '$.title',
+       value ->> '$.filePath', value ->> '$.fileName', value ->> '$.fileName', value ->> '$.title',
        value ->> '$.artist', value ->> '$.notes', value ->> '$.originator',
        value ->> '$.originatorReference', value ->> '$.timeReference',
        value ->> '$.bwfDescription', value ->> '$.recordedAt', value ->> '$.durationSeconds',
@@ -308,6 +308,14 @@ async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error + Send + S
             )
             .await?;
     }
+    if matches!(version, 1..=5) {
+        transaction
+            .execute(
+                "ALTER TABLE recordings ADD COLUMN original_file_name TEXT;
+                 UPDATE recordings SET original_file_name = file_name",
+            )
+            .await?;
+    }
     if version != SCHEMA_VERSION {
         sqlx::query(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))
             .execute(&mut *transaction)
@@ -333,6 +341,7 @@ async fn create_schema(connection: &mut SqliteConnection) -> Result<(), sqlx::Er
             library_folder_id INTEGER NOT NULL REFERENCES library_folders(id) ON DELETE CASCADE,
             file_path TEXT UNIQUE NOT NULL,
             file_name TEXT NOT NULL,
+            original_file_name TEXT,
             status TEXT NOT NULL DEFAULT 'inbox'
                 CHECK (status IN ('inbox', 'library', 'rejected')),
             status_before_rejection TEXT
@@ -518,6 +527,7 @@ mod tests {
                  ALTER TABLE recordings DROP COLUMN catalogue_dirty;
                  DROP INDEX recordings_fingerprint;
                  ALTER TABLE recordings DROP COLUMN audio_hash;
+                 ALTER TABLE recordings DROP COLUMN original_file_name;
                  PRAGMA user_version = 1;
                  INSERT INTO library_folders (path) VALUES ('/library');
                  INSERT INTO recordings (library_folder_id, file_path, file_name)
@@ -529,14 +539,17 @@ mod tests {
             migrate(&path).await.unwrap();
             migrate(&path).await.unwrap();
             assert_eq!(version(&mut connection).await, SCHEMA_VERSION);
-            let row: (String, String, Option<f64>) = sqlx::query_as(
-                "SELECT status, presence, loudness_lufs
+            let row: (String, String, Option<f64>, String) = sqlx::query_as(
+                "SELECT status, presence, loudness_lufs, original_file_name
                  FROM recordings WHERE file_path = '/library/a.wav'",
             )
             .fetch_one(&mut connection)
             .await
             .unwrap();
-            assert_eq!(row, ("inbox".into(), "present".into(), None));
+            assert_eq!(
+                row,
+                ("inbox".into(), "present".into(), None, "a.wav".into())
+            );
         });
     }
 
@@ -552,6 +565,7 @@ mod tests {
                  ALTER TABLE recordings DROP COLUMN catalogue_dirty;
                  DROP INDEX recordings_fingerprint;
                  ALTER TABLE recordings DROP COLUMN audio_hash;
+                 ALTER TABLE recordings DROP COLUMN original_file_name;
                  PRAGMA user_version = 2;
                  INSERT INTO library_folders (path) VALUES ('/library');
                  INSERT INTO recordings (library_folder_id, file_path, file_name, status, mic)
@@ -845,6 +859,13 @@ mod tests {
                 assert_eq!(count, 2);
                 previous = destination.to_path_buf();
             }
+            assert_eq!(
+                crate::organise::template_example(&pool, "{original}".into(), *id)
+                    .await
+                    .unwrap()
+                    .as_deref(),
+                Some("take.wav")
+            );
             let related: (i64, String) = sqlx::query_as(
                 "SELECT collection_id, name
                  FROM recording_collections c

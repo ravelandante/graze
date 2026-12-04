@@ -11,7 +11,7 @@ The [redesign plan](../redesign.md) describes the product model, cuts, parked id
 | [Trim](trim.md) | Complete |
 | [Catalogue](catalogue.md) | Complete |
 | [Missing files and relinking](missing-and-relink.md) | Complete |
-| [Organise](organise.md) | Not started |
+| [Organise](organise.md) | In progress |
 | [Ingest](ingest.md) | Not started |
 | [Level match](level-match.md) | Not started |
 | [Drag-out](drag-out.md) | Not started |

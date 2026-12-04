@@ -7,6 +7,7 @@ type SettingMap = {
   playbarMode: "waveform" | "spectrogram";
   trimFadeMs: number;
   keepTrimOriginals: boolean;
+  organiseTemplate: string;
 };
 
 export function loadTrimFadeMs(): number {

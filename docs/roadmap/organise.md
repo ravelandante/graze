@@ -1,8 +1,8 @@
 # Organise
 
-Milestone not started. Part of the [redesign](../redesign.md#organise).
+Milestone in progress. Part of the [redesign](../redesign.md#organise).
 
-- [ ] [Add the path template](#add-the-path-template)
+- [x] [Add the path template](#add-the-path-template)
 - [ ] [Add Organise files with a preview](#add-organise-files-with-a-preview)
 - [ ] [Add automatic organise](#add-automatic-organise)
 
@@ -15,6 +15,8 @@ Settings → Ingest and Organise has a path template with a live example from a 
 - Empty tokens collapse with their adjacent separators. An untitled recording falls back to `{original}`.
 - Collisions get ` (2)`, ` (3)`, and so on.
 - Characters that are invalid in filenames are replaced.
+
+Graze adds the file extension. The example uses the selected recording when available. Existing recordings use the filename stored at upgrade as their original name.
 
 **Verification.** Unit tests cover every token, empty tokens, the untitled fallback, invalid characters, and collisions.
 
