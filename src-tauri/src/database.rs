@@ -6,7 +6,7 @@ use tauri_plugin_sql::{DbInstances, DbPool};
 
 // The redesign started a new file so the pre-redesign graze.db is never read or altered.
 const DATABASE_FILE: &str = "library.db";
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 #[tauri::command]
 pub async fn prepare_database(app: tauri::AppHandle) -> Result<String, String> {
@@ -109,8 +109,16 @@ async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error + Send + S
                 .execute("ALTER TABLE recordings ADD COLUMN loudness_lufs REAL")
                 .await?;
         }
-        SCHEMA_VERSION => {}
+        2 | SCHEMA_VERSION => {}
         _ => return Err(format!("Unsupported library database version {version}").into()),
+    }
+    if matches!(version, 1 | 2) {
+        transaction
+            .execute(
+                "ALTER TABLE recordings ADD COLUMN status_before_rejection TEXT
+                    CHECK (status_before_rejection IN ('inbox', 'library'))",
+            )
+            .await?;
     }
     if version != SCHEMA_VERSION {
         sqlx::query(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))
@@ -139,6 +147,8 @@ async fn create_schema(connection: &mut SqliteConnection) -> Result<(), sqlx::Er
             file_name TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'inbox'
                 CHECK (status IN ('inbox', 'library', 'rejected')),
+            status_before_rejection TEXT
+                CHECK (status_before_rejection IN ('inbox', 'library')),
             presence TEXT NOT NULL DEFAULT 'present'
                 CHECK (presence IN ('present', 'missing', 'offline')),
             title TEXT,
@@ -313,6 +323,7 @@ mod tests {
             let mut connection = open(&path).await;
             sqlx::raw_sql(
                 "ALTER TABLE recordings DROP COLUMN loudness_lufs;
+                 ALTER TABLE recordings DROP COLUMN status_before_rejection;
                  PRAGMA user_version = 1;
                  INSERT INTO library_folders (path) VALUES ('/library');
                  INSERT INTO recordings (library_folder_id, file_path, file_name)
@@ -332,6 +343,35 @@ mod tests {
             .await
             .unwrap();
             assert_eq!(row, ("inbox".into(), "present".into(), None));
+        });
+    }
+
+    #[test]
+    fn migrates_rejected_recordings_without_inventing_a_previous_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_FILE);
+        block_on(async {
+            migrate(&path).await.unwrap();
+            let mut connection = open(&path).await;
+            sqlx::raw_sql(
+                "ALTER TABLE recordings DROP COLUMN status_before_rejection;
+                 PRAGMA user_version = 2;
+                 INSERT INTO library_folders (path) VALUES ('/library');
+                 INSERT INTO recordings (library_folder_id, file_path, file_name, status)
+                 VALUES (1, '/library/a.wav', 'a.wav', 'rejected');",
+            )
+            .execute(&mut connection)
+            .await
+            .unwrap();
+
+            migrate(&path).await.unwrap();
+            assert_eq!(version(&mut connection).await, SCHEMA_VERSION);
+            let row: (String, Option<String>) =
+                sqlx::query_as("SELECT status, status_before_rejection FROM recordings")
+                    .fetch_one(&mut connection)
+                    .await
+                    .unwrap();
+            assert_eq!(row, ("rejected".into(), None));
         });
     }
 

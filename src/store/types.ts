@@ -4,8 +4,8 @@ import type {
   LibraryFolder,
   Recording,
   RecordingDetails,
-  RecordingStatus,
   Scope,
+  TriageDecision,
 } from "@types";
 
 export interface UiSlice {
@@ -61,9 +61,9 @@ export interface LibrarySlice {
     recordingIds: number[],
     collectionId: number,
   ) => Promise<void>;
-  setRecordingsStatus: (
+  applyTriageDecision: (
     ids: number[],
-    status: RecordingStatus,
+    decision: TriageDecision,
   ) => Promise<void>;
   emptyRejected: () => Promise<void>;
   setRecordingTag: (

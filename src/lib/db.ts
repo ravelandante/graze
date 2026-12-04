@@ -7,7 +7,6 @@ import type {
   Recording,
   RecordingDetails,
   RecordingPresence,
-  RecordingStatus,
 } from "@types";
 
 let dbReady: Promise<Database> | undefined;
@@ -30,6 +29,7 @@ const RECORDINGS_SELECT = `
        FROM recording_tags rt JOIN tags t ON t.id = rt.tag_id
        WHERE rt.recording_id = recordings.id) AS tags,
       library_folder_id     as libraryFolderId,
+      status_before_rejection as statusBeforeRejection,
       file_path             as filePath,
       file_name             as fileName,
       originator_reference  as originatorReference,
@@ -80,6 +80,7 @@ export type RecordingInsert = Omit<
   | "id"
   | "libraryFolderId"
   | "status"
+  | "statusBeforeRejection"
   | "presence"
   | "location"
   | "mic"
@@ -264,15 +265,18 @@ export async function setRecordingsPresenceByPath(
   );
 }
 
-export async function setRecordingsStatus(
-  ids: number[],
-  status: RecordingStatus,
+export async function updateRecordingStatuses(
+  updates: Pick<Recording, "id" | "status" | "statusBeforeRejection">[],
 ): Promise<void> {
-  if (ids.length === 0) return;
+  if (updates.length === 0) return;
   const d = await getDb();
   await d.execute(
-    "UPDATE recordings SET status = ? WHERE id IN (SELECT value FROM json_each(?))",
-    [status, JSON.stringify(ids)],
+    `UPDATE recordings
+     SET status = edits.value ->> '$.status',
+         status_before_rejection = edits.value ->> '$.statusBeforeRejection'
+     FROM json_each(?) AS edits
+     WHERE recordings.id = edits.value ->> '$.id'`,
+    [JSON.stringify(updates)],
   );
 }
 

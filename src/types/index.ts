@@ -1,4 +1,5 @@
 export type RecordingStatus = "inbox" | "library" | "rejected";
+export type TriageDecision = "keep" | "reject" | "restore";
 export type RecordingPresence = "present" | "missing" | "offline";
 
 export type Scope =
@@ -32,6 +33,7 @@ export interface Recording {
   fileVersion: string | null;
   importedAt: string;
   status: RecordingStatus;
+  statusBeforeRejection: Exclude<RecordingStatus, "rejected"> | null;
   presence: RecordingPresence;
 }
 

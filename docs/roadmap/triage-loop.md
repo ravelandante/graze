@@ -7,6 +7,7 @@ Milestone complete. Part of the [redesign](../redesign.md#triage-loop).
 - [x] [Reduce the playback toggles](#reduce-the-playback-toggles)
 - [x] [Add the Rejected view and Empty rejected](#add-the-rejected-view-and-empty-rejected)
 - [x] [Apply decisions to multiple selections](#apply-decisions-to-multiple-selections)
+- [x] [Restore recordings to their previous status](#restore-recordings-to-their-previous-status)
 
 ## Add sidebar scopes
 
@@ -38,7 +39,7 @@ Auto-advance was removed in [Add keyboard triage](#add-keyboard-triage), togethe
 
 ## Add the Rejected view and Empty rejected
 
-Rejected recordings appear only in the Rejected view. `K` there restores a recording to the Inbox. **Empty rejected…** shows the count, moves the files to the macOS Trash, and deletes the rows.
+Rejected recordings appear only in the Rejected view. `K` there [restores each recording](#restore-recordings-to-their-previous-status). **Empty rejected…** shows the count, moves the files to the macOS Trash, and deletes the rows.
 
 **Verification.** A rejected recording can be restored with its metadata intact. Emptying moves each file to the Trash and removes its row. Rows whose file fails to move stay in Rejected with an error.
 
@@ -47,3 +48,9 @@ Rejected recordings appear only in the Rejected view. `K` there restores a recor
 With several recordings selected, `K` and `X` apply to the visible selection.
 
 **Verification.** Keep and reject a range selection with a filter active and confirm that hidden selected recordings are unaffected.
+
+## Restore recordings to their previous status
+
+`K` in Rejected returns each recording to the Inbox or Library status saved when it was rejected. Restored Library recordings reappear in their collections. Recordings rejected before this change return to the Inbox.
+
+**Verification.** Reopened a SQLite fixture in Chromium and restored a mixed selection from Inbox and Library together with a recording that had no saved status. Checked both destinations, collection membership, and retry after a failed write. A Rust migration test covers existing rejected recordings.

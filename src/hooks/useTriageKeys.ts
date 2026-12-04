@@ -1,15 +1,15 @@
 import { useEffect, type RefObject } from "react";
 import { shortcutsBlocked } from "@lib/shortcuts";
 import { useStore } from "@store";
-import type { RecordingStatus, Scope } from "@types";
+import type { Scope, TriageDecision } from "@types";
 
-function decisionFor(key: string, scope: Scope): RecordingStatus | null {
+function decisionFor(key: string, scope: Scope): TriageDecision | null {
   if (scope.kind === "inbox") {
-    if (key === "k") return "library";
-    if (key === "x") return "rejected";
+    if (key === "k") return "keep";
+    if (key === "x") return "reject";
   }
-  if (scope.kind === "library" && key === "x") return "rejected";
-  if (scope.kind === "rejected" && key === "k") return "inbox";
+  if (scope.kind === "library" && key === "x") return "reject";
+  if (scope.kind === "rejected" && key === "k") return "restore";
   return null;
 }
 
@@ -32,7 +32,7 @@ export function useTriageKeys(
       if (shortcutsBlocked(e)) return;
 
       const ids = displayedIds.current;
-      const { selectedRecordingId, selectedIds, scope, setRecordingsStatus } =
+      const { selectedRecordingId, selectedIds, scope, applyTriageDecision } =
         useStore.getState();
       const index =
         selectedRecordingId === null ? -1 : ids.indexOf(selectedRecordingId);
@@ -68,8 +68,8 @@ export function useTriageKeys(
               );
         if (ids[next] !== undefined && next !== index) select(ids[next]);
       } else {
-        const status = decisionFor(key, scope);
-        if (!status) return;
+        const decision = decisionFor(key, scope);
+        if (!decision) return;
         // Selected recordings hidden by a filter or search are left alone.
         const selected = ids.filter((id) => selectedIds.has(id));
         const targets = new Set(
@@ -83,8 +83,7 @@ export function useTriageKeys(
         const trimmingId = useStore.getState().trimmingRecordingId;
         if (trimmingId !== null && targets.has(trimmingId)) return;
         const pendingTrim =
-          scope.kind === "inbox" &&
-          status === "library" &&
+          decision === "keep" &&
           selectedRecordingId !== null &&
           targets.has(selectedRecordingId)
             ? applyTrim(selectedRecordingId)
@@ -99,13 +98,13 @@ export function useTriageKeys(
               current.selectedRecordingId === selectedRecordingId
             )
               select(next);
-            void setRecordingsStatus([...targets], status);
+            void applyTriageDecision([...targets], decision);
           });
           return;
         }
 
         select(next);
-        void setRecordingsStatus([...targets], status);
+        void applyTriageDecision([...targets], decision);
       }
     }
 

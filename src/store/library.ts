@@ -20,7 +20,7 @@ import {
   insertCollection,
   upsertRecordings,
   setRecordingsPresenceByPath,
-  setRecordingsStatus as dbSetRecordingsStatus,
+  updateRecordingStatuses,
   deleteRecordings,
   updateRecording,
   type RecordingInsert,
@@ -548,34 +548,62 @@ export const createLibrarySlice: StateCreator<
   addRecordingsToCollection: (recordingIds, collectionId) =>
     editCollectionMembership(store, recordingIds, collectionId, true),
 
-  setRecordingsStatus: async (ids, status) => {
-    const targets = new Set(ids);
-    const previous = new Map(
-      get()
-        .recordings.filter(({ id }) => targets.has(id))
-        .map(({ id, status }) => [id, status]),
-    );
-    // Update first so a decision feels instant; the write is undone if it fails.
-    const trashErrors = new Map(get().trashErrors);
-    for (const id of ids) trashErrors.delete(id);
-    set({
-      recordings: get().recordings.map((r) =>
-        targets.has(r.id) ? { ...r, status } : r,
-      ),
-      trashErrors,
-    });
-    try {
-      await dbSetRecordingsStatus(ids, status);
-    } catch (error) {
+  applyTriageDecision: (ids, decision) =>
+    reconcile(store, async () => {
+      const targets = new Set(ids);
+      const { recordings, trashErrors } = get();
+      const previous = new Map<
+        number,
+        Pick<Recording, "status" | "statusBeforeRejection">
+      >();
+      const next = new Map(previous);
+      for (const { id, status, statusBeforeRejection } of recordings) {
+        if (!targets.has(id)) continue;
+        switch (decision) {
+          case "keep":
+            if (status !== "inbox") continue;
+            next.set(id, { status: "library", statusBeforeRejection: null });
+            break;
+          case "reject":
+            if (status === "rejected") continue;
+            next.set(id, { status: "rejected", statusBeforeRejection: status });
+            break;
+          case "restore":
+            if (status !== "rejected") continue;
+            next.set(id, {
+              status: statusBeforeRejection ?? "inbox",
+              statusBeforeRejection: null,
+            });
+            break;
+        }
+        previous.set(id, { status, statusBeforeRejection });
+      }
+      if (next.size === 0) return;
+
+      // Update first so triage can continue while SQLite saves the decision.
       set({
-        recordings: get().recordings.map((r) => {
-          const before = previous.get(r.id);
-          return before ? { ...r, status: before } : r;
-        }),
+        recordings: recordings.map((r) =>
+          next.has(r.id) ? { ...r, ...next.get(r.id) } : r,
+        ),
       });
-      flashStatus(store, `Could not update the recording. ${String(error)}`);
-    }
-  },
+      try {
+        await updateRecordingStatuses(
+          Array.from(next, ([id, fields]) => ({ id, ...fields })),
+        );
+        if (trashErrors.size > 0) {
+          const remaining = new Map(trashErrors);
+          for (const id of next.keys()) remaining.delete(id);
+          set({ trashErrors: remaining });
+        }
+      } catch (error) {
+        set(({ recordings }) => ({
+          recordings: recordings.map((r) =>
+            previous.has(r.id) ? { ...r, ...previous.get(r.id) } : r,
+          ),
+        }));
+        flashStatus(store, `Could not update the recording. ${String(error)}`);
+      }
+    }),
 
   emptyRejected: () =>
     // Queued with watcher events so the Trash moves are not seen as missing files.
