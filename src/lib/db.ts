@@ -41,6 +41,7 @@ const RECORDINGS_SELECT = `
       bit_depth             as bitDepth,
       file_size_bytes       as fileSizeBytes,
       file_version          as fileVersion,
+      audio_hash            as audioHash,
       imported_at           as importedAt
     FROM recordings
 `;
@@ -97,13 +98,21 @@ export type RecordingInsert = Omit<
   loudnessLufs?: number | null;
 };
 
+export type RecordingHash = {
+  filePath: string;
+  fileVersion: string;
+  audioHash: string;
+};
+
 export async function upsertRecordings(
   recordings: RecordingInsert[],
+  audioHashes: RecordingHash[] = [],
 ): Promise<void> {
-  if (recordings.length === 0) return;
+  if (recordings.length === 0 && audioHashes.length === 0) return;
   await getDb();
   await invoke("upsert_recordings", {
     recordings,
+    audioHashes,
     separator: sep(),
     peakFormatPrefix: PEAK_FORMAT_PREFIX,
   });

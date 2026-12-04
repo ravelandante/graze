@@ -81,6 +81,16 @@ pub struct KnownRecording {
     file_version: Option<String>,
     presence: Presence,
     needs_recorded_at: bool,
+    #[serde(default)]
+    needs_audio_hash: bool,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RecordingHash {
+    file_path: String,
+    file_version: String,
+    audio_hash: String,
 }
 
 #[derive(Default, serde::Serialize)]
@@ -90,6 +100,7 @@ pub struct RecordingChanges {
     present_paths: Vec<String>,
     missing_paths: Vec<String>,
     offline_roots: Vec<String>,
+    audio_hashes: Vec<RecordingHash>,
 }
 
 fn inspect_recordings(
@@ -161,10 +172,20 @@ fn inspect_recordings(
         let stored = prior.and_then(|row| row.file_version.as_ref());
         let needs_recorded_at =
             prior.is_some_and(|row| row.needs_recorded_at) && metadata.created().is_ok();
-        if stored.is_none() || stored != version.as_ref() || needs_recorded_at {
+        let refresh_metadata = stored.is_none() || stored != version.as_ref() || needs_recorded_at;
+        if refresh_metadata || prior.is_some_and(|row| row.needs_audio_hash) {
             if let Ok(recording) = extract_metadata_sync(&path) {
-                changes.recordings.push(recording);
-                continue;
+                if refresh_metadata || stored != Some(&recording.file_version) {
+                    changes.recordings.push(recording);
+                    continue;
+                }
+                if let Some(audio_hash) = recording.audio_hash {
+                    changes.audio_hashes.push(RecordingHash {
+                        file_path: path.clone(),
+                        file_version: recording.file_version,
+                        audio_hash,
+                    });
+                }
             }
         }
         if prior.is_some_and(|row| row.presence != Presence::Present) {
@@ -187,6 +208,9 @@ fn inspect_recordings(
         .retain(|row| still_online(&row.file_path));
     changes.present_paths.retain(|path| still_online(path));
     changes.missing_paths.retain(|path| still_online(path));
+    changes
+        .audio_hashes
+        .retain(|row| still_online(&row.file_path));
     changes.offline_roots = offline_roots.into_iter().cloned().collect();
     changes
 }
@@ -241,6 +265,7 @@ mod tests {
                             file_version: None,
                             presence,
                             needs_recorded_at: false,
+                            needs_audio_hash: false,
                         },
                     )
                 })
@@ -292,6 +317,7 @@ mod tests {
                     file_version: version.clone(),
                     presence: Presence::Present,
                     needs_recorded_at: false,
+                    needs_audio_hash: false,
                 },
             )])
         };
@@ -331,6 +357,7 @@ mod tests {
                     file_version: version.clone(),
                     presence: Presence::Present,
                     needs_recorded_at: true,
+                    needs_audio_hash: false,
                 },
             )]),
         );
@@ -369,6 +396,7 @@ mod tests {
                     file_version: None,
                     presence: Presence::Present,
                     needs_recorded_at: false,
+                    needs_audio_hash: false,
                 },
             )]),
         );
@@ -407,6 +435,7 @@ mod tests {
                     file_version: None,
                     presence: Presence::Present,
                     needs_recorded_at: false,
+                    needs_audio_hash: false,
                 },
             )]),
         );

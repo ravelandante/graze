@@ -5,7 +5,7 @@ Milestone in progress. Part of the [redesign](../redesign.md#missing-files-and-r
 This lands before Organise so that moves made in Finder are safe before Graze starts moving files itself.
 
 - [x] [Show offline library folders separately from missing files](#show-offline-library-folders-separately-from-missing-files)
-- [ ] [Relink moved files automatically](#relink-moved-files-automatically)
+- [x] [Relink moved files automatically](#relink-moved-files-automatically)
 - [ ] [Add Forget for missing recordings](#add-forget-for-missing-recordings)
 
 ## Show offline library folders separately from missing files
@@ -18,7 +18,7 @@ When a library folder's root is unreachable, such as an unmounted drive, its rec
 
 When a scan finds a new file, it is matched against every missing recording, not only those in the same batch. The fingerprint is file size, duration, and BWF time reference, with a content hash of the first audio block as a tiebreaker. A match relinks the recording and keeps its ID, catalogue, and collections.
 
-**Verification.** Rename a file, move it to another subfolder, move it out and back in, and move it between library folders. Each case keeps one row with its catalogue. Two recordings with identical fingerprints are resolved by the content hash.
+**Verification.** A native scan and SQLite test renamed a recording, changed only the case of its name, moved it into a subfolder, returned it after moving it outside the library, and moved it between library folders. Each move preserved the recording ID, status, pending edits, tags, and collection. The first audio packet distinguished recordings with equal file size, duration, and BWF time reference. An ambiguous match stayed separate. A Chromium fixture confirmed that the selected row updates in place and subsequent edits use the new path.
 
 ## Add Forget for missing recordings
 

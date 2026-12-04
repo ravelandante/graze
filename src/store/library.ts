@@ -24,6 +24,7 @@ import {
   deleteRecordings,
   updateRecording,
   markCatalogueWritten,
+  type RecordingHash,
   type RecordingInsert,
 } from "@lib/db";
 import { normalizeFile, trimFile } from "@lib/audio";
@@ -43,14 +44,14 @@ async function refreshRecordingPaths(
   const rows = await fetchRecordingsByPaths(paths);
   if (rows.length === 0) return [];
 
-  const fetched = new Map(rows.map((row) => [row.filePath, row]));
+  const fetched = new Map(rows.map((row) => [row.id, row]));
   let targets: Recording[] = [];
   store.setState(({ recordings }) => {
     const pending = new Map(fetched);
     const merged = recordings.map((recording) => {
-      const row = pending.get(recording.filePath);
+      const row = pending.get(recording.id);
       if (!row) return recording;
-      pending.delete(recording.filePath);
+      pending.delete(recording.id);
       return row;
     });
     merged.push(...pending.values());
@@ -58,7 +59,7 @@ async function refreshRecordingPaths(
       if (a.importedAt === b.importedAt) return a.id - b.id;
       return a.importedAt > b.importedAt ? -1 : 1;
     });
-    targets = merged.filter(({ filePath }) => fetched.has(filePath));
+    targets = merged.filter(({ id }) => fetched.has(id));
     return { recordings: merged };
   });
   return targets;
@@ -75,18 +76,22 @@ async function scanRecordings(
     presentPaths: string[];
     missingPaths: string[];
     offlineRoots: string[];
+    audioHashes: RecordingHash[];
   }>("scan_recordings", {
     paths,
     roots: store.getState().libraryFolders.map(({ path }) => path),
     known: Object.fromEntries(
-      known.map(({ filePath, fileVersion, presence, recordedAt }) => [
-        filePath,
-        {
-          fileVersion,
-          presence,
-          needsRecordedAt: recordedAt === null,
-        },
-      ]),
+      known.map(
+        ({ filePath, fileVersion, presence, recordedAt, audioHash }) => [
+          filePath,
+          {
+            fileVersion,
+            presence,
+            needsRecordedAt: recordedAt === null,
+            needsAudioHash: audioHash === null,
+          },
+        ],
+      ),
     ),
   });
   const state = store.getState();
@@ -109,9 +114,10 @@ async function scanRecordings(
     ...changes.presentPaths,
     ...changes.missingPaths,
     ...offlinePaths,
+    ...changes.audioHashes.map(({ filePath }) => filePath),
   ];
   try {
-    await upsertRecordings(changes.recordings);
+    await upsertRecordings(changes.recordings, changes.audioHashes);
     await setRecordingsPresenceByPath(changes.presentPaths, "present");
     await setRecordingsPresenceByPath(changes.missingPaths, "missing");
     await setRecordingsPresenceByPath(offlinePaths, "offline");

@@ -6,6 +6,7 @@ mod file_version;
 mod ixml;
 mod library;
 mod metadata;
+mod relink;
 mod scan;
 mod spectrogram;
 mod trim_commit;

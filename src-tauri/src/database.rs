@@ -1,3 +1,4 @@
+use crate::relink::relink_recordings;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection, Executor, SqliteConnection, SqlitePool};
 use std::collections::BTreeMap;
@@ -7,7 +8,7 @@ use tauri_plugin_sql::{DbInstances, DbPool};
 
 // The redesign started a new file so the pre-redesign graze.db is never read or altered.
 const DATABASE_FILE: &str = "library.db";
-const SCHEMA_VERSION: i64 = 4;
+const SCHEMA_VERSION: i64 = 5;
 
 #[tauri::command]
 pub async fn prepare_database(app: tauri::AppHandle) -> Result<String, String> {
@@ -48,27 +49,61 @@ async fn library_pool(instances: &DbInstances) -> Result<SqlitePool, String> {
 pub async fn upsert_recordings(
     instances: tauri::State<'_, DbInstances>,
     recordings: Vec<serde_json::Value>,
+    audio_hashes: Vec<serde_json::Value>,
     separator: String,
     peak_format_prefix: String,
 ) -> Result<(), String> {
     let pool = library_pool(&instances).await?;
-    upsert_recording_metadata(&pool, &recordings, &separator, &peak_format_prefix)
-        .await
-        .map_err(|error| error.to_string())
+    upsert_recording_metadata(
+        &pool,
+        &recordings,
+        &audio_hashes,
+        &separator,
+        &peak_format_prefix,
+    )
+    .await
+    .map_err(|error| error.to_string())
 }
 
 async fn upsert_recording_metadata(
     pool: &SqlitePool,
     recordings: &[serde_json::Value],
+    audio_hashes: &[serde_json::Value],
     separator: &str,
     peak_format_prefix: &str,
 ) -> Result<(), sqlx::Error> {
-    let mut transaction = pool.begin().await?;
+    let mut transaction = pool.begin_with("BEGIN IMMEDIATE").await?;
+    if !audio_hashes.is_empty() {
+        sqlx::query(
+            "UPDATE recordings SET audio_hash = hashes.value ->> '$.audioHash'
+             FROM json_each(?) AS hashes
+             WHERE file_path = hashes.value ->> '$.filePath'
+               AND file_version = hashes.value ->> '$.fileVersion'",
+        )
+        .bind(serde_json::json!(audio_hashes).to_string())
+        .execute(&mut *transaction)
+        .await?;
+    }
+    if recordings.is_empty() {
+        return transaction.commit().await;
+    }
+    let relinked = relink_recordings(&mut transaction, recordings, separator).await?;
+    let recordings: Vec<_> = recordings
+        .iter()
+        .filter(|row| {
+            row["filePath"]
+                .as_str()
+                .is_none_or(|path| !relinked.contains(path))
+        })
+        .collect();
+    if recordings.is_empty() {
+        return transaction.commit().await;
+    }
     sqlx::query(
         r#"INSERT INTO recordings
       (library_folder_id, file_path, file_name, title, artist, notes, originator, originator_reference,
        time_reference, bwf_description, recorded_at, duration_seconds, sample_rate,
-       bit_depth, channels, format, file_size_bytes, file_version, loudness_lufs)
+       bit_depth, channels, format, file_size_bytes, file_version, audio_hash, loudness_lufs)
      SELECT
        f.id,
        value ->> '$.filePath', value ->> '$.fileName', value ->> '$.title',
@@ -76,7 +111,8 @@ async fn upsert_recording_metadata(
        value ->> '$.originatorReference', value ->> '$.timeReference',
        value ->> '$.bwfDescription', value ->> '$.recordedAt', value ->> '$.durationSeconds',
        value ->> '$.sampleRate', value ->> '$.bitDepth', value ->> '$.channels',
-       value ->> '$.format', value ->> '$.fileSizeBytes', value ->> '$.fileVersion', value ->> '$.loudnessLufs'
+       value ->> '$.format', value ->> '$.fileSizeBytes', value ->> '$.fileVersion',
+       value ->> '$.audioHash', value ->> '$.loudnessLufs'
      FROM json_each(?1)
      -- Library folders never overlap, so each path joins at most one folder.
      JOIN library_folders f
@@ -100,6 +136,7 @@ async fn upsert_recording_metadata(
        format = excluded.format,
        file_size_bytes = excluded.file_size_bytes,
        file_version = excluded.file_version,
+       audio_hash = excluded.audio_hash,
        presence = 'present',
        loudness_lufs = COALESCE(
          excluded.loudness_lufs,
@@ -239,7 +276,7 @@ async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error + Send + S
                 .execute("ALTER TABLE recordings ADD COLUMN loudness_lufs REAL")
                 .await?;
         }
-        2 | 3 | SCHEMA_VERSION => {}
+        2..=SCHEMA_VERSION => {}
         _ => return Err(format!("Unsupported library database version {version}").into()),
     }
     if matches!(version, 1 | 2) {
@@ -259,6 +296,15 @@ async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error + Send + S
                 "UPDATE recordings SET catalogue_dirty = 1
              WHERE location IS NOT NULL OR mic IS NOT NULL OR perspective IS NOT NULL
              OR EXISTS (SELECT 1 FROM recording_tags WHERE recording_id = recordings.id)",
+            )
+            .await?;
+    }
+    if matches!(version, 1..=4) {
+        transaction
+            .execute(
+                "ALTER TABLE recordings ADD COLUMN audio_hash TEXT;
+                 CREATE INDEX recordings_fingerprint
+                    ON recordings (file_size_bytes, duration_seconds, time_reference)",
             )
             .await?;
     }
@@ -312,12 +358,14 @@ async fn create_schema(connection: &mut SqliteConnection) -> Result<(), sqlx::Er
             format TEXT,
             file_size_bytes INTEGER,
             file_version TEXT,
+            audio_hash TEXT,
             peaks TEXT,
             peaks_version TEXT,
             loudness_lufs REAL,
             imported_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
         CREATE INDEX recordings_library_folder ON recordings (library_folder_id);
+        CREATE INDEX recordings_fingerprint ON recordings (file_size_bytes, duration_seconds, time_reference);
         CREATE TABLE collections (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
@@ -468,6 +516,8 @@ mod tests {
                 "ALTER TABLE recordings DROP COLUMN loudness_lufs;
                  ALTER TABLE recordings DROP COLUMN status_before_rejection;
                  ALTER TABLE recordings DROP COLUMN catalogue_dirty;
+                 DROP INDEX recordings_fingerprint;
+                 ALTER TABLE recordings DROP COLUMN audio_hash;
                  PRAGMA user_version = 1;
                  INSERT INTO library_folders (path) VALUES ('/library');
                  INSERT INTO recordings (library_folder_id, file_path, file_name)
@@ -500,6 +550,8 @@ mod tests {
             sqlx::raw_sql(
                 "ALTER TABLE recordings DROP COLUMN status_before_rejection;
                  ALTER TABLE recordings DROP COLUMN catalogue_dirty;
+                 DROP INDEX recordings_fingerprint;
+                 ALTER TABLE recordings DROP COLUMN audio_hash;
                  PRAGMA user_version = 2;
                  INSERT INTO library_folders (path) VALUES ('/library');
                  INSERT INTO recordings (library_folder_id, file_path, file_name, status, mic)
@@ -579,7 +631,7 @@ mod tests {
                 .unwrap();
                 let json = serde_json::to_value(scan).unwrap();
                 let scanned = json["recordings"].as_array().unwrap();
-                upsert_recording_metadata(&pool, scanned, std::path::MAIN_SEPARATOR_STR, "2:")
+                upsert_recording_metadata(&pool, scanned, &[], std::path::MAIN_SEPARATOR_STR, "2:")
                     .await
                     .unwrap();
                 let rows: Vec<(String, String, String, String, String, String, String)> =
@@ -629,9 +681,15 @@ mod tests {
                     update_recordings_tag(&pool, &[id], "Pending", true)
                         .await
                         .unwrap();
-                    upsert_recording_metadata(&pool, scanned, std::path::MAIN_SEPARATOR_STR, "2:")
-                        .await
-                        .unwrap();
+                    upsert_recording_metadata(
+                        &pool,
+                        scanned,
+                        &[],
+                        std::path::MAIN_SEPARATOR_STR,
+                        "2:",
+                    )
+                    .await
+                    .unwrap();
                     let row: (String, String, i64) = sqlx::query_as(
                         "SELECT title, location, catalogue_dirty FROM recordings WHERE id = ?",
                     )
@@ -648,6 +706,178 @@ mod tests {
                     std::fs::remove_file(&path).unwrap();
                 }
             }
+        });
+    }
+
+    async fn reconcile_test_paths(pool: &SqlitePool, roots: &[String], paths: &[&Path]) {
+        let scan = crate::scan::scan_recordings(
+            paths
+                .iter()
+                .map(|path| path.to_str().unwrap().into())
+                .collect(),
+            roots.to_vec(),
+            Default::default(),
+        )
+        .await
+        .unwrap();
+        let scan = serde_json::to_value(scan).unwrap();
+        upsert_recording_metadata(
+            pool,
+            scan["recordings"].as_array().unwrap(),
+            scan["audioHashes"].as_array().unwrap(),
+            std::path::MAIN_SEPARATOR_STR,
+            "2:",
+        )
+        .await
+        .unwrap();
+    }
+
+    fn write_sample(path: &Path, sample: i16) {
+        let mut wav = b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x02\0\0\0".to_vec();
+        wav.extend(sample.to_le_bytes());
+        std::fs::write(path, wav).unwrap();
+    }
+
+    #[test]
+    fn relinks_moves_and_resolves_equal_metadata_fingerprints_by_audio() {
+        use std::fs;
+
+        let temp = tempfile::tempdir().unwrap();
+        let library = temp.path().join("library");
+        let other = temp.path().join("other");
+        let subfolder = library.join("subfolder");
+        fs::create_dir_all(&subfolder).unwrap();
+        fs::create_dir(&other).unwrap();
+        let roots = [&library, &other].map(|path| path.to_str().unwrap().to_owned());
+        let source = library.join("take.wav");
+        let another = library.join("another.wav");
+        write_sample(&source, 815);
+        write_sample(&another, 222);
+        let db = temp.path().join("relink.db");
+        block_on(async {
+            migrate(&db).await.unwrap();
+            let pool = sqlx::sqlite::SqlitePoolOptions::new()
+                .connect_with(SqliteConnectOptions::new().filename(&db))
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO library_folders (path) VALUES (?), (?)")
+                .bind(&roots[0])
+                .bind(&roots[1])
+                .execute(&pool)
+                .await
+                .unwrap();
+            reconcile_test_paths(&pool, &roots, &[&source, &another]).await;
+            let rows: Vec<(i64, i64, f64, Option<i64>, String)> = sqlx::query_as(
+                "SELECT id, file_size_bytes, duration_seconds, time_reference, audio_hash
+                 FROM recordings ORDER BY id",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            let (id, size, duration, time, hash) = &rows[0];
+            assert_eq!((*size, *duration, *time), (rows[1].1, rows[1].2, rows[1].3));
+            assert_ne!(hash, &rows[1].4);
+            sqlx::raw_sql(
+                "INSERT INTO collections (name) VALUES ('Coast');
+                 INSERT INTO recording_collections VALUES (1, 1);
+                 UPDATE recordings SET title = 'Pending title', notes = 'Field notes',
+                    catalogue_dirty = 1, status = 'library' WHERE id = 1;",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            update_recordings_tag(&pool, &[*id], "Water", true)
+                .await
+                .unwrap();
+            let renamed = library.join("renamed.wav");
+            let recased = library.join("Renamed.wav");
+            let moved = subfolder.join("take.wav");
+            let outside = temp.path().join("off-library.wav");
+            let returning = library.join("return.wav");
+            let relocated = other.join("final.wav");
+            let mut previous = source;
+            for (destination, folder_id) in [
+                (&renamed, 1),
+                (&recased, 1),
+                (&moved, 1),
+                (&returning, 1),
+                (&relocated, 2),
+            ] {
+                if destination == &returning {
+                    fs::rename(&previous, &outside).unwrap();
+                    fs::rename(&another, temp.path().join("another-out.wav")).unwrap();
+                    sqlx::query("UPDATE recordings SET presence = 'missing'")
+                        .execute(&pool)
+                        .await
+                        .unwrap();
+                    fs::rename(&outside, destination).unwrap();
+                } else {
+                    fs::rename(&previous, destination).unwrap();
+                }
+                reconcile_test_paths(&pool, &roots, &[destination]).await;
+                let row: (i64, i64, String, String, i64, String, String) = sqlx::query_as(
+                    "SELECT id, library_folder_id, title, notes, catalogue_dirty, status, presence
+                     FROM recordings WHERE file_path = ?",
+                )
+                .bind(destination.to_str().unwrap())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+                assert_eq!(
+                    row,
+                    (
+                        *id,
+                        folder_id,
+                        "Pending title".into(),
+                        "Field notes".into(),
+                        1,
+                        "library".into(),
+                        "present".into()
+                    )
+                );
+                if destination == &recased {
+                    reconcile_test_paths(&pool, &roots, &[&renamed]).await;
+                }
+                let count: i64 = sqlx::query_scalar("SELECT count(*) FROM recordings")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+                assert_eq!(count, 2);
+                previous = destination.to_path_buf();
+            }
+            let related: (i64, String) = sqlx::query_as(
+                "SELECT collection_id, name
+                 FROM recording_collections c
+                 JOIN recording_tags t ON t.recording_id = c.recording_id
+                 JOIN tags ON tags.id = t.tag_id WHERE c.recording_id = ?",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!(related, (1, "Water".into()));
+            let missing: String =
+                sqlx::query_scalar("SELECT presence FROM recordings WHERE id = ?")
+                    .bind(rows[1].0)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(missing, "missing");
+
+            let copy = other.join("copy.wav");
+            fs::copy(&relocated, &copy).unwrap();
+            reconcile_test_paths(&pool, &roots, &[&copy]).await;
+            fs::remove_file(&relocated).unwrap();
+            fs::remove_file(&copy).unwrap();
+            let ambiguous = other.join("ambiguous.wav");
+            write_sample(&ambiguous, 815);
+            reconcile_test_paths(&pool, &roots, &[&ambiguous]).await;
+            let fresh_id: i64 = sqlx::query_scalar("SELECT id FROM recordings WHERE file_path = ?")
+                .bind(ambiguous.to_str().unwrap())
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert!(fresh_id > 3);
         });
     }
 

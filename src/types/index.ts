@@ -31,6 +31,7 @@ export interface Recording {
   format: string | null; // 'wav' | 'mp3'
   fileSizeBytes: number | null;
   fileVersion: string | null;
+  audioHash: string | null;
   importedAt: string;
   status: RecordingStatus;
   catalogueDirty: boolean;

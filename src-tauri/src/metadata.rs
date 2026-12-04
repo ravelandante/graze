@@ -2,6 +2,7 @@ use crate::catalogue::{read_mp3_catalogue, Catalogue, ID3_CATALOGUE};
 use crate::{file_version, wave_tags};
 use chrono::{DateTime, NaiveDate, SecondsFormat, TimeDelta, Utc};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 use symphonia::core::formats::FormatOptions;
@@ -30,6 +31,7 @@ pub struct RecordingMeta {
     pub format: Option<String>,
     pub file_size_bytes: Option<i64>,
     pub file_version: String,
+    pub audio_hash: Option<String>,
 }
 
 struct BextFields {
@@ -225,7 +227,7 @@ pub(crate) fn extract_metadata_as(path: &Path, extension: &str) -> Result<Record
     let mut format = probed.format;
 
     // Extract codec params while the track borrow is alive, then release it.
-    let (n_frames, time_base, sample_rate, bit_depth, channels) = {
+    let (track_id, n_frames, time_base, sample_rate, bit_depth, channels) = {
         let track = format
             .tracks()
             .iter()
@@ -235,6 +237,7 @@ pub(crate) fn extract_metadata_as(path: &Path, extension: &str) -> Result<Record
         let padding = u64::from(params.delay.unwrap_or_default())
             + u64::from(params.padding.unwrap_or_default());
         (
+            track.id,
             params
                 .n_frames
                 .map(|frames| frames.checked_sub(padding).unwrap_or(frames)),
@@ -330,6 +333,10 @@ pub(crate) fn extract_metadata_as(path: &Path, extension: &str) -> Result<Record
             })
         });
 
+    let audio_hash = std::iter::from_fn(|| format.next_packet().ok())
+        .find(|packet| packet.track_id() == track_id && !packet.data.is_empty())
+        .map(|packet| format!("{:x}", Sha256::digest(&packet.data)));
+
     if file_version::for_path(path).as_deref() != Some(file_version.as_str()) {
         return Err("File changed while reading metadata".into());
     }
@@ -353,6 +360,7 @@ pub(crate) fn extract_metadata_as(path: &Path, extension: &str) -> Result<Record
         format: format_str,
         file_size_bytes,
         file_version,
+        audio_hash,
     })
 }
 
