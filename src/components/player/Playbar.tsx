@@ -360,11 +360,7 @@ export function Playbar({
           onEditPoint={editTrimPoint}
           getNudgeStep={() => nudgeStepRef.current?.() ?? 0.001}
           onClear={() => trim.setRegion(null)}
-          onApply={
-            scope === "library" || scope === "collection"
-              ? onApplyTrim
-              : undefined
-          }
+          onApply={scope === "rejected" ? undefined : onApplyTrim}
           isPreviewing={trimAudition.audition?.mode === "preview"}
           onPreview={trimAudition.toggle}
         />

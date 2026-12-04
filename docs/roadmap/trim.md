@@ -50,14 +50,14 @@ The three layouts and the chosen refinement are on the local `prototype/trim-str
 ## Commit trims in place
 
 - In the Inbox, `K` commits the pending trim and keeps the recording.
-- In the Library, **Apply trim** commits it.
+- In the Inbox and Library, **Apply trim** commits the pending trim and leaves the recording in the current view.
 - Cuts are sample-accurate for PCM WAV, reusing the existing trim exporter, and use format-appropriate boundaries for MP3.
 - The BWF time reference is shifted by the trim start so that Recorded at stays correct.
 - Embedded metadata, `bext`, and other untouched chunks are preserved.
 - The file is written to a temporary file, validated, and then replaces the source. Graze records the new file version so that the watcher and relinking treat it as the same recording.
 - Peaks and loudness are recomputed for the new file version.
 
-**Verification.** Verified the first sample, frame count, preserved chunks, and shifted BWF time reference across midnight on a WAV fixture. A tagged MP3 cut decoded to the requested length. The Chromium fixture exercised Inbox `K` and Library **Apply trim** with FFmpeg, SQLite, and mocked native file replacement. The recording kept its ID, collections, and tags, and playback, peaks, and loudness refreshed for the new version. A failed write left the file intact and the trim pending for retry.
+**Verification.** Verified the first sample, frame count, preserved chunks, and shifted BWF time reference across midnight on a WAV fixture. A tagged MP3 cut decoded to the requested length. The Chromium fixture exercised Inbox `K` and **Apply trim** in both views with FFmpeg, SQLite, and mocked native file replacement. Inbox **Apply trim** kept the recording selected and in the Inbox. The recording kept its ID, collections, and tags, and playback, peaks, and loudness refreshed for the new version. A failed write left the file intact and the trim pending for retry.
 
 ## Apply fades at cut points
 
