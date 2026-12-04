@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Modal } from "@components/common/Modal";
+import { loadTrimFadeMs, saveSetting } from "@lib/settings";
 import { useStore } from "@store";
 import { LibraryFolderList } from "./LibraryFolderList";
 
@@ -13,11 +14,9 @@ const SECTIONS = [
 
 type SectionId = (typeof SECTIONS)[number]["id"];
 
-const PLANNED: Record<Exclude<SectionId, "library">, string> = {
+const PLANNED: Record<Exclude<SectionId, "library" | "editing">, string> = {
   ingest:
     "The ingest subfolder and the organise template come with the Ingest and Organise milestones.",
-  editing:
-    "Trim fade length and keeping untrimmed originals come with the Trim milestone.",
   playback: "The level match target comes with the Level match milestone.",
 };
 
@@ -79,6 +78,43 @@ function LibrarySection() {
   );
 }
 
+function EditingSection() {
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-4">
+        <label
+          htmlFor="trim-fade-ms"
+          className="text-sm font-semibold text-white"
+        >
+          Trim fade length (ms)
+        </label>
+        <input
+          id="trim-fade-ms"
+          type="number"
+          min={0}
+          step={1}
+          required
+          defaultValue={loadTrimFadeMs()}
+          aria-describedby="trim-fade-description"
+          className="w-24 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-right text-sm text-white"
+          onChange={({ currentTarget }) => {
+            const value = currentTarget.valueAsNumber;
+            if (currentTarget.validity.valid && Number.isSafeInteger(value)) {
+              saveSetting("trimFadeMs", value);
+            }
+          }}
+          onBlur={({ currentTarget }) => {
+            currentTarget.value = String(loadTrimFadeMs());
+          }}
+        />
+      </div>
+      <p id="trim-fade-description" className="text-xs text-zinc-500">
+        Applied to both ends of a committed trim. Set to 0 to turn fades off.
+      </p>
+    </div>
+  );
+}
+
 export function SettingsModal() {
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
   const [section, setSection] = useState<SectionId>("library");
@@ -105,6 +141,8 @@ export function SettingsModal() {
         <div className="flex-1 min-w-0 overflow-y-auto p-5">
           {section === "library" ? (
             <LibrarySection />
+          ) : section === "editing" ? (
+            <EditingSection />
           ) : (
             <p className="text-sm text-zinc-500">{PLANNED[section]}</p>
           )}

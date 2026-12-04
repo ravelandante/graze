@@ -9,7 +9,7 @@ Trim has one meaning: cutting the file. While a recording is being trimmed, the 
 - [x] [Add audition helpers](#add-audition-helpers)
 - [x] [Add zoom and precise editing](#add-zoom-and-precise-editing)
 - [x] [Commit trims in place](#commit-trims-in-place)
-- [ ] [Apply fades at cut points](#apply-fades-at-cut-points)
+- [x] [Apply fades at cut points](#apply-fades-at-cut-points)
 - [ ] [Keep untrimmed originals when enabled](#keep-untrimmed-originals-when-enabled)
 
 ## Prototype the trim strip
@@ -61,9 +61,9 @@ The three layouts and the chosen refinement are on the local `prototype/trim-str
 
 ## Apply fades at cut points
 
-Committed trims apply a fade-in at the in point and a fade-out at the out point. The length defaults to 10 ms and is set in Settings → Editing, where 0 turns fades off.
+Committed trims apply a linear fade-in at the in point and a linear fade-out at the out point. The length defaults to 10 ms and is set in Settings → Editing, where 0 turns fades off. Short cuts cap each fade at half the distance between the first and last samples.
 
-**Verification.** Check the fade envelope on a fixture with a constant tone, and that a length of 0 leaves the samples untouched.
+**Verification.** The Chromium fixture checked the 10 ms and 25 ms fade envelopes on a constant-tone WAV using FFmpeg and mocked native file replacement. A value of 0 preserved the retained PCM samples byte for byte. The fixture also checked that Settings retains the value when reopened. Headless export checks confirmed the fade is shortened on an eight-sample WAV and the MP3 fades attenuate both ends while preserving the decoded length.
 
 ## Keep untrimmed originals when enabled
 

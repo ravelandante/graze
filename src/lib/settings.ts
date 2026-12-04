@@ -5,7 +5,14 @@ type SettingMap = {
   waveformHeight: number;
   tableColumnVisibility: Record<string, boolean>;
   playbarMode: "waveform" | "spectrogram";
+  trimFadeMs: number;
 };
+
+export function loadTrimFadeMs(): number {
+  const defaultFadeMs = 10;
+  const stored = loadSetting("trimFadeMs", defaultFadeMs);
+  return Number.isSafeInteger(stored) && stored >= 0 ? stored : defaultFadeMs;
+}
 
 export function loadSetting<K extends keyof SettingMap>(
   key: K,

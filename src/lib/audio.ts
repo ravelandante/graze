@@ -3,6 +3,7 @@ import { dirname, join } from "@tauri-apps/api/path";
 import { Command } from "@tauri-apps/plugin-shell";
 import { rename, remove } from "@tauri-apps/plugin-fs";
 import type { RecordingInsert } from "./db";
+import { loadTrimFadeMs } from "./settings";
 
 async function runAudioTool(tool: "ffmpeg" | "ffprobe", args: string[]) {
   const output = await Command.create(tool, args).execute();
@@ -266,13 +267,28 @@ export async function trimFile(
       "Trim range is outside the recording or contains no samples",
     );
   }
-  const filter = `atrim=start_sample=${start}:end_sample=${end},asetpts=PTS-STARTPTS`;
+  const frames = end - start;
+  const fadeFrames = Math.min(
+    Math.round((loadTrimFadeMs() * rate) / 1000),
+    Math.floor((frames - 1) / 2),
+  );
+  const filters = [
+    `atrim=start_sample=${start}:end_sample=${end}`,
+    "asetpts=PTS-STARTPTS",
+  ];
+  if (fadeFrames > 0) {
+    // Both ramps reach silence on the boundary samples of the cut.
+    filters.push(
+      `afade=t=in:ns=${fadeFrames}`,
+      `afade=t=out:ss=${frames - 1 - fadeFrames}:ns=${fadeFrames}`,
+    );
+  }
   // MP3 encoding adds frame padding and stores the playback boundaries as gapless metadata.
-  const expectedFrames = /\.wav$/i.test(inputPath) ? end - start : undefined;
+  const expectedFrames = /\.wav$/i.test(inputPath) ? frames : undefined;
   return encodeExport(
     inputPath,
     input,
-    filter,
+    filters.join(","),
     async (token, staged) => {
       const stats = await measureLoudness(staged);
       if (!stats) throw new Error("Could not measure the trimmed audio");
@@ -282,7 +298,7 @@ export async function trimFile(
         token,
         version,
         startFrame: start,
-        frames: end - start,
+        frames,
       });
       return {
         ...saved,
