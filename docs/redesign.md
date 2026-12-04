@@ -91,7 +91,7 @@ Carried over from the [audit roadmap](roadmap.md#issues):
 
 ### Trim
 
-- **Status.** In progress. [Track document](roadmap/trim.md)
+- **Status.** Complete. [Track document](roadmap/trim.md)
 - **Scope.** A prototyped trim strip, `I`/`O` at the playhead, region drag, loop and jump to the cut points, zoom, editable times, and nudging. Sample-accurate commits on Keep and on Apply trim, automatic fades, an optional originals folder, and a shifted BWF time reference.
 
 ### Catalogue
