@@ -77,6 +77,7 @@ export function FilterColumnView({
               autoFocus
               type="text"
               inputMode="numeric"
+              autoCorrect="off"
               value={filter.value}
               onChange={(e) => setValue(maskDuration(e.target.value))}
               className="w-full bg-zinc-900 border border-zinc-700 rounded text-sm text-zinc-200 tabular-nums px-1.5 py-1 focus:outline-none focus:ring-1 focus:ring-zinc-500"
@@ -84,6 +85,7 @@ export function FilterColumnView({
           ) : (
             <input
               autoFocus
+              autoCorrect="off"
               type={
                 col.type === "number"
                   ? "number"

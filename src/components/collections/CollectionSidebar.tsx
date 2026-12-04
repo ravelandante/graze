@@ -143,6 +143,7 @@ export function CollectionSidebar() {
             {renamingId === c.id ? (
               <input
                 autoFocus
+                autoCorrect="off"
                 value={renameDraft}
                 onChange={(e) => setRenameDraft(e.target.value)}
                 onBlur={commitRename}
@@ -191,6 +192,7 @@ export function CollectionSidebar() {
         {creating && (
           <input
             ref={inputRef}
+            autoCorrect="off"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onBlur={commit}

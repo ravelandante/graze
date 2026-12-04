@@ -27,7 +27,7 @@ The detail panel is the one place where metadata is edited.
 
 Artist, originator reference, and BWF description are no longer shown.
 
-**Verification.** In Chromium with a SQLite fixture, saved Title, Notes, Location, Mic, and Perspective, reopened the database, and checked all five values after reload. Checked that another recording offers the saved Location and Mic values and that File info starts collapsed. A Rust scan test covers backfilling Recorded at from file creation time.
+**Verification.** In Chromium with a SQLite fixture, saved Title, Notes, Location, Mic, and Perspective and checked all five values after reopening the database. Checked that File info starts collapsed and that the Location and Mic suggestion menus support filtering, keyboard selection, and mouse selection. In a system WKWebView fixture, both menus appeared on focus, keyboard selection inserted the saved values, and autocorrect was disabled. A Rust scan test covers backfilling Recorded at from file creation time.
 
 ## Add tags
 

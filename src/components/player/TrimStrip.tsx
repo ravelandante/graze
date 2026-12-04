@@ -53,6 +53,7 @@ function TrimTimestamp({
         className={timestampClass}
         style={{ width }}
         inputMode="decimal"
+        autoCorrect="off"
         value={draft}
         autoFocus
         onFocus={(event) => event.currentTarget.select()}

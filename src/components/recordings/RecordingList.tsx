@@ -49,6 +49,7 @@ export function RecordingList({
       <div className="px-3 py-2 border-b border-zinc-800 flex gap-2 items-center">
         <input
           type="text"
+          autoCorrect="off"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Search recordings…"

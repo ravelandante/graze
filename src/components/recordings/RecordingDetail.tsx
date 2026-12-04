@@ -1,4 +1,10 @@
-import { type FormEvent, useId, useMemo, useState } from "react";
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  useId,
+  useMemo,
+  useState,
+} from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useStore } from "@store";
 import type { Recording, RecordingDetails } from "@types";
@@ -14,6 +20,120 @@ function suggestions(recordings: Recording[], field: "location" | "mic") {
     .map((recording) => recording[field])
     .filter((value): value is string => Boolean(value));
   return [...new Set(values)].sort((a, b) => a.localeCompare(b));
+}
+
+function CatalogueTextField({
+  label,
+  value,
+  options,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: string[];
+  disabled: boolean;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  const listId = `${id}-suggestions`;
+  const [query, setQuery] = useState<string | null>(null);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const matches = options.filter((option) =>
+    option.toLowerCase().includes(query?.trim().toLowerCase() ?? ""),
+  );
+  const expanded = !disabled && query !== null && matches.length > 0;
+  const activeOption = expanded ? matches[activeIndex] : undefined;
+
+  function close() {
+    setQuery(null);
+    setActiveIndex(-1);
+  }
+
+  function choose(option: string) {
+    onChange(option);
+    close();
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.nativeEvent.isComposing) return;
+    const { key } = event;
+
+    if ((key === "ArrowDown" || key === "ArrowUp") && matches.length > 0) {
+      event.preventDefault();
+      if (query === null) setQuery("");
+      setActiveIndex((index) => {
+        if (key === "ArrowDown") return Math.min(index + 1, matches.length - 1);
+        return index < 0 ? matches.length - 1 : Math.max(index - 1, 0);
+      });
+    } else if (key === "Enter" && activeOption !== undefined) {
+      event.preventDefault();
+      choose(activeOption);
+    } else if (key === "Escape" && expanded) {
+      event.preventDefault();
+      close();
+    }
+  }
+
+  return (
+    <div className="relative">
+      <label htmlFor={id} id={`${id}-label`} className={labelClass}>
+        {label}
+      </label>
+      <input
+        id={id}
+        role="combobox"
+        aria-autocomplete="list"
+        aria-expanded={expanded}
+        aria-controls={expanded ? listId : undefined}
+        aria-activedescendant={
+          activeOption === undefined ? undefined : `${listId}-${activeIndex}`
+        }
+        autoComplete="off"
+        autoCorrect="off"
+        value={value}
+        disabled={disabled}
+        onFocus={() => setQuery("")}
+        onClick={() => setQuery((current) => current ?? "")}
+        onBlur={close}
+        onChange={(event) => {
+          const text = event.target.value;
+          onChange(text);
+          setQuery(text);
+          setActiveIndex(-1);
+        }}
+        onKeyDown={handleKeyDown}
+        className={fieldClass}
+      />
+      {expanded && (
+        <ul
+          id={listId}
+          role="listbox"
+          aria-labelledby={`${id}-label`}
+          className="absolute inset-x-0 z-20 mt-1 max-h-40 overflow-y-auto rounded border border-zinc-700 bg-zinc-900 p-1 text-sm shadow-lg"
+        >
+          {matches.map((option, index) => (
+            <li
+              key={option}
+              id={`${listId}-${index}`}
+              role="option"
+              aria-selected={index === activeIndex}
+              ref={
+                index === activeIndex
+                  ? (element) => element?.scrollIntoView({ block: "nearest" })
+                  : undefined
+              }
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => choose(option)}
+              className="cursor-pointer rounded px-2 py-1.5 hover:bg-zinc-800 aria-selected:bg-zinc-700"
+            >
+              {option}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 function MetaRow({
@@ -90,6 +210,7 @@ export function RecordingDetail() {
             </label>
             <input
               id={`${formId}-title`}
+              autoCorrect="off"
               value={fields.title ?? ""}
               disabled={saving}
               onChange={(e) => edit("title", e.target.value)}
@@ -102,6 +223,7 @@ export function RecordingDetail() {
             </label>
             <textarea
               id={`${formId}-notes`}
+              autoCorrect="off"
               value={fields.notes ?? ""}
               disabled={saving}
               onChange={(e) => edit("notes", e.target.value)}
@@ -109,31 +231,20 @@ export function RecordingDetail() {
               className={fieldClass}
             />
           </div>
-          {(
-            [
-              { field: "location", label: "Location", options: locations },
-              { field: "mic", label: "Mic", options: mics },
-            ] as const
-          ).map(({ field, label, options }) => (
-            <div key={field}>
-              <label htmlFor={`${formId}-${field}`} className={labelClass}>
-                {label}
-              </label>
-              <input
-                id={`${formId}-${field}`}
-                list={`${formId}-${field}-options`}
-                value={fields[field] ?? ""}
-                disabled={saving}
-                onChange={(e) => edit(field, e.target.value)}
-                className={fieldClass}
-              />
-              <datalist id={`${formId}-${field}-options`}>
-                {options.map((option) => (
-                  <option key={option} value={option} />
-                ))}
-              </datalist>
-            </div>
-          ))}
+          <CatalogueTextField
+            label="Location"
+            value={fields.location ?? ""}
+            options={locations}
+            disabled={saving}
+            onChange={(value) => edit("location", value)}
+          />
+          <CatalogueTextField
+            label="Mic"
+            value={fields.mic ?? ""}
+            options={mics}
+            disabled={saving}
+            onChange={(value) => edit("mic", value)}
+          />
           <div>
             <label htmlFor={`${formId}-perspective`} className={labelClass}>
               Perspective
