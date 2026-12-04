@@ -1,10 +1,10 @@
 # Trim
 
-Milestone not started. Part of the [redesign](../redesign.md#trim).
+Milestone in progress. Part of the [redesign](../redesign.md#trim).
 
 Trim has one meaning: cutting the file. While a recording is being trimmed, the region is a pending edit that playback can loop and audition. Committing writes the cut into the file in place.
 
-- [ ] [Prototype the trim strip](#prototype-the-trim-strip)
+- [x] [Prototype the trim strip](#prototype-the-trim-strip)
 - [ ] [Set trim points from the keyboard and the waveform](#set-trim-points-from-the-keyboard-and-the-waveform)
 - [ ] [Add audition helpers](#add-audition-helpers)
 - [ ] [Add zoom and precise editing](#add-zoom-and-precise-editing)
@@ -14,9 +14,11 @@ Trim has one meaning: cutting the file. While a recording is being trimmed, the 
 
 ## Prototype the trim strip
 
-Build a throwaway prototype of the trim strip attached to the waveform to settle its layout and interactions before building it into the app. Adjust the design wherever it feels clunky.
+Use layout A, a compact strip attached to the bottom of the waveform. The in and out controls sit on one row with their timestamps and preview buttons. Loop region and Clear sit at the trailing end.
 
-**Verification.** The chosen design is recorded in this section.
+The timestamps look like plain text. Click a value and type to edit it in place. Enter or leaving the timestamp applies the edit, and Escape cancels it.
+
+The three layouts and the chosen refinement are on the local `prototype/trim-strip` branch.
 
 ## Set trim points from the keyboard and the waveform
 
@@ -36,7 +38,7 @@ Build a throwaway prototype of the trim strip attached to the waveform to settle
 ## Add zoom and precise editing
 
 - Pinch or `⌘` + scroll zooms the waveform around the pointer.
-- The strip shows editable in and out times.
+- Click either timestamp to type a new time in place. Keep the plain-text appearance while editing.
 - Arrow keys nudge the selected edge.
 
 **Verification.** Trim a long recording to within a few milliseconds of a transient using zoom and nudging.
