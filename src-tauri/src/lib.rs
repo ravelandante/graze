@@ -3,6 +3,7 @@ mod catalogue;
 mod database;
 mod decode;
 mod file_version;
+mod ingest;
 mod ixml;
 mod library;
 mod metadata;
@@ -159,6 +160,8 @@ pub fn run() {
             database::upsert_recordings,
             library::create_library_folder,
             library::trash_recordings,
+            ingest::validate_import_destination,
+            ingest::import_recordings,
             organise::preview_organise_template,
             organise::moves::preview_organise_moves,
             organise::moves::apply_organise_moves,

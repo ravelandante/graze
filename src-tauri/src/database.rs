@@ -52,6 +52,7 @@ pub async fn upsert_recordings(
     audio_hashes: Vec<serde_json::Value>,
     separator: String,
     peak_format_prefix: String,
+    allow_relink: bool,
 ) -> Result<(), String> {
     let pool = library_pool(&instances).await?;
     upsert_recording_metadata(
@@ -60,6 +61,7 @@ pub async fn upsert_recordings(
         &audio_hashes,
         &separator,
         &peak_format_prefix,
+        allow_relink,
     )
     .await
     .map_err(|error| error.to_string())
@@ -71,6 +73,7 @@ async fn upsert_recording_metadata(
     audio_hashes: &[serde_json::Value],
     separator: &str,
     peak_format_prefix: &str,
+    allow_relink: bool,
 ) -> Result<(), sqlx::Error> {
     let mut transaction = pool.begin_with("BEGIN IMMEDIATE").await?;
     if !audio_hashes.is_empty() {
@@ -87,7 +90,11 @@ async fn upsert_recording_metadata(
     if recordings.is_empty() {
         return transaction.commit().await;
     }
-    let relinked = relink_recordings(&mut transaction, recordings, separator).await?;
+    let relinked = if allow_relink {
+        relink_recordings(&mut transaction, recordings, separator).await?
+    } else {
+        Default::default()
+    };
     let recordings: Vec<_> = recordings
         .iter()
         .filter(|row| {
@@ -645,9 +652,16 @@ mod tests {
                 .unwrap();
                 let json = serde_json::to_value(scan).unwrap();
                 let scanned = json["recordings"].as_array().unwrap();
-                upsert_recording_metadata(&pool, scanned, &[], std::path::MAIN_SEPARATOR_STR, "2:")
-                    .await
-                    .unwrap();
+                upsert_recording_metadata(
+                    &pool,
+                    scanned,
+                    &[],
+                    std::path::MAIN_SEPARATOR_STR,
+                    "2:",
+                    true,
+                )
+                .await
+                .unwrap();
                 let rows: Vec<(String, String, String, String, String, String, String)> =
                     sqlx::query_as(
                         "SELECT title, notes, location, mic, perspective, recorded_at,
@@ -701,6 +715,7 @@ mod tests {
                         &[],
                         std::path::MAIN_SEPARATOR_STR,
                         "2:",
+                        true,
                     )
                     .await
                     .unwrap();
@@ -741,6 +756,7 @@ mod tests {
             scan["audioHashes"].as_array().unwrap(),
             std::path::MAIN_SEPARATOR_STR,
             "2:",
+            true,
         )
         .await
         .unwrap();
@@ -750,6 +766,103 @@ mod tests {
         let mut wav = b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x02\0\0\0".to_vec();
         wav.extend(sample.to_le_bytes());
         std::fs::write(path, wav).unwrap();
+    }
+
+    #[test]
+    fn imports_nested_recordings_as_new_inbox_rows() {
+        use crate::scan;
+        use std::fs;
+
+        let temp = tempfile::tempdir().unwrap();
+        let library = temp.path().join("library");
+        let source = temp.path().join("card");
+        let nested = source.join("nested");
+        let relative = Path::new("Ingest").join("2026-12-04");
+        fs::create_dir_all(library.join(&relative)).unwrap();
+        fs::create_dir_all(&nested).unwrap();
+        let old = library.join(&relative).join("take.wav");
+        let first = source.join("take.wav");
+        let second = nested.join("take.wav");
+        write_sample(&old, 810);
+        write_sample(&first, 810);
+        write_sample(&second, 130);
+        let first_before = fs::read(&first).unwrap();
+        let second_before = fs::read(&second).unwrap();
+        fs::write(source.join("notes.txt"), b"Keep on the card").unwrap();
+        let roots = [library.to_str().unwrap().to_owned()];
+        let db = temp.path().join("import.db");
+
+        block_on(async {
+            migrate(&db).await.unwrap();
+            let pool = sqlx::sqlite::SqlitePoolOptions::new()
+                .connect_with(SqliteConnectOptions::new().filename(&db))
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO library_folders (path, is_default) VALUES (?, 1)")
+                .bind(&roots[0])
+                .execute(&pool)
+                .await
+                .unwrap();
+            reconcile_test_paths(&pool, &roots, &[&old]).await;
+            fs::remove_file(&old).unwrap();
+            sqlx::query("UPDATE recordings SET status = 'library', presence = 'missing'")
+                .execute(&pool)
+                .await
+                .unwrap();
+
+            let reserved = ["take.wav".to_owned()].into();
+            let paths =
+                crate::ingest::copy_recordings(&source, &library, &relative, &reserved).unwrap();
+            let outputs =
+                ["take (2).wav", "take (3).wav"].map(|name| library.join(&relative).join(name));
+            assert_eq!(paths, outputs);
+            assert_eq!(fs::read(&outputs[0]).unwrap(), second_before);
+            assert_eq!(fs::read(&outputs[1]).unwrap(), first_before);
+            assert_eq!(fs::read(&second).unwrap(), second_before);
+            assert_eq!(fs::read(&first).unwrap(), first_before);
+            assert_eq!(fs::read_dir(library.join(&relative)).unwrap().count(), 2);
+            assert_eq!(fs::read_dir(&source).unwrap().count(), 3);
+            assert_eq!(fs::read_dir(&nested).unwrap().count(), 1);
+            assert_eq!(
+                fs::read(source.join("notes.txt")).unwrap(),
+                b"Keep on the card"
+            );
+
+            let scan = scan::scan_recordings(
+                paths
+                    .iter()
+                    .map(|path| path.to_str().unwrap().to_owned())
+                    .collect(),
+                roots.to_vec(),
+                Default::default(),
+            )
+            .await
+            .unwrap();
+            let scan = serde_json::to_value(scan).unwrap();
+            upsert_recording_metadata(
+                &pool,
+                scan["recordings"].as_array().unwrap(),
+                &[],
+                std::path::MAIN_SEPARATOR_STR,
+                "2:",
+                false,
+            )
+            .await
+            .unwrap();
+            let states: Vec<(String, String)> =
+                sqlx::query_as("SELECT status, presence FROM recordings ORDER BY file_path DESC")
+                    .fetch_all(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(
+                states,
+                [
+                    ("library".into(), "missing".into()),
+                    ("inbox".into(), "present".into()),
+                    ("inbox".into(), "present".into()),
+                ]
+            );
+        });
     }
 
     #[test]

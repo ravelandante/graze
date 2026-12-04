@@ -111,7 +111,7 @@ Carried over from the [audit roadmap](roadmap.md#issues):
 
 ### Ingest
 
-- **Status.** Not started. [Track document](roadmap/ingest.md)
+- **Status.** In progress. [Track document](roadmap/ingest.md)
 - **Scope.** Copy new recordings from a card or folder into the default library folder with duplicate detection, then offer to eject. The UI calls this **Import**, not Ingest.
 
 ### Level match

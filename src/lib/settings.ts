@@ -7,9 +7,14 @@ type SettingMap = {
   playbarMode: "waveform" | "spectrogram";
   trimFadeMs: number;
   keepTrimOriginals: boolean;
+  importDestination: string;
   organiseTemplate: string;
   autoOrganise: boolean;
 };
+
+export function loadImportDestination(): string {
+  return loadSetting("importDestination", "Ingest/{date}");
+}
 
 export function loadOrganiseTemplate(): string {
   return loadSetting("organiseTemplate", "{year}/{date} {location} – {title}");

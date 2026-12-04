@@ -12,7 +12,7 @@ The [redesign plan](../redesign.md) describes the product model, cuts, parked id
 | [Catalogue](catalogue.md) | Complete |
 | [Missing files and relinking](missing-and-relink.md) | Complete |
 | [Organise](organise.md) | Complete |
-| [Ingest](ingest.md) | Not started |
+| [Ingest](ingest.md) | In progress (1 of 3) |
 | [Level match](level-match.md) | Not started |
 | [Drag-out](drag-out.md) | Not started |
 | [Spectrogram](spectrogram.md) | Complete |

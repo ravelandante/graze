@@ -107,12 +107,14 @@ export type RecordingHash = {
 export async function upsertRecordings(
   recordings: RecordingInsert[],
   audioHashes: RecordingHash[] = [],
+  allowRelink = true,
 ): Promise<void> {
   if (recordings.length === 0 && audioHashes.length === 0) return;
   await getDb();
   await invoke("upsert_recordings", {
     recordings,
     audioHashes,
+    allowRelink,
     separator: sep(),
     peakFormatPrefix: PEAK_FORMAT_PREFIX,
   });

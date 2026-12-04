@@ -26,6 +26,8 @@ import { useRecordingSelection } from "@hooks/useRecordingSelection";
 interface Props {
   recordings: Recording[];
   hasSearchQuery: boolean;
+  emptyInboxAction: React.ReactNode;
+  isInboxEmpty: boolean;
   columnVisibility: RecordingColumnVisibility;
   onColumnVisibilityChange: (next: RecordingColumnVisibility) => void;
   onDisplayedIdsChange: (ids: number[]) => void;
@@ -142,6 +144,8 @@ const columns = [
 export function RecordingTableView({
   recordings,
   hasSearchQuery,
+  emptyInboxAction,
+  isInboxEmpty,
   columnVisibility,
   onColumnVisibilityChange,
   onDisplayedIdsChange,
@@ -323,28 +327,27 @@ export function RecordingTableView({
     };
   }
 
-  if (isLibraryEmpty) {
+  if (isLibraryEmpty || isInboxEmpty) {
     return (
       <div className="flex flex-col items-center gap-3 py-10 px-4 text-center">
         <p className="text-zinc-500 text-sm">
-          No recordings.{" "}
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
-            className="text-zinc-300 underline underline-offset-2 hover:text-white"
-          >
-            Add a new folder
-          </button>{" "}
-          or import new recordings.
+          {isLibraryEmpty ? (
+            <>
+              No recordings.{" "}
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                className="text-zinc-300 underline underline-offset-2 hover:text-white"
+              >
+                Add a new folder
+              </button>{" "}
+              or import new recordings.
+            </>
+          ) : (
+            EMPTY_SCOPE_MESSAGES.inbox
+          )}
         </p>
-        <button
-          type="button"
-          disabled
-          title="Coming in a later version"
-          className="rounded bg-zinc-800 px-3 py-1.5 text-sm text-zinc-300 disabled:opacity-50"
-        >
-          Import…
-        </button>
+        {emptyInboxAction}
       </div>
     );
   }

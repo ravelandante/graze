@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
 import { ColumnVisibilityMenu } from "./ColumnVisibilityMenu";
 import { FilterMenu } from "./filters/FilterMenu";
 import type { Recording, RecordingColumnVisibility } from "@types";
@@ -28,6 +29,14 @@ export function RecordingList({
   const searchQuery = useStore((s) => s.searchQuery);
   const setSearchQuery = useStore((s) => s.setSearchQuery);
   const isRejected = useStore((s) => s.scope.kind === "rejected");
+  const isInbox = useStore((s) => s.scope.kind === "inbox");
+  const hasAnyRecordings = useStore((s) => s.recordings.length > 0);
+  const hasInboxRecordings = useStore((s) =>
+    s.recordings.some(({ status }) => status === "inbox"),
+  );
+  const importRecordings = useStore((s) => s.importRecordings);
+  const setStatus = useStore((s) => s.setStatus);
+  const [isImporting, setIsImporting] = useState(false);
   const isLibrary = useStore((s) => s.scope.kind === "library");
   const missingCount = useStore((s) =>
     s.scope.kind === "library"
@@ -54,6 +63,32 @@ export function RecordingList({
     saveSetting("tableColumnVisibility", next);
   }
 
+  async function handleImport() {
+    setIsImporting(true);
+    try {
+      const source = await open({
+        directory: true,
+        title: "Import recordings",
+      });
+      if (typeof source === "string") await importRecordings(source);
+    } catch (error) {
+      setStatus(`Could not open the import folder picker. ${String(error)}`);
+    } finally {
+      setIsImporting(false);
+    }
+  }
+
+  const importAction = (
+    <button
+      type="button"
+      disabled={isImporting}
+      onClick={() => void handleImport()}
+      className="rounded bg-zinc-800 px-2 py-1 text-xs text-zinc-300 enabled:hover:bg-zinc-700 enabled:hover:text-white disabled:opacity-50"
+    >
+      {isImporting ? "Importing…" : "Import…"}
+    </button>
+  );
+
   return (
     <div className="flex flex-col h-full w-full">
       <div className="px-3 py-2 border-b border-zinc-800 flex gap-2 items-center">
@@ -70,6 +105,9 @@ export function RecordingList({
         <FilterMenu />
         <div className="ml-auto flex items-center gap-1">
           {isRejected && <EmptyRejectedButton />}
+          {((isLibrary && hasAnyRecordings) ||
+            (isInbox && hasInboxRecordings)) &&
+            importAction}
           {isLibrary && <OrganiseFilesButton />}
           <ColumnVisibilityMenu
             columns={TABLE_COLUMNS}
@@ -92,6 +130,8 @@ export function RecordingList({
       <RecordingTableView
         recordings={visibleRecordings}
         hasSearchQuery={hasSearchQuery}
+        emptyInboxAction={importAction}
+        isInboxEmpty={isInbox && !hasInboxRecordings}
         columnVisibility={columnVisibility}
         onColumnVisibilityChange={handleColumnVisibilityChange}
         onDisplayedIdsChange={onDisplayedIdsChange}

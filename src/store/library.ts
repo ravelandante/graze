@@ -29,7 +29,11 @@ import {
   type RecordingInsert,
 } from "@lib/db";
 import { normalizeFile, trimFile } from "@lib/audio";
-import { loadOrganiseTemplate, loadSetting } from "@lib/settings";
+import {
+  loadImportDestination,
+  loadOrganiseTemplate,
+  loadSetting,
+} from "@lib/settings";
 import type { OrganiseResult, OrganiseTarget } from "@lib/organise";
 import {
   TRASH_NAME,
@@ -71,7 +75,7 @@ async function scanRecordings(
   store: StoreApi<AppState>,
   paths: string[],
   known: Recording[],
-  { allWaveforms = false } = {},
+  { allWaveforms = false, allowRelink = true } = {},
 ) {
   const changes = await invoke<{
     recordings: RecordingInsert[];
@@ -119,7 +123,11 @@ async function scanRecordings(
     ...changes.audioHashes.map(({ filePath }) => filePath),
   ];
   try {
-    await upsertRecordings(changes.recordings, changes.audioHashes);
+    await upsertRecordings(
+      changes.recordings,
+      changes.audioHashes,
+      allowRelink,
+    );
     await setRecordingsPresenceByPath(changes.presentPaths, "present");
     await setRecordingsPresenceByPath(changes.missingPaths, "missing");
     await setRecordingsPresenceByPath(offlinePaths, "offline");
@@ -593,6 +601,46 @@ export const createLibrarySlice: StateCreator<
       await scanRecordings(store, paths, get().recordings, {
         allWaveforms: true,
       });
+    }),
+
+  importRecordings: (source) =>
+    reconcile(store, async () => {
+      let copied: string[] = [];
+      try {
+        copied = await invoke<string[]>("import_recordings", {
+          source,
+          template: loadImportDestination(),
+        });
+        if (!copied.length) {
+          flashStatus(store, "No WAV or MP3 files found in that folder.");
+          return;
+        }
+        await scanRecordings(store, copied, [], { allowRelink: false });
+        const imported = new Set(
+          get()
+            .recordings.filter(({ status }) => status === "inbox")
+            .map(({ filePath }) => filePath),
+        );
+        const unreadable = copied.filter((path) => !imported.has(path)).length;
+        if (unreadable) {
+          flashStatus(
+            store,
+            `Copied ${copied.length} files. Graze could not read ${unreadable} of them.`,
+          );
+          return;
+        }
+        flashStatus(
+          store,
+          `Imported ${copied.length} ${copied.length === 1 ? "recording" : "recordings"} to Inbox.`,
+        );
+      } catch (error) {
+        flashStatus(
+          store,
+          copied.length
+            ? `Files copied. Could not refresh the Inbox. ${String(error)}`
+            : `Could not import recordings. ${String(error)}`,
+        );
+      }
     }),
 
   checkLibraryFolders: () =>

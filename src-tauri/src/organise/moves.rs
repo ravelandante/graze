@@ -1,13 +1,16 @@
 use super::{available_path, path_key, RecordingName, Template, RECORDING_NAMES};
 use crate::{
-    catalogue::RECORDING_WRITE, database::library_pool, file_version, library::is_plain_folder,
+    catalogue::RECORDING_WRITE,
+    database::library_pool,
+    file_version,
+    library::{check_folders, remove_created_folders},
     scan::is_library_path,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{Row, SqlitePool};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{self, ErrorKind};
+use std::io;
 use std::path::{Component, Path, PathBuf};
 use tauri_plugin_sql::DbInstances;
 
@@ -435,38 +438,6 @@ fn rename_recording(
             remove_created_folders(created);
             Err(error.to_string())
         }
-    }
-}
-
-fn check_folders(
-    root: &Path,
-    relative: &Path,
-    mut created: Option<&mut Vec<PathBuf>>,
-) -> io::Result<()> {
-    let mut folder = root.to_owned();
-    for part in relative {
-        folder.push(part);
-        match fs::symlink_metadata(&folder) {
-            Ok(entry) if is_plain_folder(&entry) => {}
-            Ok(_) => {
-                return Err(io::Error::other(format!(
-                    "{} is not a regular folder.",
-                    folder.display()
-                )))
-            }
-            Err(error) if error.kind() == ErrorKind::NotFound && created.is_some() => {
-                fs::create_dir(&folder)?;
-                created.as_deref_mut().unwrap().push(folder.clone());
-            }
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(())
-}
-
-fn remove_created_folders(created: Vec<PathBuf>) {
-    for folder in created.into_iter().rev() {
-        let _ = fs::remove_dir(folder);
     }
 }
 

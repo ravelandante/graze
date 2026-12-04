@@ -1,5 +1,7 @@
 use crate::scan::is_in_library;
-use std::path::{Component, Path};
+use std::fs;
+use std::io::{self, ErrorKind};
+use std::path::{Component, Path, PathBuf};
 use unicode_normalization::UnicodeNormalization;
 
 pub(crate) fn path_key(path: &Path) -> String {
@@ -16,6 +18,38 @@ pub(crate) fn is_plain_folder(metadata: &std::fs::Metadata) -> bool {
         }
     }
     metadata.is_dir()
+}
+
+pub(crate) fn check_folders(
+    root: &Path,
+    relative: &Path,
+    mut created: Option<&mut Vec<PathBuf>>,
+) -> io::Result<()> {
+    let mut folder = root.to_owned();
+    for part in relative {
+        folder.push(part);
+        match fs::symlink_metadata(&folder) {
+            Ok(entry) if is_plain_folder(&entry) => {}
+            Ok(_) => {
+                return Err(io::Error::other(format!(
+                    "{} is not a regular folder.",
+                    folder.display()
+                )))
+            }
+            Err(error) if error.kind() == ErrorKind::NotFound && created.is_some() => {
+                fs::create_dir(&folder)?;
+                created.as_deref_mut().unwrap().push(folder.clone());
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn remove_created_folders(created: Vec<PathBuf>) {
+    for folder in created.into_iter().rev() {
+        let _ = fs::remove_dir(folder);
+    }
 }
 
 // Created from Rust so the WebView does not need permission to create directories.

@@ -4,6 +4,7 @@ import { Modal } from "@components/common/Modal";
 import { loadSetting, loadTrimFadeMs, saveSetting } from "@lib/settings";
 import { TRASH_NAME } from "@lib/paths";
 import { useStore } from "@store";
+import { ImportDestinationSetting } from "./ImportDestinationSetting";
 import { LibraryFolderList } from "./LibraryFolderList";
 import { OrganiseTemplateSetting } from "./OrganiseTemplateSetting";
 
@@ -161,7 +162,10 @@ export function SettingsModal() {
           {section === "library" ? (
             <LibrarySection />
           ) : section === "ingest" ? (
-            <OrganiseTemplateSetting />
+            <div className="space-y-5">
+              <ImportDestinationSetting />
+              <OrganiseTemplateSetting />
+            </div>
           ) : section === "editing" ? (
             <EditingSection />
           ) : (
