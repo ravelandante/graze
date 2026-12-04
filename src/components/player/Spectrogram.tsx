@@ -99,14 +99,16 @@ export function Spectrogram({ recording, height, audioEl, audition }: Props) {
     if (el.duration) el.currentTime = ratio * el.duration;
   }
 
-  if (recording.presence === "missing") {
+  if (recording.presence !== "present") {
     return (
       <p
         role="status"
         className="grid place-items-center text-xs text-zinc-400"
         style={{ height }}
       >
-        File missing
+        {recording.presence === "offline"
+          ? "Library folder offline"
+          : "File missing"}
       </p>
     );
   }

@@ -1,10 +1,10 @@
 # Missing files and relinking
 
-Milestone not started. Part of the [redesign](../redesign.md#missing-files-and-relinking).
+Milestone in progress. Part of the [redesign](../redesign.md#missing-files-and-relinking).
 
 This lands before Organise so that moves made in Finder are safe before Graze starts moving files itself.
 
-- [ ] [Show offline library folders separately from missing files](#show-offline-library-folders-separately-from-missing-files)
+- [x] [Show offline library folders separately from missing files](#show-offline-library-folders-separately-from-missing-files)
 - [ ] [Relink moved files automatically](#relink-moved-files-automatically)
 - [ ] [Add Forget for missing recordings](#add-forget-for-missing-recordings)
 
@@ -12,7 +12,7 @@ This lands before Organise so that moves made in Finder are safe before Graze st
 
 When a library folder's root is unreachable, such as an unmounted drive, its recordings are offline. They are greyed out but browsable, and their metadata can be edited in the database. Writes to files queue until the folder returns, then a reconcile runs and the queued writes are applied.
 
-**Verification.** Unmount a drive that holds a library folder, edit an offline recording, remount, and confirm the edit is written to the file and nothing was marked missing.
+**Verification.** In a Chromium fixture backed by SQLite and the native scanner and WAV writer, unmounted a macOS disk image, edited Title, Location, and Tags while offline, and reloaded. No recordings were marked missing while the folder was offline. After remounting, Graze reconciled the folder, preserved the collection membership, and wrote the queued edits into the WAV. A file already absent from the folder returned to missing status. A Rust scan test also covers the offline and return transitions.
 
 ## Relink moved files automatically
 

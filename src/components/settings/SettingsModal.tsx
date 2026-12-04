@@ -23,6 +23,7 @@ const PLANNED: Record<Exclude<SectionId, "library" | "editing">, string> = {
 
 function LibrarySection() {
   const folders = useStore((s) => s.libraryFolders);
+  const offlineLibraryPaths = useStore((s) => s.offlineLibraryPaths);
   const addLibraryFolder = useStore((s) => s.addLibraryFolder);
   const removeLibraryFolder = useStore((s) => s.removeLibraryFolder);
   const setDefaultLibraryFolder = useStore((s) => s.setDefaultLibraryFolder);
@@ -62,7 +63,10 @@ function LibrarySection() {
         </p>
       </div>
       <LibraryFolderList
-        folders={folders}
+        folders={folders.map((folder) => ({
+          ...folder,
+          offline: offlineLibraryPaths.has(folder.path),
+        }))}
         canRemove={folders.length > 1}
         onAdd={handleAdd}
         onRemove={(path) => {

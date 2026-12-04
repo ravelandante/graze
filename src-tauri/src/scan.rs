@@ -7,6 +7,22 @@ use walkdir::WalkDir;
 
 pub(crate) const ORIGINAL_STAGING_PREFIX: &str = ".graze-original-";
 
+pub(crate) fn library_folder_is_online(path: &Path) -> bool {
+    std::fs::read_dir(path).is_ok()
+}
+
+#[tauri::command]
+pub async fn offline_library_folders(paths: Vec<String>) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        paths
+            .into_iter()
+            .filter(|path| !library_folder_is_online(Path::new(path)))
+            .collect()
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
 pub fn is_audio_file(path: &Path) -> bool {
     matches!(
         path.extension()
@@ -51,11 +67,19 @@ fn audio_paths<'a>(
         .filter_map(|entry| entry.into_path().into_os_string().into_string().ok())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Presence {
+    Present,
+    Missing,
+    Offline,
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct KnownRecording {
     file_version: Option<String>,
-    missing: bool,
+    presence: Presence,
     needs_recorded_at: bool,
 }
 
@@ -65,6 +89,7 @@ pub struct RecordingChanges {
     recordings: Vec<RecordingMeta>,
     present_paths: Vec<String>,
     missing_paths: Vec<String>,
+    offline_roots: Vec<String>,
 }
 
 fn inspect_recordings(
@@ -72,10 +97,30 @@ fn inspect_recordings(
     roots: &[String],
     known: HashMap<String, KnownRecording>,
 ) -> RecordingChanges {
+    let scoped_roots: Vec<_> = roots
+        .iter()
+        .filter(|root| {
+            paths
+                .iter()
+                .chain(known.keys())
+                .any(|path| Path::new(path).starts_with(root))
+        })
+        .collect();
+    let mut offline_roots: HashSet<&String> = scoped_roots
+        .iter()
+        .copied()
+        .filter(|root| !library_folder_is_online(Path::new(root)))
+        .collect();
+    let online_roots: Vec<_> = scoped_roots
+        .iter()
+        .copied()
+        .filter(|root| !offline_roots.contains(root))
+        .cloned()
+        .collect();
     let mut explicit = Vec::new();
     let mut folders = Vec::new();
     for path in paths {
-        if !is_in_library(Path::new(&path), roots) {
+        if !is_in_library(Path::new(&path), &online_roots) {
             continue;
         }
         if Path::new(&path).is_dir() {
@@ -86,12 +131,12 @@ fn inspect_recordings(
     }
     let candidates = explicit
         .into_iter()
-        .chain(audio_paths(&folders, roots))
+        .chain(audio_paths(&folders, &online_roots))
         .chain(known.keys().cloned());
     let mut seen = HashSet::new();
     let mut changes = RecordingChanges::default();
     for path in candidates {
-        if !is_in_library(Path::new(&path), roots) || !seen.insert(path.clone()) {
+        if !is_in_library(Path::new(&path), &online_roots) || !seen.insert(path.clone()) {
             continue;
         }
         let prior = known.get(&path);
@@ -106,7 +151,7 @@ fn inspect_recordings(
             Err(_) => continue,
         };
         let Some(metadata) = metadata else {
-            if prior.is_some_and(|row| !row.missing) {
+            if prior.is_some_and(|row| row.presence != Presence::Missing) {
                 changes.missing_paths.push(path);
             }
             continue;
@@ -122,10 +167,27 @@ fn inspect_recordings(
                 continue;
             }
         }
-        if prior.is_some_and(|row| row.missing) {
+        if prior.is_some_and(|row| row.presence != Presence::Present) {
             changes.present_paths.push(path);
         }
     }
+    // A disconnect during the walk can look like several independent file removals.
+    offline_roots.extend(
+        scoped_roots
+            .into_iter()
+            .filter(|root| !library_folder_is_online(Path::new(root))),
+    );
+    let still_online = |path: &str| {
+        !offline_roots
+            .iter()
+            .any(|root| Path::new(path).starts_with(root))
+    };
+    changes
+        .recordings
+        .retain(|row| still_online(&row.file_path));
+    changes.present_paths.retain(|path| still_online(path));
+    changes.missing_paths.retain(|path| still_online(path));
+    changes.offline_roots = offline_roots.into_iter().cloned().collect();
     changes
 }
 
@@ -160,6 +222,55 @@ mod tests {
     const WAV: &[u8] = b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x02\0\0\0\0\0";
 
     #[test]
+    fn distinguishes_an_offline_root_from_missing_files() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("library");
+        let detached = folder.path().join("detached");
+        fs::create_dir(&root).unwrap();
+        let present = root.join("present.wav");
+        let missing = root.join("missing.wav");
+        fs::write(&present, WAV).unwrap();
+        let roots = vec![root.to_str().unwrap().to_owned()];
+        let known = |presence| {
+            [&present, &missing]
+                .into_iter()
+                .map(|path| {
+                    (
+                        path.to_str().unwrap().to_owned(),
+                        KnownRecording {
+                            file_version: None,
+                            presence,
+                            needs_recorded_at: false,
+                        },
+                    )
+                })
+                .collect()
+        };
+
+        fs::rename(&root, &detached).unwrap();
+        let offline = inspect_recordings(
+            vec![present.to_str().unwrap().to_owned()],
+            &roots,
+            known(Presence::Present),
+        );
+        assert_eq!(offline.offline_roots, roots);
+        assert!(offline.missing_paths.is_empty());
+        assert!(offline.recordings.is_empty());
+
+        fs::rename(&detached, &root).unwrap();
+        let mut returning = known(Presence::Offline);
+        returning
+            .get_mut(present.to_str().unwrap())
+            .unwrap()
+            .file_version = file_version::for_path(&present);
+        let online = inspect_recordings(roots.clone(), &roots, returning);
+        assert!(online.offline_roots.is_empty());
+        assert_eq!(online.present_paths, [present.to_str().unwrap()]);
+        assert_eq!(online.missing_paths, [missing.to_str().unwrap()]);
+        assert!(online.recordings.is_empty());
+    }
+
+    #[test]
     fn scans_overlapping_roots_and_refreshes_only_changed_versions() {
         let folder = tempfile::tempdir().unwrap();
         let nested = folder.path().join("nested");
@@ -179,7 +290,7 @@ mod tests {
                 known_path.to_owned(),
                 KnownRecording {
                     file_version: version.clone(),
-                    missing: false,
+                    presence: Presence::Present,
                     needs_recorded_at: false,
                 },
             )])
@@ -218,7 +329,7 @@ mod tests {
                 path.to_str().unwrap().to_owned(),
                 KnownRecording {
                     file_version: version.clone(),
-                    missing: false,
+                    presence: Presence::Present,
                     needs_recorded_at: true,
                 },
             )]),
@@ -256,7 +367,7 @@ mod tests {
                 source.to_str().unwrap().to_owned(),
                 KnownRecording {
                     file_version: None,
-                    missing: false,
+                    presence: Presence::Present,
                     needs_recorded_at: false,
                 },
             )]),
@@ -294,7 +405,7 @@ mod tests {
                 originals.to_str().unwrap().to_owned(),
                 KnownRecording {
                     file_version: None,
-                    missing: false,
+                    presence: Presence::Present,
                     needs_recorded_at: false,
                 },
             )]),

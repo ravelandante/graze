@@ -101,7 +101,7 @@ Carried over from the [audit roadmap](roadmap.md#issues):
 
 ### Missing files and relinking
 
-- **Status.** Not started. [Track document](roadmap/missing-and-relink.md)
+- **Status.** In progress. [Track document](roadmap/missing-and-relink.md)
 - **Scope.** Offline library folders shown separately from missing files, automatic relinking by fingerprint, and Forget for missing recordings.
 
 ### Organise

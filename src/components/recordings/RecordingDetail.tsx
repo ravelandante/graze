@@ -107,6 +107,9 @@ function RecordingEditor({
   const missing = selection.filter(
     ({ presence }) => presence === "missing",
   ).length;
+  const offline = selection.filter(
+    ({ presence }) => presence === "offline",
+  ).length;
   const changes = Object.entries(draft);
   const dirty = selection.some((recording) =>
     changes.some(
@@ -155,6 +158,14 @@ function RecordingEditor({
           {multiple
             ? `${missing} of ${selection.length} selected files missing.`
             : "File not found — it may have been moved or deleted."}
+        </div>
+      )}
+      {offline > 0 && (
+        <div className="px-4 py-2.5 border-b border-zinc-800 text-zinc-400 text-xs">
+          {multiple
+            ? `${offline} of ${selection.length} selected recordings are offline.`
+            : "Library folder offline."}{" "}
+          Metadata edits will be written to files when their folders reconnect.
         </div>
       )}
       <div className="flex-1 overflow-y-auto px-6 py-4 space-y-6">

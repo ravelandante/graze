@@ -184,7 +184,7 @@ export function Playbar({
 
       {/* Tabs above playbar */}
       <div className="absolute bottom-full right-2 flex items-end gap-1">
-        {expanded && recording && (
+        {expanded && recordingPresence === "present" && (
           <NormalizeTab onNormalize={normalizeRecording} />
         )}
         <button
@@ -266,12 +266,14 @@ export function Playbar({
                 visibility: playbarMode === "waveform" ? "visible" : "hidden",
               }}
             >
-              {recording.presence === "missing" ? (
+              {recording.presence !== "present" ? (
                 <p
                   role="status"
                   className="grid h-full place-items-center text-xs text-zinc-400"
                 >
-                  File missing
+                  {recording.presence === "offline"
+                    ? "Library folder offline"
+                    : "File missing"}
                 </p>
               ) : peaks ? (
                 <div

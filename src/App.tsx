@@ -41,6 +41,7 @@ export default function App() {
   const status = useStore((s) => s.status);
   const loadAll = useStore((s) => s.loadAll);
   const reconcileLibrary = useStore((s) => s.reconcileLibrary);
+  const checkLibraryFolders = useStore((s) => s.checkLibraryFolders);
   const reconcileWatchPaths = useStore((s) => s.reconcileWatchPaths);
   const isSettingsOpen = useStore((s) => s.isSettingsOpen);
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
@@ -55,6 +56,16 @@ export default function App() {
   useEffect(() => {
     let active = true;
     let unlisten: (() => void) | null = null;
+    let folderCheck: number;
+    async function checkFolders() {
+      try {
+        await checkLibraryFolders();
+      } catch (error) {
+        console.error("Could not check library folders:", error);
+      } finally {
+        if (active) folderCheck = window.setTimeout(checkFolders, 2000);
+      }
+    }
     async function setup() {
       try {
         const stop = await registerWatcherListener(reconcileWatchPaths);
@@ -65,6 +76,7 @@ export default function App() {
         unlisten = stop;
         await loadAll();
         if (active) await reconcileLibrary();
+        if (active) folderCheck = window.setTimeout(checkFolders, 2000);
       } catch (error) {
         if (active) setStartupError(String(error));
       }
@@ -72,9 +84,16 @@ export default function App() {
     void setup();
     return () => {
       active = false;
+      window.clearTimeout(folderCheck);
       unlisten?.();
     };
-  }, [loadAll, reconcileLibrary, reconcileWatchPaths, startupAttempt]);
+  }, [
+    checkLibraryFolders,
+    loadAll,
+    reconcileLibrary,
+    reconcileWatchPaths,
+    startupAttempt,
+  ]);
 
   useEffect(() => {
     // The conventional settings shortcut on both macOS and Windows.

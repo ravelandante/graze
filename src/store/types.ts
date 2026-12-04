@@ -34,6 +34,7 @@ export interface LibrarySlice {
   // False until the first load, so an empty folder list is not mistaken for a first run.
   libraryLoaded: boolean;
   libraryFolders: LibraryFolder[];
+  offlineLibraryPaths: Set<string>;
   // collectionId → Set<recordingId>
   memberships: Map<number, Set<number>>;
   // recordingId → Set<collectionId> (inverse of memberships, computed on load)
@@ -43,6 +44,7 @@ export interface LibrarySlice {
 
   loadAll: () => Promise<void>;
   reconcileLibrary: () => Promise<void>;
+  checkLibraryFolders: () => Promise<void>;
   addLibraryFolder: (path: string, isDefault?: boolean) => Promise<void>;
   setUpLibrary: (paths: string[], defaultPath: string) => Promise<void>;
   removeLibraryFolder: (id: number) => Promise<void>;

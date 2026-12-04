@@ -74,6 +74,7 @@ async function scanRecordings(
     recordings: RecordingInsert[];
     presentPaths: string[];
     missingPaths: string[];
+    offlineRoots: string[];
   }>("scan_recordings", {
     paths,
     roots: store.getState().libraryFolders.map(({ path }) => path),
@@ -82,21 +83,49 @@ async function scanRecordings(
         filePath,
         {
           fileVersion,
-          missing: presence === "missing",
+          presence,
           needsRecordedAt: recordedAt === null,
         },
       ]),
     ),
   });
+  const state = store.getState();
+  const offlineRoots = new Set(changes.offlineRoots);
+  const offlineFolderIds = new Set(
+    state.libraryFolders
+      .filter(({ path }) => offlineRoots.has(path))
+      .map(({ id }) => id),
+  );
+  const offlinePaths = offlineFolderIds.size
+    ? state.recordings
+        .filter(
+          ({ libraryFolderId, presence }) =>
+            offlineFolderIds.has(libraryFolderId) && presence !== "offline",
+        )
+        .map(({ filePath }) => filePath)
+    : [];
   const affected = [
     ...changes.recordings.map(({ filePath }) => filePath),
     ...changes.presentPaths,
     ...changes.missingPaths,
+    ...offlinePaths,
   ];
   try {
     await upsertRecordings(changes.recordings);
     await setRecordingsPresenceByPath(changes.presentPaths, "present");
     await setRecordingsPresenceByPath(changes.missingPaths, "missing");
+    await setRecordingsPresenceByPath(offlinePaths, "offline");
+    const offlineLibraryPaths = new Set(state.offlineLibraryPaths);
+    for (const path of paths) offlineLibraryPaths.delete(path);
+    for (const root of offlineRoots) offlineLibraryPaths.add(root);
+    if (
+      offlineLibraryPaths.size !== state.offlineLibraryPaths.size ||
+      [...offlineLibraryPaths].some(
+        (path) => !state.offlineLibraryPaths.has(path),
+      )
+    ) {
+      store.setState({ offlineLibraryPaths });
+    }
   } finally {
     const targets = await refreshRecordingPaths(store, affected);
     if (
@@ -439,6 +468,7 @@ export const createLibrarySlice: StateCreator<
   collections: [],
   libraryLoaded: false,
   libraryFolders: [],
+  offlineLibraryPaths: new Set(),
   memberships: new Map(),
   recordingMemberships: new Map(),
   trashErrors: new Map(),
@@ -484,6 +514,31 @@ export const createLibrarySlice: StateCreator<
       await scanRecordings(store, paths, get().recordings, {
         allWaveforms: true,
       });
+    }),
+
+  checkLibraryFolders: () =>
+    reconcile(store, async () => {
+      const { libraryFolders, offlineLibraryPaths, recordings } = get();
+      if (!libraryFolders.length) return;
+      const offline = new Set(
+        await invoke<string[]>("offline_library_folders", {
+          paths: libraryFolders.map(({ path }) => path),
+        }),
+      );
+      const changed = libraryFolders.filter(
+        ({ path }) => offline.has(path) !== offlineLibraryPaths.has(path),
+      );
+      if (!changed.length) return;
+      const ids = new Set(changed.map(({ id }) => id));
+      // A native watch can still refer to the previous mount of the folder.
+      for (const { path } of changed) await invoke("unwatch_folder", { path });
+      const paths = changed.map(({ path }) => path);
+      await invoke("watch_paths", { paths });
+      await scanRecordings(
+        store,
+        paths,
+        recordings.filter(({ libraryFolderId }) => ids.has(libraryFolderId)),
+      );
     }),
 
   addLibraryFolder: (path, isDefault = false) =>
@@ -542,6 +597,11 @@ export const createLibrarySlice: StateCreator<
       }
       set({
         libraryFolders: remaining,
+        offlineLibraryPaths: new Set(
+          remaining
+            .map(({ path }) => path)
+            .filter((path) => get().offlineLibraryPaths.has(path)),
+        ),
         ...withoutRecordings(get(), new Set(recordingIds)),
       });
     }),
@@ -583,10 +643,13 @@ export const createLibrarySlice: StateCreator<
         return;
       }
       const relocated = { ...folder, path: folderPath };
+      const offlineLibraryPaths = new Set(get().offlineLibraryPaths);
+      offlineLibraryPaths.delete(folder.path);
       set({
         libraryFolders: get().libraryFolders.map((f) =>
           f.id === id ? relocated : f,
         ),
+        offlineLibraryPaths,
         recordings: await fetchRecordings(),
       });
       await invoke("watch_paths", { paths: [folderPath] });
@@ -599,7 +662,12 @@ export const createLibrarySlice: StateCreator<
   reconcileWatchPaths: (paths) => {
     void reconcile(store, async () => {
       const separator = sep();
-      const roots = new Set(get().libraryFolders.map(({ path }) => path));
+      const { libraryFolders, offlineLibraryPaths } = get();
+      const roots = new Set(
+        libraryFolders
+          .map(({ path }) => path)
+          .filter((path) => !offlineLibraryPaths.has(path)),
+      );
       const affected = new Set(
         paths.filter((path) => isWithinPaths(path, roots, separator)),
       );

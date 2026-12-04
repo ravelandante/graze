@@ -1,4 +1,4 @@
-use crate::scan::is_audio_file;
+use crate::scan::{is_audio_file, library_folder_is_online};
 use notify::event::ModifyKind;
 use notify::{recommended_watcher, Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
@@ -117,18 +117,24 @@ pub async fn watch_paths(
     let mut roots = state.roots.lock().map_err(|e| e.to_string())?;
     for path in paths {
         let alias = PathBuf::from(path);
+        if !library_folder_is_online(&alias) {
+            continue;
+        }
         let root = match alias.canonicalize() {
             Ok(root) => root,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) if !library_folder_is_online(&alias) => continue,
             Err(error) => return Err(error.to_string()),
         };
         if let Some(aliases) = roots.get_mut(&root) {
             aliases.insert(alias);
             continue;
         }
-        watcher
-            .watch(&root, RecursiveMode::Recursive)
-            .map_err(|e| e.to_string())?;
+        if let Err(error) = watcher.watch(&root, RecursiveMode::Recursive) {
+            if !library_folder_is_online(&alias) {
+                continue;
+            }
+            return Err(error.to_string());
+        }
         roots.insert(root, BTreeSet::from([alias]));
     }
     Ok(())

@@ -92,6 +92,14 @@ function TitleCell({ recording }: { recording: Recording }) {
           <FileExclamationPoint color="#FFC107" size={16} />
         </span>
       )}
+      {recording.presence === "offline" && (
+        <span
+          className="shrink-0 text-xs text-zinc-300"
+          title="Library folder offline"
+        >
+          Offline
+        </span>
+      )}
       {trashError && (
         <span title={`Could not move to the ${TRASH_NAME}: ${trashError}`}>
           <TriangleAlert color="#F87171" size={16} />
@@ -446,7 +454,7 @@ export function RecordingTableView({
                 selectedIds.has(row.original.id)
                   ? "bg-zinc-700"
                   : "hover:bg-zinc-800"
-              } ${row.original.presence === "missing" ? "opacity-50" : ""}`}
+              } ${row.original.presence !== "present" ? "opacity-50" : ""}`}
             >
               {row.getVisibleCells().map((cell) => (
                 <td

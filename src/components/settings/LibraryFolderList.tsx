@@ -5,6 +5,7 @@ import { folderName } from "@lib/paths";
 export interface FolderRow {
   path: string;
   isDefault: boolean;
+  offline?: boolean;
 }
 
 interface Props {
@@ -30,7 +31,7 @@ export function LibraryFolderList({
     <div className="space-y-2">
       {folders.length > 0 && (
         <ul className="space-y-1">
-          {folders.map(({ path, isDefault }) => (
+          {folders.map(({ path, isDefault, offline }) => (
             <li
               key={path}
               className="flex items-center gap-2 rounded px-2 py-1.5 hover:bg-zinc-800 group"
@@ -51,6 +52,9 @@ export function LibraryFolderList({
               >
                 {path}
               </span>
+              {offline && (
+                <span className="shrink-0 text-xs text-zinc-400">Offline</span>
+              )}
               {isDefault && (
                 <span className="shrink-0 text-xs text-zinc-500">
                   New recordings go here

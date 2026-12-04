@@ -165,6 +165,7 @@ pub fn run() {
             trim_commit::commit_trim,
             catalogue::write_catalogue_metadata,
             scan::scan_recordings,
+            scan::offline_library_folders,
             scan::file_versions,
             watcher::watch_paths,
             watcher::unwatch_folder,
