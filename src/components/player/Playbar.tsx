@@ -11,7 +11,7 @@ import { loadSetting, saveSetting } from "@lib/settings";
 import { Waveform } from "./Waveform";
 import { Spectrogram } from "./Spectrogram";
 import { PlayControls } from "./PlayControls";
-import { TrimTab } from "./TrimTab";
+import { TrimStrip } from "./TrimStrip";
 import { NormalizeTab } from "./NormalizeTab";
 import { useTrim } from "@hooks/useTrim";
 import { useStore } from "@store";
@@ -136,16 +136,9 @@ export function Playbar({
     document.addEventListener("mouseup", onMouseUp);
   }
 
-  const {
-    trimIn,
-    trimOut,
-    canTrim,
-    handleWsReady,
-    handleSetIn,
-    handleSetOut,
-    handleTrimApply,
-    handleClear,
-  } = useTrim(audioEl, recording, expanded, trimRecording);
+  const trim = useTrim(audioEl, recording);
+  const showTrim =
+    expanded && playbarMode === "waveform" && recordingPresence === "present";
 
   const displayHeight = expanded
     ? (dragHeight ?? waveformHeight)
@@ -177,17 +170,6 @@ export function Playbar({
       <div className="absolute bottom-full right-2 flex items-end gap-1">
         {expanded && recording && (
           <NormalizeTab onNormalize={normalizeRecording} />
-        )}
-        {expanded && (
-          <TrimTab
-            trimIn={trimIn}
-            trimOut={trimOut}
-            canTrim={canTrim}
-            onSetIn={handleSetIn}
-            onSetOut={handleSetOut}
-            onTrim={handleTrimApply}
-            onClear={handleClear}
-          />
         )}
         <button
           onClick={(e) => {
@@ -288,12 +270,14 @@ export function Playbar({
                   }}
                 >
                   <Waveform
-                    key={recording.filePath}
+                    key={trim.recordingKey ?? recording.filePath}
                     height={waveformHeight}
                     peaks={peaks}
                     duration={recording.durationSeconds ?? undefined}
                     audioEl={audioEl}
-                    onReady={handleWsReady}
+                    trimRegion={trim.region}
+                    trimEditable={showTrim}
+                    onSetTrimRegion={trim.setRegion}
                     channelCount={
                       stereo && isStereo ? (recording.channels ?? 1) : 1
                     }
@@ -344,6 +328,15 @@ export function Playbar({
           </div>
         )}
       </div>
+
+      {showTrim && (
+        <TrimStrip
+          region={trim.region}
+          onSetPoint={trim.setPoint}
+          onClear={() => trim.setRegion(null)}
+          onExport={trimRecording}
+        />
+      )}
 
       <PlayControls
         recording={recording}

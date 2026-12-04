@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import WaveSurfer from "wavesurfer.js";
+import type { TrimRegion } from "@hooks/useTrim";
+import { WaveformTrimRegion } from "./WaveformTrimRegion";
 import { createPlaybackClock } from "@lib/playbackClock";
 
 interface Props {
@@ -7,7 +9,9 @@ interface Props {
   peaks: number[][];
   duration?: number;
   audioEl: HTMLAudioElement;
-  onReady?: (ws: WaveSurfer) => void;
+  trimRegion: TrimRegion | null;
+  trimEditable: boolean;
+  onSetTrimRegion: (region: TrimRegion) => void;
   channelCount?: number;
 }
 
@@ -16,19 +20,17 @@ export function Waveform({
   peaks,
   duration,
   audioEl,
-  onReady,
+  trimRegion,
+  trimEditable,
+  onSetTrimRegion,
   channelCount = 1,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const wsRef = useRef<WaveSurfer | null>(null);
-  const onReadyRef = useRef(onReady);
   const heightRef = useRef(height);
   const [status, setStatus] = useState<"loading" | "ready" | "error">(
     "loading",
   );
-  useEffect(() => {
-    onReadyRef.current = onReady;
-  }, [onReady]);
   heightRef.current = height;
 
   useEffect(() => {
@@ -79,7 +81,6 @@ export function Waveform({
         ) {
           ws.seekTo(audioEl.currentTime / audioEl.duration);
         }
-        onReadyRef.current?.(ws);
       });
       ws.on("error", () =>
         setStatus((current) => (current === "ready" ? current : "error")),
@@ -118,6 +119,9 @@ export function Waveform({
     return () => cancelAnimationFrame(frame);
   }, [height, channelCount]);
 
+  const trimDuration =
+    status === "ready" ? (wsRef.current?.getDuration() ?? 0) : 0;
+
   return (
     <div className="relative w-full" style={{ height }}>
       {status === "loading" && (
@@ -132,6 +136,15 @@ export function Waveform({
         </p>
       )}
       <div ref={containerRef} className="w-full" />
+      {Number.isFinite(trimDuration) && trimDuration > 0 && (
+        <WaveformTrimRegion
+          duration={trimDuration}
+          region={trimRegion}
+          editable={trimEditable && !audioEl.error}
+          onSetRegion={onSetTrimRegion}
+          onSeek={(fraction) => wsRef.current?.seekTo(fraction)}
+        />
+      )}
     </div>
   );
 }

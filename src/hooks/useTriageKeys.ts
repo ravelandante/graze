@@ -1,17 +1,7 @@
 import { useEffect, type RefObject } from "react";
+import { shortcutsBlocked } from "@lib/shortcuts";
 import { useStore } from "@store";
 import type { RecordingStatus, Scope } from "@types";
-
-function isTextEntry(target: EventTarget | null) {
-  if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable) return true;
-  if (target instanceof HTMLTextAreaElement) return true;
-  if (target instanceof HTMLSelectElement) return true;
-  if (!(target instanceof HTMLInputElement)) return false;
-  return !["button", "checkbox", "radio", "range", "submit"].includes(
-    target.type,
-  );
-}
 
 function decisionFor(key: string, scope: Scope): RecordingStatus | null {
   if (scope.kind === "inbox") {
@@ -36,9 +26,7 @@ export function useTriageKeys(
     }
 
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (isTextEntry(e.target)) return;
-      if (document.querySelector('[aria-modal="true"], [role="menu"]')) return;
+      if (shortcutsBlocked(e)) return;
 
       const ids = displayedIds.current;
       const { selectedRecordingId, selectedIds, scope, setRecordingsStatus } =

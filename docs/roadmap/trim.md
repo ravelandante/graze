@@ -5,7 +5,7 @@ Milestone in progress. Part of the [redesign](../redesign.md#trim).
 Trim has one meaning: cutting the file. While a recording is being trimmed, the region is a pending edit that playback can loop and audition. Committing writes the cut into the file in place.
 
 - [x] [Prototype the trim strip](#prototype-the-trim-strip)
-- [ ] [Set trim points from the keyboard and the waveform](#set-trim-points-from-the-keyboard-and-the-waveform)
+- [x] [Set trim points from the keyboard and the waveform](#set-trim-points-from-the-keyboard-and-the-waveform)
 - [ ] [Add audition helpers](#add-audition-helpers)
 - [ ] [Add zoom and precise editing](#add-zoom-and-precise-editing)
 - [ ] [Commit trims in place](#commit-trims-in-place)
@@ -14,9 +14,11 @@ Trim has one meaning: cutting the file. While a recording is being trimmed, the 
 
 ## Prototype the trim strip
 
-Use layout A, a compact strip attached to the bottom of the waveform. The in and out controls sit on one row with their timestamps and preview buttons. Loop region and Clear sit at the trailing end.
+Use layout A, a compact strip attached to the bottom of the waveform. The in and out controls sit on one row with their timestamps. Preview, Loop region, and Clear sit at the trailing end.
 
 The timestamps look like plain text. Click a value and type to edit it in place. Enter or leaving the timestamp applies the edit, and Escape cancels it.
+
+The prototype's Preview button plays from the in point to the out point, with brief fades at both ends.
 
 The three layouts and the chosen refinement are on the local `prototype/trim-strip` branch.
 
