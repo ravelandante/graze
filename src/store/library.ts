@@ -542,8 +542,8 @@ export const createLibrarySlice: StateCreator<
     });
   },
 
-  toggleCollectionMembership: (recordingIds, collectionId, isMember) =>
-    editCollectionMembership(store, recordingIds, collectionId, !isMember),
+  removeRecordingsFromCollection: (recordingIds, collectionId) =>
+    editCollectionMembership(store, recordingIds, collectionId, false),
 
   addRecordingsToCollection: (recordingIds, collectionId) =>
     editCollectionMembership(store, recordingIds, collectionId, true),

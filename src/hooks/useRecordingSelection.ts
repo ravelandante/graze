@@ -52,18 +52,6 @@ export function useRecordingSelection(displayedIds: number[]) {
     if (e.shiftKey || e.metaKey || e.ctrlKey) e.preventDefault();
   }
 
-  function handleContextMenu(e: React.MouseEvent, recordingId: number) {
-    e.preventDefault();
-    if (selectedIds.has(recordingId)) {
-      return new Set(displayedIds.filter((id) => selectedIds.has(id)));
-    }
-    const targets = new Set([recordingId]);
-    setSelectedIds(targets);
-    setAnchorId(recordingId);
-    setSelectedRecordingId(recordingId);
-    return targets;
-  }
-
   function getDragProps(recordingId: number) {
     return {
       draggable: true,
@@ -88,7 +76,6 @@ export function useRecordingSelection(displayedIds: number[]) {
     selectedIds,
     handleClick,
     handleMouseDown,
-    handleContextMenu,
     getDragProps,
   };
 }

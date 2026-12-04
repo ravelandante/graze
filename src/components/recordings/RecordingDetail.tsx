@@ -3,6 +3,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useStore } from "@store";
 import type { Recording, RecordingDetails } from "@types";
 import { CatalogueTextField } from "./CatalogueTextField";
+import { RecordingCollections } from "./RecordingCollections";
 import { RecordingTags } from "./RecordingTags";
 
 const fieldClass =
@@ -90,6 +91,7 @@ export function RecordingDetail({
       )}
       <div className="flex-1 overflow-y-auto px-6 py-4 space-y-6">
         <RecordingTags recording={recording} inputRef={tagInputRef} />
+        <RecordingCollections recordingId={id} />
         <form onSubmit={handleSave} className="space-y-3">
           <div>
             <label htmlFor={`${formId}-title`} className={labelClass}>

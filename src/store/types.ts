@@ -53,10 +53,9 @@ export interface LibrarySlice {
   createCollection: (name: string) => Promise<void>;
   renameCollection: (id: number, name: string) => Promise<void>;
   deleteCollection: (id: number) => Promise<void>;
-  toggleCollectionMembership: (
+  removeRecordingsFromCollection: (
     recordingIds: number[],
     collectionId: number,
-    isMember: boolean,
   ) => Promise<void>;
   addRecordingsToCollection: (
     recordingIds: number[],

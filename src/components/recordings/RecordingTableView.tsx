@@ -15,13 +15,12 @@ import {
   FileExclamationPoint,
   TriangleAlert,
 } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Recording, RecordingColumnVisibility, Scope } from "@types";
 import { isFilterActive } from "@lib/filterColumns";
 import { formatTime } from "@lib/format";
 import { TRASH_NAME } from "@lib/paths";
 import { useStore } from "@store";
-import { RecordingContextMenu } from "./RecordingContextMenu";
 import { useRecordingSelection } from "@hooks/useRecordingSelection";
 
 interface Props {
@@ -233,34 +232,8 @@ export function RecordingTableView({
     else if (bottom > scroller.scrollTop + scroller.clientHeight)
       scroller.scrollTop = bottom - scroller.clientHeight;
   }, [selectedIndex]);
-  const {
-    selectedIds,
-    handleClick,
-    handleMouseDown,
-    handleContextMenu,
-    getDragProps,
-  } = useRecordingSelection(displayedIds);
-
-  const [contextMenu, setContextMenu] = useState<{
-    recordingId: number;
-    targets: Set<number>;
-    x: number;
-    y: number;
-  } | null>(null);
-  const menuRecordingIds = contextMenu
-    ? displayedIds.filter((id) => contextMenu.targets.has(id))
-    : [];
-  const showContextMenu =
-    contextMenu !== null && menuRecordingIds.includes(contextMenu.recordingId);
-
-  useEffect(() => {
-    if (!showContextMenu) setContextMenu(null);
-  }, [showContextMenu]);
-
-  function onContextMenu(e: React.MouseEvent, recordingId: number) {
-    const targets = handleContextMenu(e, recordingId);
-    setContextMenu({ recordingId, targets, x: e.clientX, y: e.clientY });
-  }
+  const { selectedIds, handleClick, handleMouseDown, getDragProps } =
+    useRecordingSelection(displayedIds);
 
   const visibleColumns = table.getVisibleFlatColumns();
   const totalSize = visibleColumns.reduce((sum, c) => sum + c.getSize(), 0);
@@ -468,7 +441,6 @@ export function RecordingTableView({
               style={{ height: ROW_HEIGHT }}
               onMouseDown={handleMouseDown}
               onClick={(e) => handleClick(e, row.original.id)}
-              onContextMenu={(e) => onContextMenu(e, row.original.id)}
               {...getDragProps(row.original.id)}
               className={`border-b border-zinc-800 cursor-pointer select-none ${
                 selectedIds.has(row.original.id)
@@ -499,15 +471,6 @@ export function RecordingTableView({
           )}
         </tbody>
       </table>
-      {contextMenu && showContextMenu && (
-        <RecordingContextMenu
-          recordingId={contextMenu.recordingId}
-          recordingIds={menuRecordingIds}
-          x={contextMenu.x}
-          y={contextMenu.y}
-          onClose={() => setContextMenu(null)}
-        />
-      )}
     </div>
   );
 }

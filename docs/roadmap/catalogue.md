@@ -4,7 +4,7 @@ Milestone in progress. Part of the [redesign](../redesign.md#catalogue).
 
 - [x] [Rebuild the detail panel](#rebuild-the-detail-panel)
 - [x] [Add tags](#add-tags)
-- [ ] [Show collection membership as chips](#show-collection-membership-as-chips)
+- [x] [Show collection membership as chips](#show-collection-membership-as-chips)
 - [ ] [Edit multiple recordings at once](#edit-multiple-recordings-at-once)
 - [ ] [Write metadata into files natively](#write-metadata-into-files-natively)
 - [ ] [Simplify search and filters](#simplify-search-and-filters)
@@ -39,7 +39,7 @@ Tags describe what a sound is. A tag input with autocomplete sits in the detail 
 
 The detail panel shows the recording's collections as removable chips with an add control. The Edit collection submenu is removed from the context menu. Dragging recordings onto a sidebar collection still adds them.
 
-**Verification.** Add and remove memberships from the panel and by dragging.
+**Verification.** In Chromium with a SQLite fixture, added and removed memberships from the panel, checked persistence after reopening the database, and dragged two selected recordings onto a sidebar collection. Verified that removing a chip from within its collection scope removes the recording from that view, and that the recording context menu no longer shows Edit collection.
 
 ## Edit multiple recordings at once
 
