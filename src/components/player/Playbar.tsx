@@ -13,7 +13,7 @@ import { Spectrogram } from "./Spectrogram";
 import { PlayControls } from "./PlayControls";
 import { TrimStrip } from "./TrimStrip";
 import { NormalizeTab } from "./NormalizeTab";
-import type { useTrim } from "@hooks/useTrim";
+import type { TrimRegion, useTrim } from "@hooks/useTrim";
 import type { useTrimAudition } from "@hooks/useTrimAudition";
 import type { Recording } from "@types";
 import { useStore } from "@store";
@@ -58,6 +58,9 @@ export function Playbar({
   );
   const loadPeaks = useStore((s) => s.loadPeaks);
   const selectedId = recording?.id ?? null;
+  const peakVersion = useStore((s) =>
+    selectedId === null ? null : (s.peakVersions.get(selectedId) ?? null),
+  );
   const recordingPresence = recording?.presence;
   const peakError = useStore(
     (s) => selectedId != null && s.peakErrorId === selectedId,
@@ -145,6 +148,8 @@ export function Playbar({
 
   const showTrim = expanded && recordingPresence === "present";
   const trimEditable = showTrim && playbarMode === "waveform";
+  const editTrimPoint = (edge: keyof TrimRegion, time: number) =>
+    trim.setPoint(edge, time, true);
 
   const displayHeight = expanded
     ? (dragHeight ?? waveformHeight)
@@ -279,12 +284,15 @@ export function Playbar({
                     key={trim.recordingKey ?? recording.filePath}
                     height={waveformHeight}
                     peaks={peaks}
+                    filePath={recording.filePath}
+                    fileVersion={peakVersion}
                     duration={recording.durationSeconds ?? undefined}
                     audioEl={audioEl}
                     trimRegion={trim.region}
                     trimEditable={trimEditable}
                     audition={trimAudition.audition}
                     onSetTrimRegion={trim.setRegion}
+                    onEditPoint={editTrimPoint}
                     channelCount={
                       stereo && isStereo ? (recording.channels ?? 1) : 1
                     }
@@ -339,9 +347,11 @@ export function Playbar({
 
       {showTrim && (
         <TrimStrip
+          key={trim.recordingKey}
           region={trim.region}
           disabled={!trimEditable}
           onSetPoint={onSetTrimPoint}
+          onEditPoint={editTrimPoint}
           onClear={() => trim.setRegion(null)}
           onExport={trimRecording}
           isPreviewing={trimAudition.audition?.mode === "preview"}

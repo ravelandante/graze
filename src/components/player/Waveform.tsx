@@ -1,33 +1,48 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import WaveSurfer from "wavesurfer.js";
 import type { TrimAudition } from "@hooks/useTrimAudition";
 import type { TrimRegion } from "@hooks/useTrim";
 import { WaveformTrimRegion } from "./WaveformTrimRegion";
 import { createPlaybackClock } from "@lib/playbackClock";
+import { useWaveformViewport } from "./useWaveformViewport";
+import { ZoomedWaveform } from "./ZoomedWaveform";
 
 interface Props {
   height?: number;
   peaks: number[][];
+  filePath: string;
+  fileVersion: string | null;
   duration?: number;
   audioEl: HTMLAudioElement;
   trimRegion: TrimRegion | null;
   trimEditable: boolean;
   audition: TrimAudition | null;
   onSetTrimRegion: (region: TrimRegion) => void;
+  onEditPoint: (edge: keyof TrimRegion, time: number) => void;
   channelCount?: number;
 }
 
 export function Waveform({
   height = 64,
   peaks,
+  filePath,
+  fileVersion,
   duration,
   audioEl,
   trimRegion,
   trimEditable,
   audition,
   onSetTrimRegion,
+  onEditPoint,
   channelCount = 1,
 }: Props) {
+  const waveformRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const wsRef = useRef<WaveSurfer | null>(null);
   const heightRef = useRef(height);
@@ -124,6 +139,12 @@ export function Waveform({
 
   const trimDuration =
     status === "ready" ? (wsRef.current?.getDuration() ?? 0) : 0;
+  const editable = trimEditable && !audioEl.error;
+  const viewport = useWaveformViewport(waveformRef, trimDuration, editable);
+  const currentTime = useCallback(
+    () => audition?.currentTime() ?? wsRef.current?.getCurrentTime() ?? 0,
+    [audition],
+  );
 
   useLayoutEffect(() => {
     const container = containerRef.current;
@@ -146,7 +167,12 @@ export function Waveform({
   }, [audition, trimDuration]);
 
   return (
-    <div className="relative w-full" style={{ height }}>
+    <div
+      ref={waveformRef}
+      className="relative w-full"
+      style={{ height }}
+      data-waveform-zoomed={viewport ? "" : undefined}
+    >
       {status === "loading" && (
         <div className="absolute inset-0 animate-pulse rounded bg-zinc-800" />
       )}
@@ -163,12 +189,26 @@ export function Waveform({
         className="w-full"
         data-audition={audition ? "" : undefined}
       />
+      {viewport && (
+        <ZoomedWaveform
+          filePath={filePath}
+          version={fileVersion}
+          viewport={viewport}
+          overview={peaks}
+          duration={trimDuration}
+          height={height}
+          channelCount={channelCount}
+          currentTime={currentTime}
+        />
+      )}
       {Number.isFinite(trimDuration) && trimDuration > 0 && (
         <WaveformTrimRegion
           duration={trimDuration}
+          viewport={viewport ?? { start: 0, end: trimDuration }}
           region={trimRegion}
-          editable={trimEditable && !audioEl.error}
+          editable={editable}
           onSetRegion={onSetTrimRegion}
+          onEditPoint={onEditPoint}
           onSeek={(fraction) => wsRef.current?.seekTo(fraction)}
         />
       )}

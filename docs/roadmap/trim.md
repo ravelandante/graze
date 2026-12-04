@@ -7,7 +7,7 @@ Trim has one meaning: cutting the file. While a recording is being trimmed, the 
 - [x] [Prototype the trim strip](#prototype-the-trim-strip)
 - [x] [Set trim points from the keyboard and the waveform](#set-trim-points-from-the-keyboard-and-the-waveform)
 - [x] [Add audition helpers](#add-audition-helpers)
-- [ ] [Add zoom and precise editing](#add-zoom-and-precise-editing)
+- [x] [Add zoom and precise editing](#add-zoom-and-precise-editing)
 - [ ] [Commit trims in place](#commit-trims-in-place)
 - [ ] [Apply fades at cut points](#apply-fades-at-cut-points)
 - [ ] [Keep untrimmed originals when enabled](#keep-untrimmed-originals-when-enabled)
@@ -41,11 +41,11 @@ The three layouts and the chosen refinement are on the local `prototype/trim-str
 
 ## Add zoom and precise editing
 
-- Pinch or `⌘` + scroll zooms the waveform around the pointer.
+- Pinch or `⌘` + scroll zooms the waveform around the pointer. Scroll to pan while zoomed. Close zoom levels render fresh peaks from the visible audio range.
 - Click either timestamp to type a new time in place. Keep the plain-text appearance while editing.
-- Arrow keys nudge the selected edge.
+- Arrow keys nudge the focused timestamp or waveform marker by 1 ms.
 
-**Verification.** Trim a long recording to within a few milliseconds of a transient using zoom and nudging.
+**Verification.** In Chromium, zoomed into a ten-minute WAV fixture and placed a pending trim edge within 1 ms of its transient after a keyboard nudge. Verified timestamp apply and cancel, zoomed seeking, and marker dragging. A Rust fixture test checks that the native range decoder locates the transient in the correct 1 ms bucket.
 
 ## Commit trims in place
 

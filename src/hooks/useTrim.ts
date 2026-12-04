@@ -32,13 +32,18 @@ export function useTrim(audio: HTMLAudioElement, recording: Recording | null) {
   );
 
   const setPoint = useCallback(
-    (edge: keyof TrimRegion, position = audio.currentTime) => {
+    (
+      edge: keyof TrimRegion,
+      position = audio.currentTime,
+      keepOrder = false,
+    ) => {
       const duration = audio.duration;
       if (
         source === null ||
         audio.readyState < HTMLMediaElement.HAVE_METADATA ||
         audio.currentSrc !== audio.src ||
         !Number.isFinite(duration) ||
+        !Number.isFinite(position) ||
         duration <= 0
       ) {
         return;
@@ -52,11 +57,17 @@ export function useTrim(audio: HTMLAudioElement, recording: Recording | null) {
           edge === "start"
             ? (previous?.end ?? duration)
             : (previous?.start ?? 0);
+        const next = keepOrder
+          ? edge === "start"
+            ? { start: Math.min(time, other), end: other }
+            : { start: other, end: Math.max(time, other) }
+          : { start: Math.min(time, other), end: Math.max(time, other) };
+        if (previous?.start === next.start && previous.end === next.end) {
+          return current;
+        }
         return {
           source,
-          regions: [
-            { start: Math.min(time, other), end: Math.max(time, other) },
-          ],
+          regions: [next],
         };
       });
     },

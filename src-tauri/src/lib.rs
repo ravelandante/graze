@@ -9,6 +9,7 @@ mod spectrogram;
 mod trim_preview;
 mod watcher;
 mod wave_tags;
+mod waveform_detail;
 pub use metadata::RecordingMeta;
 
 const NUM_PEAKS: usize = 2000;
@@ -153,6 +154,7 @@ pub fn run() {
             library::trash_recordings,
             audio_export::finish_audio_export,
             compute_peaks,
+            waveform_detail::compute_waveform_detail,
             spectrogram::compute_spectrogram,
             trim_preview::prepare_trim_preview,
             wave_tags::write_wave_tags,

@@ -1,9 +1,10 @@
 use std::fs::File;
+use std::ops::Range;
 use std::path::Path;
 
 use symphonia::core::audio::SampleBuffer;
 use symphonia::core::codecs::DecoderOptions;
-use symphonia::core::formats::FormatOptions;
+use symphonia::core::formats::{FormatOptions, SeekMode, SeekTo};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
@@ -49,6 +50,17 @@ pub fn for_each_packet(
     file: File,
     mut on_samples: impl FnMut(&StreamInfo, &[f32]),
 ) -> Result<(), String> {
+    for_each_packet_in_range(file_path, file, None, |info, _, samples| {
+        on_samples(info, samples);
+    })
+}
+
+pub fn for_each_packet_in_range(
+    file_path: &str,
+    file: File,
+    range: Option<Range<f64>>,
+    mut on_samples: impl FnMut(&StreamInfo, f64, &[f32]),
+) -> Result<(), String> {
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
 
     let mut hint = Hint::new();
@@ -60,7 +72,10 @@ pub fn for_each_packet(
         .format(
             &hint,
             mss,
-            &FormatOptions::default(),
+            &FormatOptions {
+                enable_gapless: range.is_some(),
+                ..Default::default()
+            },
             &MetadataOptions::default(),
         )
         .map_err(|e| format!("unsupported format: {e}"))?;
@@ -75,9 +90,24 @@ pub fn for_each_packet(
 
     let track_id = track.id;
     let frame_count = track.codec_params.n_frames;
+    let time_base = track.codec_params.time_base;
     let mut decoder = symphonia::default::get_codecs()
         .make(&track.codec_params, &DecoderOptions::default())
         .map_err(|e| e.to_string())?;
+
+    if let Some(range) = &range {
+        if range.start > 0.0 {
+            format
+                .seek(
+                    SeekMode::Accurate,
+                    SeekTo::Time {
+                        time: range.start.into(),
+                        track_id: Some(track_id),
+                    },
+                )
+                .map_err(|e| e.to_string())?;
+        }
+    }
 
     let mut sample_buf: Option<SampleBuffer<f32>> = None;
     let mut info: Option<StreamInfo> = None;
@@ -85,11 +115,19 @@ pub fn for_each_packet(
         if packet.track_id() != track_id {
             continue;
         }
+        let start = time_base.map(|base| {
+            let time = base.calc_time(packet.ts());
+            time.seconds as f64 + time.frac
+        });
         let Ok(decoded) = decoder.decode(&packet) else {
             continue;
         };
 
         let spec = *decoded.spec();
+        let start = start.unwrap_or_else(|| packet.ts() as f64 / spec.rate as f64);
+        if range.as_ref().is_some_and(|span| start >= span.end) {
+            break;
+        }
         let count = spec.channels.count();
         let info = info.get_or_insert(StreamInfo {
             channels: count,
@@ -108,7 +146,7 @@ pub fn for_each_packet(
         }
         let buf = sample_buf.as_mut().unwrap();
         buf.copy_interleaved_ref(decoded);
-        on_samples(info, buf.samples());
+        on_samples(info, start, buf.samples());
     }
 
     info.map(|_| ()).ok_or("no decoded audio".into())
