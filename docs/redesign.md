@@ -106,7 +106,7 @@ Carried over from the [audit roadmap](roadmap.md#issues):
 
 ### Organise
 
-- **Status.** In progress. [Track document](roadmap/organise.md)
+- **Status.** Complete. [Track document](roadmap/organise.md)
 - **Scope.** A path template with a live example, a preview-then-apply action for Library recordings, and an opt-in automatic mode.
 
 ### Ingest

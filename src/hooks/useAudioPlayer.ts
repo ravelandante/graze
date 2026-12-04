@@ -36,7 +36,6 @@ export function useAudioPlayer() {
   const requestedId = useRef<number | null>(null);
   const previousSource = useRef<{
     id: number | undefined;
-    path: string;
     wasPlaying: boolean;
   } | null>(null);
 
@@ -96,8 +95,8 @@ export function useAudioPlayer() {
     const previous = previousSource.current;
     const shouldPlay =
       requestedId.current === selectedId ||
-      (previous?.id === selectedId && previous?.path === filePath
-        ? previous?.wasPlaying
+      (previous && previous.id === selectedId
+        ? previous.wasPlaying
         : autoplay.current);
     requestedId.current = null;
     previousSource.current = null;
@@ -111,7 +110,6 @@ export function useAudioPlayer() {
     return () => {
       previousSource.current = {
         id: selectedId,
-        path: filePath,
         wasPlaying: !audio.paused,
       };
       audio.pause();

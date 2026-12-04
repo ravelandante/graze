@@ -35,6 +35,7 @@ enum Part<'a> {
 
 struct Template<'a>(Vec<Vec<Part<'a>>>);
 
+#[derive(Clone, Copy)]
 struct RecordingName<'a> {
     file_name: &'a str,
     original_file_name: &'a str,

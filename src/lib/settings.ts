@@ -8,6 +8,7 @@ type SettingMap = {
   trimFadeMs: number;
   keepTrimOriginals: boolean;
   organiseTemplate: string;
+  autoOrganise: boolean;
 };
 
 export function loadOrganiseTemplate(): string {

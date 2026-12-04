@@ -25,11 +25,26 @@ struct PlannedMove {
     version: String,
 }
 
+#[derive(Deserialize)]
+pub struct OrganiseTarget {
+    id: i64,
+    previous: Option<EditableNameFields>,
+}
+
+#[derive(Deserialize)]
+struct EditableNameFields {
+    title: Option<String>,
+    location: Option<String>,
+    mic: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct MoveIssue {
     path: String,
     error: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    to_path: Option<String>,
 }
 
 #[derive(Default, Serialize)]
@@ -51,7 +66,7 @@ pub async fn preview_organise_moves(
     template: String,
 ) -> Result<OrganisePreview, String> {
     let pool = library_pool(&instances).await?;
-    let (moves, issues) = plan_moves(&pool, template).await?;
+    let (moves, issues) = plan_moves(&pool, template, None).await?;
     Ok(OrganisePreview {
         moves: moves.into_iter().map(|item| item.change).collect(),
         issues,
@@ -69,16 +84,53 @@ pub async fn apply_organise_moves(
     apply_moves(&pool, template, moves, &peak_format_prefix).await
 }
 
+#[tauri::command]
+pub async fn automatically_organise_recordings(
+    instances: tauri::State<'_, DbInstances>,
+    template: String,
+    targets: Vec<OrganiseTarget>,
+    peak_format_prefix: String,
+) -> Result<OrganiseResult, String> {
+    let pool = library_pool(&instances).await?;
+    organise_targets(&pool, template, targets, &peak_format_prefix).await
+}
+
+async fn organise_targets(
+    pool: &SqlitePool,
+    template: String,
+    targets: Vec<OrganiseTarget>,
+    peak_format_prefix: &str,
+) -> Result<OrganiseResult, String> {
+    let (planned, issues) = plan_moves(pool, template, Some(targets)).await?;
+    Ok(apply_plan(pool, planned, peak_format_prefix, issues).await)
+}
+
 async fn plan_moves(
     pool: &SqlitePool,
     template: String,
+    targets: Option<Vec<OrganiseTarget>>,
 ) -> Result<(Vec<PlannedMove>, Vec<MoveIssue>), String> {
+    let targets = targets.map(|targets| {
+        targets
+            .into_iter()
+            .map(|target| (target.id, target.previous))
+            .collect::<HashMap<_, _>>()
+    });
+    let ids = targets
+        .as_ref()
+        .map(|targets| serde_json::json!(targets.keys().copied().collect::<Vec<_>>()).to_string());
     let rows = sqlx::query(&format!(
         "SELECT r.id, f.path AS root, r.file_path, r.file_version, r.status, r.presence,
                 {RECORDING_NAMES}
          FROM recordings r JOIN library_folders f ON f.id = r.library_folder_id
+         WHERE ?1 IS NULL OR r.library_folder_id IN (
+             SELECT library_folder_id FROM recordings
+             WHERE id IN (SELECT value FROM json_each(?1))
+                 AND status = 'library' AND presence = 'present'
+         )
          ORDER BY r.id",
     ))
+    .bind(ids)
     .fetch_all(pool)
     .await
     .map_err(|error| error.to_string())?;
@@ -105,7 +157,27 @@ async fn plan_moves(
             let root: &str = row.get("root");
             let from_path: &str = row.get("file_path");
             let id = row.get("id");
-            let relative = template.render(RecordingName::from_row(row));
+            let previous = if let Some(targets) = &targets {
+                let Some(previous) = targets.get(&id) else {
+                    continue;
+                };
+                previous.as_ref()
+            } else {
+                None
+            };
+            let recording = RecordingName::from_row(row);
+            let relative = template.render(recording);
+            if let Some(previous) = previous {
+                let before = RecordingName {
+                    title: previous.title.as_deref(),
+                    location: previous.location.as_deref(),
+                    mic: previous.mic.as_deref(),
+                    ..recording
+                };
+                if template.render(before) == relative {
+                    continue;
+                }
+            }
             let destination = Path::new(root).join(&relative);
             let plan = (|| {
                 let from = Path::new(from_path);
@@ -169,6 +241,7 @@ async fn plan_moves(
                 Err(error) => issues.push(MoveIssue {
                     path: from_path.to_owned(),
                     error,
+                    to_path: None,
                 }),
             }
         }
@@ -184,22 +257,35 @@ async fn apply_moves(
     reviewed: Vec<OrganiseMove>,
     peak_format_prefix: &str,
 ) -> Result<OrganiseResult, String> {
-    let (planned, _) = plan_moves(pool, template).await?;
+    let (planned, _) = plan_moves(pool, template, None).await?;
     if !planned.iter().map(|item| &item.change).eq(&reviewed) {
         return Err("The proposed moves changed. Review a fresh preview and try again.".into());
     }
 
-    let mut result = OrganiseResult::default();
+    Ok(apply_plan(pool, planned, peak_format_prefix, Vec::new()).await)
+}
+
+async fn apply_plan(
+    pool: &SqlitePool,
+    planned: Vec<PlannedMove>,
+    peak_format_prefix: &str,
+    issues: Vec<MoveIssue>,
+) -> OrganiseResult {
+    let mut result = OrganiseResult {
+        moved: Vec::new(),
+        issues,
+    };
     for item in planned {
         match move_recording(pool, &item, peak_format_prefix).await {
             Ok(()) => result.moved.push(item.change),
             Err(error) => result.issues.push(MoveIssue {
                 path: item.change.from_path,
                 error,
+                to_path: Some(item.change.to_path),
             }),
         }
     }
-    Ok(result)
+    result
 }
 
 async fn move_recording(
@@ -490,7 +576,7 @@ mod tests {
     }
 
     async fn preview(pool: &SqlitePool) -> Vec<OrganiseMove> {
-        let (planned, issues) = plan_moves(pool, TEMPLATE.into()).await.unwrap();
+        let (planned, issues) = plan_moves(pool, TEMPLATE.into(), None).await.unwrap();
         assert!(issues.is_empty(), "{issues:?}");
         planned.into_iter().map(|item| item.change).collect()
     }
@@ -500,6 +586,95 @@ mod tests {
             .fetch_all(pool)
             .await
             .unwrap()
+    }
+
+    #[test]
+    fn automatically_moves_only_the_kept_or_edited_recordings_once() {
+        block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let pool = open_db(dir.path()).await;
+            let root = dir.path().join("library");
+            let folder = add_folder(&pool, &root).await;
+            let from = root.join("inbox.wav");
+            let other = root.join("existing.wav");
+            let id = add_recording(&pool, folder, &from, "inbox", "present", "Waves").await;
+            add_recording(&pool, folder, &other, "library", "present", "Other").await;
+            let kept = || vec![OrganiseTarget { id, previous: None }];
+
+            let run = |targets| organise_targets(&pool, TEMPLATE.into(), targets, PEAK_PREFIX);
+            assert!(run(kept()).await.unwrap().moved.is_empty());
+            assert!(from.is_file());
+            sqlx::query("UPDATE recordings SET status = 'library' WHERE id = ?")
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap();
+            let result = run(kept()).await.unwrap();
+            assert!(result.issues.is_empty(), "{:?}", result.issues);
+            assert_eq!(result.moved.len(), 1);
+            let kept_path = root.join("Nature/Waves.wav");
+            assert!(kept_path.is_file());
+            assert!(run(kept()).await.unwrap().moved.is_empty());
+
+            sqlx::query("UPDATE recordings SET title = 'Surf' WHERE id = ?")
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap();
+            let edit = || {
+                vec![OrganiseTarget {
+                    id,
+                    previous: Some(EditableNameFields {
+                        title: Some("Waves".into()),
+                        location: Some("Nature".into()),
+                        mic: None,
+                    }),
+                }]
+            };
+            let result = run(edit()).await.unwrap();
+            assert_eq!(result.moved.len(), 1);
+            assert!(!kept_path.exists());
+            let edited_path = root.join("Nature/Surf.wav");
+            assert!(edited_path.is_file());
+            assert!(run(edit()).await.unwrap().moved.is_empty());
+            assert!(other.is_file());
+            assert_eq!(
+                paths(&pool).await,
+                [edited_path.to_str().unwrap(), other.to_str().unwrap()]
+            );
+        });
+    }
+
+    #[test]
+    fn changing_an_unused_field_leaves_an_unorganised_file_in_place() {
+        block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let pool = open_db(dir.path()).await;
+            let root = dir.path().join("library");
+            let folder = add_folder(&pool, &root).await;
+            let from = root.join("unorganised.wav");
+            let id = add_recording(&pool, folder, &from, "library", "present", "Waves").await;
+            sqlx::query("UPDATE recordings SET mic = 'XY' WHERE id = ?")
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap();
+            let targets = vec![OrganiseTarget {
+                id,
+                previous: Some(EditableNameFields {
+                    title: Some("Waves".into()),
+                    location: Some("Nature".into()),
+                    mic: None,
+                }),
+            }];
+            let result = organise_targets(&pool, TEMPLATE.into(), targets, PEAK_PREFIX)
+                .await
+                .unwrap();
+            assert!(result.issues.is_empty(), "{:?}", result.issues);
+            assert!(result.moved.is_empty());
+            assert!(from.is_file());
+            assert!(!root.join("Nature").exists());
+        });
     }
 
     #[test]

@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { RecordingDetails } from "@types";
 
 export interface OrganiseMove {
   id: number;
@@ -9,6 +10,12 @@ export interface OrganiseMove {
 interface MoveIssue {
   path: string;
   error: string;
+  toPath?: string;
+}
+
+export interface OrganiseTarget {
+  id: number;
+  previous?: Pick<RecordingDetails, "title" | "location" | "mic">;
 }
 
 export interface OrganisePreview {

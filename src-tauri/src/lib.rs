@@ -162,6 +162,7 @@ pub fn run() {
             organise::preview_organise_template,
             organise::moves::preview_organise_moves,
             organise::moves::apply_organise_moves,
+            organise::moves::automatically_organise_recordings,
             audio_export::finish_audio_export,
             compute_peaks,
             waveform_detail::compute_waveform_detail,

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { loadOrganiseTemplate, saveSetting } from "@lib/settings";
+import { loadOrganiseTemplate, loadSetting, saveSetting } from "@lib/settings";
 import { useStore } from "@store";
 
 type Preview = {
@@ -124,6 +124,23 @@ export function OrganiseTemplateSetting() {
       >
         Save template
       </button>
+      <div className="space-y-1 border-t border-zinc-800 pt-3">
+        <label className="flex items-center justify-between gap-4 text-sm font-semibold text-white">
+          Automatically organise files
+          <input
+            type="checkbox"
+            defaultChecked={loadSetting("autoOrganise", false) === true}
+            aria-describedby="auto-organise-description"
+            onChange={({ currentTarget }) =>
+              saveSetting("autoOrganise", currentTarget.checked)
+            }
+          />
+        </label>
+        <p id="auto-organise-description" className="text-xs text-zinc-400">
+          Use the saved template when you keep a recording or edit its details
+          in a way that changes the path.
+        </p>
+      </div>
     </form>
   );
 }

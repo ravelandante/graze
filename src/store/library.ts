@@ -29,8 +29,8 @@ import {
   type RecordingInsert,
 } from "@lib/db";
 import { normalizeFile, trimFile } from "@lib/audio";
-import { loadSetting } from "@lib/settings";
-import type { OrganiseResult } from "@lib/organise";
+import { loadOrganiseTemplate, loadSetting } from "@lib/settings";
+import type { OrganiseResult, OrganiseTarget } from "@lib/organise";
 import {
   TRASH_NAME,
   findOverlappingFolder,
@@ -338,6 +338,77 @@ const catalogueTimers = new WeakMap<
   StoreApi<AppState>,
   ReturnType<typeof setTimeout>
 >();
+
+async function refreshOrganisedRecordings(
+  store: StoreApi<AppState>,
+  result: OrganiseResult,
+) {
+  if (result.moved.length) {
+    const versionsBefore = new Map(
+      store
+        .getState()
+        .recordings.map(({ id, fileVersion }) => [id, fileVersion]),
+    );
+    try {
+      const updated = await refreshRecordingPaths(
+        store,
+        result.moved.map(({ toPath }) => toPath),
+      );
+      const peakVersions = new Map(store.getState().peakVersions);
+      for (const { id, fileVersion } of updated) {
+        if (fileVersion && peakVersions.get(id) === versionsBefore.get(id)) {
+          peakVersions.set(id, fileVersion);
+        }
+      }
+      store.setState({ peakVersions });
+      await store.getState().startPeakComputation(updated);
+    } catch (error) {
+      store
+        .getState()
+        .reconcileWatchPaths(
+          result.moved.flatMap(({ fromPath, toPath }) => [fromPath, toPath]),
+        );
+      flashStatus(
+        store,
+        `Files moved. Could not refresh the library. ${String(error)}`,
+      );
+    }
+  }
+  const retryPaths = result.issues.flatMap(({ path, toPath }) =>
+    toPath ? [path, toPath] : [],
+  );
+  if (retryPaths.length) store.getState().reconcileWatchPaths(retryPaths);
+}
+
+async function autoOrganiseRecordings(
+  store: StoreApi<AppState>,
+  targets: OrganiseTarget[],
+) {
+  if (!targets.length || loadSetting("autoOrganise", false) !== true) return;
+  try {
+    const result = await invoke<OrganiseResult>(
+      "automatically_organise_recordings",
+      {
+        template: loadOrganiseTemplate(),
+        targets,
+        peakFormatPrefix: PEAK_FORMAT_PREFIX,
+      },
+    );
+    await refreshOrganisedRecordings(store, result);
+    const [first] = result.issues;
+    if (first) {
+      flashStatus(
+        store,
+        `Could not automatically organise ${result.issues.length} file(s). ${first.error}`,
+      );
+    }
+  } catch (error) {
+    flashStatus(
+      store,
+      `Could not automatically organise the recordings. ${String(error)}`,
+    );
+  }
+}
 
 function scheduleCatalogueWrites(store: StoreApi<AppState>) {
   clearTimeout(catalogueTimers.get(store));
@@ -780,6 +851,13 @@ export const createLibrarySlice: StateCreator<
           ),
         }));
         flashStatus(store, `Could not update the recording. ${String(error)}`);
+        return;
+      }
+      if (decision === "keep") {
+        await autoOrganiseRecordings(
+          store,
+          Array.from(next.keys(), (id) => ({ id })),
+        );
       }
     }),
 
@@ -852,47 +930,12 @@ export const createLibrarySlice: StateCreator<
 
   applyOrganiseMoves: (template, moves) =>
     reconcile(store, async () => {
-      const versionsBefore = new Map(
-        get().recordings.map(({ id, fileVersion }) => [id, fileVersion]),
-      );
       const result = await invoke<OrganiseResult>("apply_organise_moves", {
         template,
         moves,
         peakFormatPrefix: PEAK_FORMAT_PREFIX,
       });
-      if (result.moved.length) {
-        const paths = result.moved.map(({ toPath }) => toPath);
-        try {
-          const updated = await refreshRecordingPaths(store, paths);
-          const peakVersions = new Map(get().peakVersions);
-          for (const { id, fileVersion } of updated) {
-            if (
-              fileVersion &&
-              peakVersions.get(id) === versionsBefore.get(id)
-            ) {
-              peakVersions.set(id, fileVersion);
-            }
-          }
-          set({ peakVersions });
-          await get().startPeakComputation(updated);
-        } catch (error) {
-          get().reconcileWatchPaths(
-            result.moved.flatMap(({ fromPath, toPath }) => [fromPath, toPath]),
-          );
-          flashStatus(
-            store,
-            `Files moved. Could not refresh the library. ${String(error)}`,
-          );
-        }
-      }
-      if (result.issues.length) {
-        const failed = new Set(result.issues.map(({ path }) => path));
-        get().reconcileWatchPaths(
-          moves
-            .filter(({ fromPath }) => failed.has(fromPath))
-            .flatMap(({ fromPath, toPath }) => [fromPath, toPath]),
-        );
-      }
+      await refreshOrganisedRecordings(store, result);
       return result;
     }),
 
@@ -989,6 +1032,7 @@ export const createLibrarySlice: StateCreator<
         string | null,
       ][];
       const saved = new Map<number, RecordingDetails>();
+      const organiseTargets: OrganiseTarget[] = [];
       const failures: string[] = [];
       set({ status: "Saving…" });
       for (const recording of recordings) {
@@ -999,6 +1043,15 @@ export const createLibrarySlice: StateCreator<
         try {
           await updateRecording(id, fields);
           saved.set(id, fields);
+          if (
+            recording.status === "library" &&
+            recording.presence === "present" &&
+            (title !== fields.title ||
+              location !== fields.location ||
+              mic !== fields.mic)
+          ) {
+            organiseTargets.push({ id, previous: { title, location, mic } });
+          }
         } catch (error) {
           failures.push(`${recording.fileName}: ${String(error)}`);
         }
@@ -1012,6 +1065,7 @@ export const createLibrarySlice: StateCreator<
         ),
       }));
       if (saved.size) scheduleCatalogueWrites(store);
+      await autoOrganiseRecordings(store, organiseTargets);
       if (failures.length) {
         const summary =
           recordings.length === 1

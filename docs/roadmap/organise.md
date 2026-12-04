@@ -1,10 +1,10 @@
 # Organise
 
-Milestone in progress. Part of the [redesign](../redesign.md#organise).
+Milestone complete. Part of the [redesign](../redesign.md#organise).
 
 - [x] [Add the path template](#add-the-path-template)
 - [x] [Add Organise files with a preview](#add-organise-files-with-a-preview)
-- [ ] [Add automatic organise](#add-automatic-organise)
+- [x] [Add automatic organise](#add-automatic-organise)
 
 ## Add the path template
 
@@ -31,5 +31,7 @@ Open **Organise files…** from the Library toolbar. Graze checks that the revie
 ## Add automatic organise
 
 A setting, off by default, organises a Library recording when it is kept and when a field used by the template changes.
+
+Enable **Automatically organise files** in **Settings → Ingest and Organise**. Graze uses the saved template for available files and reports move failures after saving the Keep decision or catalogue edit.
 
 **Verification.** With the setting off, no file moves. With it on, keeping and editing a recording move it once, and editing a field the template does not use moves nothing.
