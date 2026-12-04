@@ -1,5 +1,22 @@
 use crate::scan::is_in_library;
 use std::path::{Component, Path};
+use unicode_normalization::UnicodeNormalization;
+
+pub(crate) fn path_key(path: &Path) -> String {
+    path.to_string_lossy().to_lowercase().nfc().collect()
+}
+
+pub(crate) fn is_plain_folder(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return false;
+        }
+    }
+    metadata.is_dir()
+}
 
 // Created from Rust so the WebView does not need permission to create directories.
 #[tauri::command]

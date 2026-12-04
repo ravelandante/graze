@@ -1,4 +1,4 @@
-use crate::scan::library_folder_is_online;
+use crate::{library::path_key, scan::library_folder_is_online};
 use sqlx::{Sqlite, Transaction};
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -127,7 +127,7 @@ fn file_is_missing(path: &str) -> bool {
 }
 
 fn renamed_spelling(source: &str, destination: &str) -> bool {
-    if source == destination || !source.eq_ignore_ascii_case(destination) {
+    if source == destination || path_key(Path::new(source)) != path_key(Path::new(destination)) {
         return false;
     }
     // On case-insensitive volumes, stat still succeeds on the old name.

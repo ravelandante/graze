@@ -10,6 +10,10 @@ type SettingMap = {
   organiseTemplate: string;
 };
 
+export function loadOrganiseTemplate(): string {
+  return loadSetting("organiseTemplate", "{year}/{date} {location} – {title}");
+}
+
 export function loadTrimFadeMs(): number {
   const defaultFadeMs = 10;
   const stored = loadSetting("trimFadeMs", defaultFadeMs);

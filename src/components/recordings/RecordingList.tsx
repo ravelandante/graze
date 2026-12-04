@@ -4,6 +4,7 @@ import { FilterMenu } from "./filters/FilterMenu";
 import type { Recording, RecordingColumnVisibility } from "@types";
 import { RecordingTableView } from "./RecordingTableView";
 import { EmptyRejectedButton } from "./EmptyRejectedButton";
+import { OrganiseFilesButton } from "./OrganiseFilesButton";
 import { loadSetting, saveSetting } from "@lib/settings";
 import { FILTER_COLUMNS } from "@lib/filterColumns";
 import { useStore } from "@store";
@@ -27,6 +28,7 @@ export function RecordingList({
   const searchQuery = useStore((s) => s.searchQuery);
   const setSearchQuery = useStore((s) => s.setSearchQuery);
   const isRejected = useStore((s) => s.scope.kind === "rejected");
+  const isLibrary = useStore((s) => s.scope.kind === "library");
   const missingCount = useStore((s) =>
     s.scope.kind === "library"
       ? s.recordings.filter(
@@ -68,6 +70,7 @@ export function RecordingList({
         <FilterMenu />
         <div className="ml-auto flex items-center gap-1">
           {isRejected && <EmptyRejectedButton />}
+          {isLibrary && <OrganiseFilesButton />}
           <ColumnVisibilityMenu
             columns={TABLE_COLUMNS}
             visibility={columnVisibility}

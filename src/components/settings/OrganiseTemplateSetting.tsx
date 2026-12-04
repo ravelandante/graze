@@ -1,9 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { loadSetting, saveSetting } from "@lib/settings";
+import { loadOrganiseTemplate, saveSetting } from "@lib/settings";
 import { useStore } from "@store";
-
-const DEFAULT_TEMPLATE = "{year}/{date} {location} – {title}";
 
 type Preview = {
   template: string;
@@ -11,9 +9,7 @@ type Preview = {
 } & ({ path: string | null } | { error: string });
 
 export function OrganiseTemplateSetting() {
-  const [savedTemplate, setSavedTemplate] = useState(() =>
-    loadSetting("organiseTemplate", DEFAULT_TEMPLATE),
-  );
+  const [savedTemplate, setSavedTemplate] = useState(loadOrganiseTemplate);
   const [draft, setDraft] = useState(savedTemplate);
   const [preview, setPreview] = useState<Preview>();
   const example = useStore(({ recordings, selectedRecordingId }) => {

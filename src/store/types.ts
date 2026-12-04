@@ -1,4 +1,5 @@
 import type { ColumnFilter } from "@lib/filterColumns";
+import type { OrganiseMove, OrganiseResult } from "@lib/organise";
 import type {
   Collection,
   LibraryFolder,
@@ -67,6 +68,10 @@ export interface LibrarySlice {
     decision: TriageDecision,
   ) => Promise<void>;
   emptyRejected: () => Promise<void>;
+  applyOrganiseMoves: (
+    template: string,
+    moves: OrganiseMove[],
+  ) => Promise<OrganiseResult>;
   forgetMissingRecordings: (ids: number[]) => Promise<void>;
   setRecordingsTag: (
     ids: number[],

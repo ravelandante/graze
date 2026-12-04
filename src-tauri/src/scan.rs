@@ -36,18 +36,21 @@ pub fn is_audio_file(path: &Path) -> bool {
 // Recordings only come from library folders. Trims keep untrimmed originals in
 // Originals at a folder root, and they must not reappear as new recordings.
 pub(crate) fn is_in_library(path: &Path, roots: &[String]) -> bool {
-    roots.iter().any(|root| {
-        path.strip_prefix(root).is_ok_and(|rest| {
-            rest.components()
-                .next()
-                .is_none_or(|first| !first.as_os_str().eq_ignore_ascii_case("Originals"))
-                && !rest.components().any(|part| {
-                    part.as_os_str()
-                        .as_encoded_bytes()
-                        .starts_with(ORIGINAL_STAGING_PREFIX.as_bytes())
-                })
+    roots
+        .iter()
+        .any(|root| path.strip_prefix(root).is_ok_and(is_library_path))
+}
+
+pub(crate) fn is_library_path(relative: &Path) -> bool {
+    relative
+        .components()
+        .next()
+        .is_none_or(|first| !first.as_os_str().eq_ignore_ascii_case("Originals"))
+        && !relative.components().any(|part| {
+            part.as_os_str()
+                .as_encoded_bytes()
+                .starts_with(ORIGINAL_STAGING_PREFIX.as_bytes())
         })
-    })
 }
 
 fn audio_paths<'a>(

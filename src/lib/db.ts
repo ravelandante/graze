@@ -10,7 +10,7 @@ import type {
 } from "@types";
 
 let dbReady: Promise<Database> | undefined;
-const PEAK_FORMAT_PREFIX = "2:";
+export const PEAK_FORMAT_PREFIX = "2:";
 
 function getDb(): Promise<Database> {
   return (dbReady ??= invoke<string>("prepare_database")

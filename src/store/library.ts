@@ -24,11 +24,13 @@ import {
   deleteRecordings,
   updateRecording,
   markCatalogueWritten,
+  PEAK_FORMAT_PREFIX,
   type RecordingHash,
   type RecordingInsert,
 } from "@lib/db";
 import { normalizeFile, trimFile } from "@lib/audio";
 import { loadSetting } from "@lib/settings";
+import type { OrganiseResult } from "@lib/organise";
 import {
   TRASH_NAME,
   findOverlappingFolder,
@@ -846,6 +848,52 @@ export const createLibrarySlice: StateCreator<
           ? moved
           : `${moved} ${trashErrors.size} could not be moved.`,
       );
+    }),
+
+  applyOrganiseMoves: (template, moves) =>
+    reconcile(store, async () => {
+      const versionsBefore = new Map(
+        get().recordings.map(({ id, fileVersion }) => [id, fileVersion]),
+      );
+      const result = await invoke<OrganiseResult>("apply_organise_moves", {
+        template,
+        moves,
+        peakFormatPrefix: PEAK_FORMAT_PREFIX,
+      });
+      if (result.moved.length) {
+        const paths = result.moved.map(({ toPath }) => toPath);
+        try {
+          const updated = await refreshRecordingPaths(store, paths);
+          const peakVersions = new Map(get().peakVersions);
+          for (const { id, fileVersion } of updated) {
+            if (
+              fileVersion &&
+              peakVersions.get(id) === versionsBefore.get(id)
+            ) {
+              peakVersions.set(id, fileVersion);
+            }
+          }
+          set({ peakVersions });
+          await get().startPeakComputation(updated);
+        } catch (error) {
+          get().reconcileWatchPaths(
+            result.moved.flatMap(({ fromPath, toPath }) => [fromPath, toPath]),
+          );
+          flashStatus(
+            store,
+            `Files moved. Could not refresh the library. ${String(error)}`,
+          );
+        }
+      }
+      if (result.issues.length) {
+        const failed = new Set(result.issues.map(({ path }) => path));
+        get().reconcileWatchPaths(
+          moves
+            .filter(({ fromPath }) => failed.has(fromPath))
+            .flatMap(({ fromPath, toPath }) => [fromPath, toPath]),
+        );
+      }
+      return result;
     }),
 
   forgetMissingRecordings: (ids) =>

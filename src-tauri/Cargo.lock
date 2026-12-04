@@ -1590,6 +1590,7 @@ dependencies = [
  "notify",
  "quick-xml",
  "rustfft",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
@@ -1605,7 +1606,9 @@ dependencies = [
  "tauri-plugin-window-state",
  "tempfile",
  "trash",
+ "unicode-normalization",
  "walkdir",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -257,7 +257,7 @@ async fn update_recordings_tag(
     Ok(tags)
 }
 
-async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+pub(crate) async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let mut connection = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(true)
@@ -803,8 +803,8 @@ mod tests {
             update_recordings_tag(&pool, &[*id], "Water", true)
                 .await
                 .unwrap();
-            let renamed = library.join("renamed.wav");
-            let recased = library.join("Renamed.wav");
+            let renamed = library.join("rénamed.wav");
+            let recased = library.join("RÉnamed.wav");
             let moved = subfolder.join("take.wav");
             let outside = temp.path().join("off-library.wav");
             let returning = library.join("return.wav");

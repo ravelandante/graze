@@ -1,10 +1,20 @@
-use crate::{database::library_pool, scan::is_in_library};
+use crate::{
+    database::library_pool,
+    library::{is_plain_folder, path_key},
+    scan::is_library_path,
+};
 use chrono::NaiveDate;
 use sqlx::{Row, SqlitePool};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use tauri_plugin_sql::DbInstances;
+
+pub(crate) mod moves;
+
+const RECORDING_NAMES: &str =
+    "r.file_name, COALESCE(r.original_file_name, r.file_name) AS original_file_name,
+     r.recorded_at, r.title, r.location, r.originator, r.mic";
 
 #[derive(Clone, Copy)]
 enum Token {
@@ -33,6 +43,20 @@ struct RecordingName<'a> {
     location: Option<&'a str>,
     device: Option<&'a str>,
     mic: Option<&'a str>,
+}
+
+impl<'a> RecordingName<'a> {
+    fn from_row(row: &'a sqlx::sqlite::SqliteRow) -> Self {
+        Self {
+            file_name: row.get("file_name"),
+            original_file_name: row.get("original_file_name"),
+            recorded_at: row.get("recorded_at"),
+            title: row.get("title"),
+            location: row.get("location"),
+            device: row.get("originator"),
+            mic: row.get("mic"),
+        }
+    }
 }
 
 impl<'a> Template<'a> {
@@ -198,15 +222,23 @@ fn safe_component(value: &str) -> String {
     cleaned
 }
 
-fn available_path(root: &Path, relative: &Path, source: &Path) -> Result<PathBuf, String> {
-    let parent = relative.parent().unwrap();
+fn available_path(
+    root: &Path,
+    relative: &Path,
+    source: &Path,
+    reserved: impl Fn(&Path) -> bool,
+) -> Result<PathBuf, String> {
     let mut folder = root.to_owned();
-    for part in parent {
+    let mut parent_exists = true;
+    for part in relative.parent().unwrap() {
         folder.push(part);
         match fs::symlink_metadata(&folder) {
-            Ok(entry) if entry.is_dir() => {}
+            Ok(entry) if is_plain_folder(&entry) => {}
             Ok(_) => return Err(format!("{} is not a regular folder.", folder.display())),
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(relative.to_owned()),
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                parent_exists = false;
+                break;
+            }
             Err(error) => return Err(error.to_string()),
         }
     }
@@ -218,10 +250,22 @@ fn available_path(root: &Path, relative: &Path, source: &Path) -> Result<PathBuf
         if full_path == source {
             return Ok(candidate);
         }
-        match fs::symlink_metadata(full_path) {
-            Ok(_) => {}
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(candidate),
-            Err(error) => return Err(error.to_string()),
+        if !reserved(&full_path) {
+            if !parent_exists {
+                return Ok(candidate);
+            }
+            match fs::symlink_metadata(&full_path) {
+                Ok(entry)
+                    if entry.is_file()
+                        && is_spelling_change(source, &full_path)
+                            .map_err(|error| error.to_string())? =>
+                {
+                    return Ok(candidate);
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == ErrorKind::NotFound => return Ok(candidate),
+                Err(error) => return Err(error.to_string()),
+            }
         }
         candidate.set_file_name(format!("{stem} ({suffix})"));
         if let Some(extension) = extension {
@@ -232,6 +276,22 @@ fn available_path(root: &Path, relative: &Path, source: &Path) -> Result<PathBuf
         }
     }
     unreachable!()
+}
+
+fn is_spelling_change(source: &Path, destination: &Path) -> std::io::Result<bool> {
+    if source.parent() != destination.parent() || path_key(source) != path_key(destination) {
+        return Ok(false);
+    }
+    let mut found_source = false;
+    for entry in fs::read_dir(destination.parent().unwrap())? {
+        let name = entry?.file_name();
+        if Some(name.as_os_str()) == destination.file_name() {
+            return Ok(false);
+        }
+        found_source |= Some(name.as_os_str()) == source.file_name();
+    }
+    // A case-insensitive volume can resolve the destination even before its spelling changes.
+    Ok(found_source)
 }
 
 #[tauri::command]
@@ -253,13 +313,11 @@ pub(crate) async fn template_example(
     template: String,
     id: i64,
 ) -> Result<Option<String>, String> {
-    let row = sqlx::query(
-        "SELECT f.path AS root, r.file_path, r.file_name, r.presence,
-                COALESCE(r.original_file_name, r.file_name) AS original_file_name,
-                r.recorded_at, r.title, r.location, r.originator, r.mic
+    let row = sqlx::query(&format!(
+        "SELECT f.path AS root, r.file_path, r.presence, {RECORDING_NAMES}
          FROM recordings r JOIN library_folders f ON f.id = r.library_folder_id
          WHERE r.id = ?",
-    )
+    ))
     .bind(id)
     .fetch_optional(pool)
     .await
@@ -272,21 +330,13 @@ pub(crate) async fn template_example(
         let root: String = row.get("root");
         let source: &str = row.get("file_path");
         let presence: &str = row.get("presence");
-        let relative = template.render(RecordingName {
-            file_name: row.get("file_name"),
-            original_file_name: row.get("original_file_name"),
-            recorded_at: row.get("recorded_at"),
-            title: row.get("title"),
-            location: row.get("location"),
-            device: row.get("originator"),
-            mic: row.get("mic"),
-        });
+        let relative = template.render(RecordingName::from_row(&row));
         let root_path = Path::new(&root);
-        if !is_in_library(&root_path.join(&relative), std::slice::from_ref(&root)) {
+        if !is_library_path(&relative) {
             return Err("That path is reserved by Graze.".into());
         }
         let example = if presence == "present" {
-            available_path(root_path, &relative, Path::new(source))?
+            available_path(root_path, &relative, Path::new(source), |_| false)?
         } else {
             relative
         };
@@ -421,11 +471,11 @@ mod tests {
         }
         let relative = Path::new("2026/Waves.WAV");
         assert_eq!(
-            available_path(root.path(), relative, Path::new("elsewhere")).unwrap(),
+            available_path(root.path(), relative, Path::new("elsewhere"), |_| false).unwrap(),
             Path::new("2026/Waves (4).WAV")
         );
         assert_eq!(
-            available_path(root.path(), relative, &source).unwrap(),
+            available_path(root.path(), relative, &source, |_| false).unwrap(),
             Path::new("2026/Waves (3).WAV")
         );
     }
