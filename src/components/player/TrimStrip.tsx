@@ -5,12 +5,26 @@ interface Props {
   onSetPoint: (edge: keyof TrimRegion) => void;
   onClear: () => void;
   onExport: (start: number, end: number) => void;
+  isPreviewing: boolean;
+  isLoopingRegion: boolean;
+  onPreview: () => void;
+  onToggleRegionLoop: () => void;
 }
 
 const buttonClass =
   "rounded border border-zinc-800 px-2 py-1 text-zinc-300 hover:border-zinc-600 hover:text-white disabled:opacity-40";
 
-export function TrimStrip({ region, onSetPoint, onClear, onExport }: Props) {
+export function TrimStrip({
+  region,
+  onSetPoint,
+  onClear,
+  onExport,
+  isPreviewing,
+  isLoopingRegion,
+  onPreview,
+  onToggleRegionLoop,
+}: Props) {
+  const canAudition = region !== null && region.end > region.start;
   return (
     <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-zinc-800 px-3 py-1 text-xs">
       {(["start", "end"] as const).map((edge) => {
@@ -33,6 +47,24 @@ export function TrimStrip({ region, onSetPoint, onClear, onExport }: Props) {
         );
       })}
       <div className="ml-auto flex gap-1.5">
+        <button
+          type="button"
+          className={buttonClass}
+          disabled={!canAudition}
+          onClick={onPreview}
+        >
+          {isPreviewing ? "Stop preview" : "Preview"}
+        </button>
+        <button
+          type="button"
+          className={`${buttonClass} aria-pressed:border-amber-400 aria-pressed:text-amber-300`}
+          disabled={!canAudition}
+          aria-pressed={isLoopingRegion}
+          title="Loop region (L)"
+          onClick={onToggleRegionLoop}
+        >
+          Loop region
+        </button>
         <button
           type="button"
           className={buttonClass}

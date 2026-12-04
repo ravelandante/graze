@@ -22,7 +22,7 @@
       "csp": null,
       "assetProtocol": {
         "enable": true,
-        "scope": ["$HOME/**", "/Volumes/**"]
+        "scope": ["$HOME/**", "/Volumes/**", "$APPCACHE/trim-previews/**"]
       }
     }
   },

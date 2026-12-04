@@ -25,6 +25,8 @@ import { FirstRunSetup } from "@components/setup/FirstRunSetup";
 import { SettingsModal } from "@components/settings/SettingsModal";
 import { useAudioPlayer } from "./hooks/useAudioPlayer";
 import { useTriageKeys } from "./hooks/useTriageKeys";
+import { useTrim } from "./hooks/useTrim";
+import { useTrimAudition } from "./hooks/useTrimAudition";
 
 export default function App() {
   const recordings = useStore((s) => s.recordings);
@@ -127,6 +129,7 @@ export default function App() {
   ]);
 
   const {
+    selected: playingRecording,
     isPlaying,
     isLooping,
     isAutoplay,
@@ -139,6 +142,18 @@ export default function App() {
     audioEl,
   } = useAudioPlayer();
 
+  const trim = useTrim(audioEl, playingRecording ?? null);
+  const audition = useTrimAudition(
+    audioEl,
+    playingRecording?.filePath ?? null,
+    trim.recordingKey,
+    trim.region,
+  );
+  const stopAudition = audition.stop;
+  const toggleTransport = useCallback(() => {
+    if (!stopAudition()) togglePlay();
+  }, [stopAudition, togglePlay]);
+
   const displayedIds = useRef<number[]>([]);
   const handleDisplayedIdsChange = useCallback(
     (ids: number[]) => {
@@ -147,7 +162,7 @@ export default function App() {
     },
     [setPlaybackQueue],
   );
-  useTriageKeys(displayedIds, togglePlay);
+  useTriageKeys(displayedIds, toggleTransport);
 
   if (needsSetup) return <FirstRunSetup />;
 
@@ -240,12 +255,18 @@ export default function App() {
         </div>
       )}
       <Playbar
+        recording={playingRecording ?? null}
+        trim={trim}
+        trimAudition={audition}
         audioEl={audioEl}
         isPlaying={isPlaying}
         isLooping={isLooping}
         isAutoplay={isAutoplay}
-        onTogglePlay={togglePlay}
-        onStop={stop}
+        onTogglePlay={toggleTransport}
+        onStop={() => {
+          stopAudition();
+          stop();
+        }}
         onNext={playNext}
         onToggleLoop={toggleLoop}
         onToggleAutoplay={toggleAutoplay}

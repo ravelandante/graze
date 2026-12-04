@@ -6,7 +6,7 @@ Trim has one meaning: cutting the file. While a recording is being trimmed, the 
 
 - [x] [Prototype the trim strip](#prototype-the-trim-strip)
 - [x] [Set trim points from the keyboard and the waveform](#set-trim-points-from-the-keyboard-and-the-waveform)
-- [ ] [Add audition helpers](#add-audition-helpers)
+- [x] [Add audition helpers](#add-audition-helpers)
 - [ ] [Add zoom and precise editing](#add-zoom-and-precise-editing)
 - [ ] [Commit trims in place](#commit-trims-in-place)
 - [ ] [Apply fades at cut points](#apply-fades-at-cut-points)
@@ -32,10 +32,11 @@ The three layouts and the chosen refinement are on the local `prototype/trim-str
 
 ## Add audition helpers
 
-- `L` loops the region.
+- **Preview** plays once from the in point to the out point, with 10 ms fades shortened for very short regions.
+- **Loop region** or `L` toggles repeating the selected region.
 - `Shift+I` and `Shift+O` jump to the in and out points and play a short preview around the cut.
 
-**Verification.** The loop and both jumps play the expected spans, including regions near the start and end of the file.
+**Verification.** Checked the preview boundaries and fade envelope on a PCM fixture. Checked looping, both shortcut spans near the file boundaries, and cancellation and cleanup in the browser.
 
 ## Add zoom and precise editing
 

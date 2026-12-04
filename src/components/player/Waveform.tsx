@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import WaveSurfer from "wavesurfer.js";
+import type { TrimAudition } from "@hooks/useTrimAudition";
 import type { TrimRegion } from "@hooks/useTrim";
 import { WaveformTrimRegion } from "./WaveformTrimRegion";
 import { createPlaybackClock } from "@lib/playbackClock";
@@ -11,6 +12,7 @@ interface Props {
   audioEl: HTMLAudioElement;
   trimRegion: TrimRegion | null;
   trimEditable: boolean;
+  audition: TrimAudition | null;
   onSetTrimRegion: (region: TrimRegion) => void;
   channelCount?: number;
 }
@@ -22,6 +24,7 @@ export function Waveform({
   audioEl,
   trimRegion,
   trimEditable,
+  audition,
   onSetTrimRegion,
   channelCount = 1,
 }: Props) {
@@ -135,12 +138,16 @@ export function Waveform({
           Waveform unavailable
         </p>
       )}
-      <div ref={containerRef} className="w-full" />
+      <div
+        ref={containerRef}
+        className={audition ? "w-full [&_::part(cursor)]:invisible" : "w-full"}
+      />
       {Number.isFinite(trimDuration) && trimDuration > 0 && (
         <WaveformTrimRegion
           duration={trimDuration}
           region={trimRegion}
           editable={trimEditable && !audioEl.error}
+          audition={audition}
           onSetRegion={onSetTrimRegion}
           onSeek={(fraction) => wsRef.current?.seekTo(fraction)}
         />

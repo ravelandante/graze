@@ -6,6 +6,7 @@ mod library;
 mod metadata;
 mod scan;
 mod spectrogram;
+mod trim_preview;
 mod watcher;
 mod wave_tags;
 pub use metadata::RecordingMeta;
@@ -153,6 +154,7 @@ pub fn run() {
             audio_export::finish_audio_export,
             compute_peaks,
             spectrogram::compute_spectrogram,
+            trim_preview::prepare_trim_preview,
             wave_tags::write_wave_tags,
             scan::scan_recordings,
             scan::file_versions,

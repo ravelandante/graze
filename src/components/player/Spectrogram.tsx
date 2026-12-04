@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Recording } from "@types";
+import type { TrimAudition } from "@hooks/useTrimAudition";
 import { useSpectrogram } from "@hooks/useSpectrogram";
 import { createPlaybackClock } from "@lib/playbackClock";
 import { ROSEUS } from "@lib/roseus";
@@ -9,9 +10,10 @@ interface Props {
   recording: Recording;
   height: number;
   audioEl: HTMLAudioElement;
+  audition: TrimAudition | null;
 }
 
-export function Spectrogram({ recording, height, audioEl }: Props) {
+export function Spectrogram({ recording, height, audioEl, audition }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
   const audioElRef = useRef(audioEl);
@@ -46,13 +48,17 @@ export function Spectrogram({ recording, height, audioEl }: Props) {
   // Moved per frame outside React, and through the same smoothed clock as the
   // waveform playhead so both views move alike.
   useEffect(() => {
-    const clock = createPlaybackClock(audioEl);
+    const player = audition?.player ?? audioEl;
+    const clock = createPlaybackClock(player);
     let frame = 0;
     function draw() {
       const cursor = cursorRef.current;
       if (!cursor || !Number.isFinite(audioEl.duration) || !audioEl.duration)
         return;
-      cursor.style.left = `${(clock.currentTime() / audioEl.duration) * 100}%`;
+      const time = audition
+        ? Math.min(audition.span.end, audition.span.start + clock.currentTime())
+        : clock.currentTime();
+      cursor.style.left = `${(time / audioEl.duration) * 100}%`;
     }
     function tick() {
       draw();
@@ -67,19 +73,19 @@ export function Spectrogram({ recording, height, audioEl }: Props) {
       draw();
     }
     const stillEvents = ["seeked", "timeupdate", "durationchange"];
-    audioEl.addEventListener("play", start);
-    for (const event of stillEvents) audioEl.addEventListener(event, draw);
-    audioEl.addEventListener("pause", stop);
-    if (audioEl.paused) draw();
+    player.addEventListener("play", start);
+    for (const event of stillEvents) player.addEventListener(event, draw);
+    player.addEventListener("pause", stop);
+    if (player.paused) draw();
     else start();
     return () => {
       cancelAnimationFrame(frame);
-      audioEl.removeEventListener("play", start);
-      for (const event of stillEvents) audioEl.removeEventListener(event, draw);
-      audioEl.removeEventListener("pause", stop);
+      player.removeEventListener("play", start);
+      for (const event of stillEvents) player.removeEventListener(event, draw);
+      player.removeEventListener("pause", stop);
       clock.dispose();
     };
-  }, [audioEl]);
+  }, [audioEl, audition]);
 
   function handleClick(e: React.MouseEvent) {
     const rect = e.currentTarget.getBoundingClientRect();

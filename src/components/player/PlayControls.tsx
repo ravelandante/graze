@@ -9,10 +9,12 @@ import {
 import type { Recording } from "@types";
 import { formatTime } from "@lib/format";
 import { useAudioTime } from "@hooks/useAudioTime";
+import type { TrimAudition } from "@hooks/useTrimAudition";
 
 interface Props {
   recording: Recording | null;
   audioEl: HTMLAudioElement;
+  audition: TrimAudition | null;
   isPlaying: boolean;
   isLooping: boolean;
   isAutoplay: boolean;
@@ -26,6 +28,7 @@ interface Props {
 export function PlayControls({
   recording,
   audioEl,
+  audition,
   isPlaying,
   isLooping,
   isAutoplay,
@@ -35,7 +38,8 @@ export function PlayControls({
   onToggleLoop,
   onToggleAutoplay,
 }: Props) {
-  const currentTime = useAudioTime(audioEl);
+  const elapsed = useAudioTime(audition?.player ?? audioEl);
+  const currentTime = elapsed + (audition?.span.start ?? 0);
   return (
     <div className="h-12 flex items-center px-4 gap-4 border-t border-zinc-800">
       {/* Track info + timer */}

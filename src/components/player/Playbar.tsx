@@ -13,10 +13,15 @@ import { Spectrogram } from "./Spectrogram";
 import { PlayControls } from "./PlayControls";
 import { TrimStrip } from "./TrimStrip";
 import { NormalizeTab } from "./NormalizeTab";
-import { useTrim } from "@hooks/useTrim";
+import type { useTrim } from "@hooks/useTrim";
+import type { useTrimAudition } from "@hooks/useTrimAudition";
+import type { Recording } from "@types";
 import { useStore } from "@store";
 
 interface Props {
+  recording: Recording | null;
+  trim: ReturnType<typeof useTrim>;
+  trimAudition: ReturnType<typeof useTrimAudition>;
   audioEl: HTMLAudioElement;
   isPlaying: boolean;
   isLooping: boolean;
@@ -31,6 +36,9 @@ interface Props {
 const COMPACT_HEIGHT = 32;
 
 export function Playbar({
+  recording,
+  trim,
+  trimAudition,
   audioEl,
   isPlaying,
   isLooping,
@@ -41,9 +49,6 @@ export function Playbar({
   onToggleLoop,
   onToggleAutoplay,
 }: Props) {
-  const recording = useStore(
-    (s) => s.recordings.find((r) => r.id === s.selectedRecordingId) ?? null,
-  );
   const peaks = useStore((s) =>
     s.selectedRecordingId != null && s.selectedRecordingId === s.verifiedPeakId
       ? (s.peaksCache.get(s.selectedRecordingId) ?? undefined)
@@ -136,7 +141,6 @@ export function Playbar({
     document.addEventListener("mouseup", onMouseUp);
   }
 
-  const trim = useTrim(audioEl, recording);
   const showTrim =
     expanded && playbarMode === "waveform" && recordingPresence === "present";
 
@@ -277,6 +281,7 @@ export function Playbar({
                     audioEl={audioEl}
                     trimRegion={trim.region}
                     trimEditable={showTrim}
+                    audition={trimAudition.audition}
                     onSetTrimRegion={trim.setRegion}
                     channelCount={
                       stereo && isStereo ? (recording.channels ?? 1) : 1
@@ -315,6 +320,7 @@ export function Playbar({
                   recording={recording}
                   height={displayHeight}
                   audioEl={audioEl}
+                  audition={trimAudition.audition}
                 />
               </div>
             )}
@@ -335,13 +341,24 @@ export function Playbar({
           onSetPoint={trim.setPoint}
           onClear={() => trim.setRegion(null)}
           onExport={trimRecording}
+          isPreviewing={trimAudition.audition?.mode === "preview"}
+          isLoopingRegion={trimAudition.audition?.mode === "loop"}
+          onPreview={() => trimAudition.toggle("preview")}
+          onToggleRegionLoop={() => trimAudition.toggle("loop")}
         />
+      )}
+
+      {trimAudition.error && (
+        <p role="status" className="px-3 py-1 text-xs text-red-300">
+          {trimAudition.error}
+        </p>
       )}
 
       <PlayControls
         recording={recording}
         audioEl={audioEl}
-        isPlaying={isPlaying}
+        audition={trimAudition.audition}
+        isPlaying={isPlaying || trimAudition.audition !== null}
         isLooping={isLooping}
         isAutoplay={isAutoplay}
         onTogglePlay={onTogglePlay}

@@ -126,6 +126,7 @@ export function useAudioPlayer() {
   }
 
   return {
+    selected,
     isPlaying,
     isLooping,
     isAutoplay,
