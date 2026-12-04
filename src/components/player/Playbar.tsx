@@ -143,8 +143,8 @@ export function Playbar({
     document.addEventListener("mouseup", onMouseUp);
   }
 
-  const showTrim =
-    expanded && playbarMode === "waveform" && recordingPresence === "present";
+  const showTrim = expanded && recordingPresence === "present";
+  const trimEditable = showTrim && playbarMode === "waveform";
 
   const displayHeight = expanded
     ? (dragHeight ?? waveformHeight)
@@ -282,7 +282,7 @@ export function Playbar({
                     duration={recording.durationSeconds ?? undefined}
                     audioEl={audioEl}
                     trimRegion={trim.region}
-                    trimEditable={showTrim}
+                    trimEditable={trimEditable}
                     audition={trimAudition.audition}
                     onSetTrimRegion={trim.setRegion}
                     channelCount={
@@ -340,6 +340,7 @@ export function Playbar({
       {showTrim && (
         <TrimStrip
           region={trim.region}
+          disabled={!trimEditable}
           onSetPoint={onSetTrimPoint}
           onClear={() => trim.setRegion(null)}
           onExport={trimRecording}

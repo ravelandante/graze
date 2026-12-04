@@ -2,6 +2,7 @@ import type { TrimRegion } from "@hooks/useTrim";
 
 interface Props {
   region: TrimRegion | null;
+  disabled: boolean;
   onSetPoint: (edge: keyof TrimRegion) => void;
   onClear: () => void;
   onExport: (start: number, end: number) => void;
@@ -14,6 +15,7 @@ const buttonClass =
 
 export function TrimStrip({
   region,
+  disabled,
   onSetPoint,
   onClear,
   onExport,
@@ -22,7 +24,11 @@ export function TrimStrip({
 }: Props) {
   const canAudition = region !== null && region.end > region.start;
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-zinc-800 px-3 py-1 text-xs">
+    <fieldset
+      aria-label="Trim"
+      disabled={disabled}
+      className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1 border-t border-zinc-800 px-3 py-1 text-xs"
+    >
       {(["start", "end"] as const).map((edge) => {
         const label = edge === "start" ? "In" : "Out";
         const key = edge === "start" ? "I" : "O";
@@ -70,6 +76,6 @@ export function TrimStrip({
           Clear
         </button>
       </div>
-    </div>
+    </fieldset>
   );
 }

@@ -14,7 +14,7 @@ Trim has one meaning: cutting the file. While a recording is being trimmed, the 
 
 ## Prototype the trim strip
 
-Use layout A, a compact strip attached to the bottom of the waveform. The in and out controls sit on one row with their timestamps. Preview and Clear sit at the trailing end. Loop stays in the bottom-right playback controls.
+Use layout A, a compact strip attached to the bottom of the waveform. The in and out controls sit on one row with their timestamps. Preview and Clear sit at the trailing end. Loop stays in the bottom-right playback controls. The trim strip stays visible with its controls disabled in the spectrogram view, so switching views preserves the playbar height.
 
 The timestamps look like plain text. Click a value and type to edit it in place. Enter or leaving the timestamp applies the edit, and Escape cancels it.
 
@@ -25,7 +25,7 @@ The three layouts and the chosen refinement are on the local `prototype/trim-str
 ## Set trim points from the keyboard and the waveform
 
 - `I` and `O` set the in and out points at the playhead.
-- Dragging across empty waveform creates a region. Dragging an edge adjusts it. Clicking still seeks.
+- Dragging across empty waveform creates a region. Dragging an edge adjusts it. The marker line aligns with the region at the start and end of the waveform. Clicking still seeks.
 - The region model holds a list of regions with one used for now, so that splitting into takes can extend it later.
 
 **Verification.** Set points while playing, while paused, and in reverse order. Clicking without dragging seeks and leaves the region unchanged.

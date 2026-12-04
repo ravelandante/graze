@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent } from "react";
+import { Fragment, useRef, useState, type PointerEvent } from "react";
 import type { TrimRegion } from "@hooks/useTrim";
 
 type Gesture = {
@@ -118,18 +118,26 @@ export function WaveformTrimRegion({
               right: `${100 - (visible.end / duration) * 100}%`,
             }}
           />
-          {(["start", "end"] as const).map((edge) => (
-            <div
-              key={edge}
-              data-trim-edge={edge}
-              className="absolute inset-y-0 grid w-3 cursor-ew-resize"
-              style={{
-                left: `clamp(0px, calc(${(visible[edge] / duration) * 100}% - 6px), calc(100% - 12px))`,
-              }}
-            >
-              <div className="w-px justify-self-center bg-amber-400" />
-            </div>
-          ))}
+          {(["start", "end"] as const).map((edge) => {
+            const position = `${(visible[edge] / duration) * 100}%`;
+            return (
+              <Fragment key={edge}>
+                <div
+                  data-trim-edge={edge}
+                  className="absolute inset-y-0 w-3 cursor-ew-resize"
+                  style={{
+                    left: `clamp(0px, calc(${position} - 6px), calc(100% - 12px))`,
+                  }}
+                />
+                <div
+                  className="pointer-events-none absolute inset-y-0 w-px bg-amber-400"
+                  style={{
+                    left: `clamp(0px, calc(${position} - 0.5px), calc(100% - 1px))`,
+                  }}
+                />
+              </Fragment>
+            );
+          })}
         </>
       )}
     </div>
