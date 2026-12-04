@@ -21,7 +21,7 @@ export interface Recording {
   timeReference: number | null; // sample offset from midnight
   bwfDescription: string | null;
   // Derived
-  recordedAt: string | null; // ISO string derived from timeReference + date
+  recordedAt: string | null; // BWF date/time or file creation time in UTC
   durationSeconds: number | null;
   sampleRate: number | null;
   bitDepth: number | null;
@@ -33,6 +33,11 @@ export interface Recording {
   status: RecordingStatus;
   presence: RecordingPresence;
 }
+
+export type RecordingDetails = Pick<
+  Recording,
+  "title" | "notes" | "location" | "mic" | "perspective"
+>;
 
 export type RecordingColumn = keyof Recording;
 export type RecordingColumnVisibility = Partial<

@@ -5,6 +5,7 @@ import type {
   Collection,
   LibraryFolder,
   Recording,
+  RecordingDetails,
   RecordingPresence,
   RecordingStatus,
 } from "@types";
@@ -126,14 +127,20 @@ export async function upsertRecordings(
 
 export async function updateRecording(
   id: number,
-  fields: { title: string | null; notes: string | null },
+  fields: RecordingDetails,
 ): Promise<void> {
   const d = await getDb();
-  await d.execute("UPDATE recordings SET title=?, notes=? WHERE id=?", [
-    fields.title,
-    fields.notes,
-    id,
-  ]);
+  await d.execute(
+    "UPDATE recordings SET title=?, notes=?, location=?, mic=?, perspective=? WHERE id=?",
+    [
+      fields.title,
+      fields.notes,
+      fields.location,
+      fields.mic,
+      fields.perspective,
+      id,
+    ],
+  );
 }
 
 export async function fetchCollections(): Promise<Collection[]> {

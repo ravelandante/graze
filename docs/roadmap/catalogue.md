@@ -1,8 +1,8 @@
 # Catalogue
 
-Milestone not started. Part of the [redesign](../redesign.md#catalogue).
+Milestone in progress. Part of the [redesign](../redesign.md#catalogue).
 
-- [ ] [Rebuild the detail panel](#rebuild-the-detail-panel)
+- [x] [Rebuild the detail panel](#rebuild-the-detail-panel)
 - [ ] [Add tags](#add-tags)
 - [ ] [Show collection membership as chips](#show-collection-membership-as-chips)
 - [ ] [Edit multiple recordings at once](#edit-multiple-recordings-at-once)
@@ -16,7 +16,7 @@ The detail panel is the one place where metadata is edited.
 | Field | Editable | Notes |
 | --- | --- | --- |
 | Title | Yes | |
-| Tags | Yes | |
+| Tags | Yes | See [Add tags](#add-tags). |
 | Notes | Yes | Replaces Comment. |
 | Location | Yes | Free text with autocomplete from earlier values. |
 | Mic | Yes | Free text with autocomplete from earlier values. |
@@ -27,7 +27,7 @@ The detail panel is the one place where metadata is edited.
 
 Artist, originator reference, and BWF description are no longer shown.
 
-**Verification.** Every editable field saves and survives a restart. Autocomplete offers earlier Location and Mic values.
+**Verification.** In Chromium with a SQLite fixture, saved Title, Notes, Location, Mic, and Perspective, reopened the database, and checked all five values after reload. Checked that another recording offers the saved Location and Mic values and that File info starts collapsed. A Rust scan test covers backfilling Recorded at from file creation time.
 
 ## Add tags
 

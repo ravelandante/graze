@@ -56,6 +56,7 @@ fn audio_paths<'a>(
 pub struct KnownRecording {
     file_version: Option<String>,
     missing: bool,
+    needs_recorded_at: bool,
 }
 
 #[derive(Default, serde::Serialize)]
@@ -113,7 +114,9 @@ fn inspect_recordings(
 
         let version = file_version::from_metadata(&metadata);
         let stored = prior.and_then(|row| row.file_version.as_ref());
-        if stored.is_none() || stored != version.as_ref() {
+        let needs_recorded_at =
+            prior.is_some_and(|row| row.needs_recorded_at) && metadata.created().is_ok();
+        if stored.is_none() || stored != version.as_ref() || needs_recorded_at {
             if let Ok(recording) = extract_metadata_sync(&path) {
                 changes.recordings.push(recording);
                 continue;
@@ -177,6 +180,7 @@ mod tests {
                 KnownRecording {
                     file_version: version.clone(),
                     missing: false,
+                    needs_recorded_at: false,
                 },
             )])
         };
@@ -195,6 +199,42 @@ mod tests {
         assert_eq!(changed.recordings[0].file_path, known_path);
         assert_eq!(changed.recordings[0].file_size_bytes, Some(48));
         assert_ne!(Some(&changed.recordings[0].file_version), version.as_ref());
+    }
+
+    #[test]
+    fn backfills_creation_time_for_unchanged_recordings_without_a_date() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("take.wav");
+        fs::write(&path, WAV).unwrap();
+        let Ok(created) = fs::metadata(&path).unwrap().created() else {
+            return;
+        };
+        let version = file_version::for_path(&path);
+
+        let changes = inspect_recordings(
+            vec![],
+            &[folder.path().to_str().unwrap().to_owned()],
+            HashMap::from([(
+                path.to_str().unwrap().to_owned(),
+                KnownRecording {
+                    file_version: version.clone(),
+                    missing: false,
+                    needs_recorded_at: true,
+                },
+            )]),
+        );
+
+        let [recording] = changes.recordings.as_slice() else {
+            panic!("Expected the unchanged recording to get a date");
+        };
+        let recorded_at =
+            chrono::DateTime::parse_from_rfc3339(recording.recorded_at.as_deref().unwrap())
+                .unwrap();
+        assert_eq!(
+            recorded_at.timestamp(),
+            chrono::DateTime::<chrono::Utc>::from(created).timestamp()
+        );
+        assert_eq!(Some(&recording.file_version), version.as_ref());
     }
 
     #[test]
@@ -217,6 +257,7 @@ mod tests {
                 KnownRecording {
                     file_version: None,
                     missing: false,
+                    needs_recorded_at: false,
                 },
             )]),
         );
@@ -254,6 +295,7 @@ mod tests {
                 KnownRecording {
                     file_version: None,
                     missing: false,
+                    needs_recorded_at: false,
                 },
             )]),
         );

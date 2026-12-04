@@ -3,6 +3,7 @@ import type {
   Collection,
   LibraryFolder,
   Recording,
+  RecordingDetails,
   RecordingStatus,
   Scope,
 } from "@types";
@@ -66,7 +67,10 @@ export interface LibrarySlice {
     status: RecordingStatus,
   ) => Promise<void>;
   emptyRejected: () => Promise<void>;
-  saveRecording: (updates: Partial<Recording>) => Promise<boolean>;
+  saveRecording: (
+    id: number,
+    updates: Partial<RecordingDetails>,
+  ) => Promise<boolean>;
   normalizeRecording: () => Promise<void>;
   trimmingRecordingId: number | null;
   trimRecording: (

@@ -1,6 +1,20 @@
-import { useState } from "react";
+import { type FormEvent, useId, useMemo, useState } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useStore } from "@store";
+import type { Recording, RecordingDetails } from "@types";
+
+const fieldClass =
+  "w-full bg-zinc-800 text-sm text-white px-3 py-2 rounded focus:outline-none focus:ring-1 focus:ring-zinc-500";
+const labelClass = "block text-xs text-zinc-400 mb-1";
+const metadataGrid = "grid w-full grid-cols-[max-content_minmax(0,1fr)]";
+const perspectives = ["close", "medium", "distant", "interior", "exterior"];
+
+function suggestions(recordings: Recording[], field: "location" | "mic") {
+  const values = recordings
+    .map((recording) => recording[field])
+    .filter((value): value is string => Boolean(value));
+  return [...new Set(values)].sort((a, b) => a.localeCompare(b));
+}
 
 function MetaRow({
   label,
@@ -30,21 +44,35 @@ export function RecordingDetail() {
   );
   const saveRecording = useStore((s) => s.saveRecording);
 
-  const [title, setTitle] = useState(recording?.title ?? "");
-  const [notes, setNotes] = useState(recording?.notes ?? "");
-  const [dirty, setDirty] = useState(false);
+  const recordings = useStore((s) => s.recordings);
+  const formId = useId();
+  const [draft, setDraft] = useState<Partial<RecordingDetails>>({});
   const [saving, setSaving] = useState(false);
+  const locations = useMemo(
+    () => suggestions(recordings, "location"),
+    [recordings],
+  );
+  const mics = useMemo(() => suggestions(recordings, "mic"), [recordings]);
 
   if (!recording) return null;
 
-  async function handleSave() {
+  const { id } = recording;
+  const fields = { ...recording, ...draft };
+  const dirty = Object.entries(draft).some(
+    ([field, value]) => recording[field as keyof RecordingDetails] !== value,
+  );
+
+  function edit(field: keyof RecordingDetails, value: string) {
+    setDraft((current) => ({ ...current, [field]: value || null }));
+  }
+
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!dirty || saving) return;
     setSaving(true);
-    const saved = await saveRecording({
-      title: title || null,
-      notes: notes || null,
-    });
+    const saved = await saveRecording(id, draft);
+    if (saved) setDraft({});
     setSaving(false);
-    if (saved) setDirty(false);
   }
 
   return (
@@ -55,57 +83,103 @@ export function RecordingDetail() {
         </div>
       )}
       <div className="flex-1 overflow-y-auto px-6 py-4 space-y-6">
-        <section>
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-3">
-            Tags
-          </h3>
-          <div className="space-y-3">
-            <div>
-              <label className="block text-xs text-zinc-400 mb-1">Title</label>
+        <form onSubmit={handleSave} className="space-y-3">
+          <div>
+            <label htmlFor={`${formId}-title`} className={labelClass}>
+              Title
+            </label>
+            <input
+              id={`${formId}-title`}
+              value={fields.title ?? ""}
+              disabled={saving}
+              onChange={(e) => edit("title", e.target.value)}
+              className={fieldClass}
+            />
+          </div>
+          <div>
+            <label htmlFor={`${formId}-notes`} className={labelClass}>
+              Notes
+            </label>
+            <textarea
+              id={`${formId}-notes`}
+              value={fields.notes ?? ""}
+              disabled={saving}
+              onChange={(e) => edit("notes", e.target.value)}
+              rows={4}
+              className={fieldClass}
+            />
+          </div>
+          {(
+            [
+              { field: "location", label: "Location", options: locations },
+              { field: "mic", label: "Mic", options: mics },
+            ] as const
+          ).map(({ field, label, options }) => (
+            <div key={field}>
+              <label htmlFor={`${formId}-${field}`} className={labelClass}>
+                {label}
+              </label>
               <input
-                type="text"
-                value={title}
+                id={`${formId}-${field}`}
+                list={`${formId}-${field}-options`}
+                value={fields[field] ?? ""}
                 disabled={saving}
-                onChange={(e) => {
-                  setTitle(e.target.value);
-                  setDirty(true);
-                }}
-                className="w-full bg-zinc-800 text-sm text-white px-3 py-2 rounded focus:outline-none focus:ring-1 focus:ring-zinc-500"
+                onChange={(e) => edit(field, e.target.value)}
+                className={fieldClass}
               />
+              <datalist id={`${formId}-${field}-options`}>
+                {options.map((option) => (
+                  <option key={option} value={option} />
+                ))}
+              </datalist>
             </div>
-            <div>
-              <label className="block text-xs text-zinc-400 mb-1">Notes</label>
-              <textarea
-                value={notes}
-                disabled={saving}
-                onChange={(e) => {
-                  setNotes(e.target.value);
-                  setDirty(true);
-                }}
-                rows={4}
-                className="w-full bg-zinc-800 text-sm text-white px-3 py-2 rounded resize-none focus:outline-none focus:ring-1 focus:ring-zinc-500"
-              />
-            </div>
+          ))}
+          <div>
+            <label htmlFor={`${formId}-perspective`} className={labelClass}>
+              Perspective
+            </label>
+            <select
+              id={`${formId}-perspective`}
+              value={fields.perspective ?? ""}
+              disabled={saving}
+              onChange={(e) => edit("perspective", e.target.value)}
+              className={fieldClass}
+            >
+              <option value="">None</option>
+              {perspectives.map((option) => (
+                <option key={option} value={option}>
+                  {option[0].toUpperCase() + option.slice(1)}
+                </option>
+              ))}
+            </select>
           </div>
           {dirty && (
             <button
-              onClick={handleSave}
+              type="submit"
               disabled={saving}
-              className="mt-3 bg-zinc-700 hover:bg-zinc-600 text-white text-xs px-4 py-2 rounded"
+              className="bg-zinc-700 hover:bg-zinc-600 text-white text-xs px-4 py-2 rounded"
             >
               {saving ? "Saving…" : "Save changes"}
             </button>
           )}
-        </section>
+        </form>
 
-        <section>
-          <div
-            className="grid w-full"
-            style={{ gridTemplateColumns: "max-content 1fr" }}
-          >
-            <h3 className="col-span-2 text-xs font-semibold uppercase tracking-wider text-zinc-500 pb-3">
-              File info
-            </h3>
+        <div className={metadataGrid}>
+          <MetaRow label="Device" value={recording.originator} />
+          <MetaRow
+            label="Recorded at"
+            value={
+              recording.recordedAt?.replace("T", " ").replace(/Z$/, " UTC") ??
+              null
+            }
+          />
+        </div>
+
+        <details>
+          <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-zinc-400">
+            File info
+          </summary>
+          <div className={`${metadataGrid} mt-2`}>
             <MetaRow label="File" value={recording.fileName} />
             <span className="text-xs text-zinc-500 py-1.5 pr-1 border-b border-zinc-800 whitespace-nowrap">
               Path
@@ -130,18 +204,8 @@ export function RecordingDetail() {
               value={recording.bitDepth ? `${recording.bitDepth}-bit` : null}
             />
             <MetaRow label="Channels" value={recording.channels} />
-
-            <h3 className="col-span-2 text-xs font-semibold uppercase tracking-wider text-zinc-500 pt-6 pb-3">
-              BWF / Recorder
-            </h3>
-            <MetaRow label="Device" value={recording.originator} />
-            <MetaRow
-              label="Recorded at"
-              value={recording.recordedAt?.replace("T", " ") ?? null}
-            />
-            <MetaRow label="Description" value={recording.bwfDescription} />
           </div>
-        </section>
+        </details>
       </div>
     </div>
   );

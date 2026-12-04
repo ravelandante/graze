@@ -1,5 +1,5 @@
 use crate::file_version;
-use chrono::{NaiveDate, TimeDelta};
+use chrono::{DateTime, NaiveDate, SecondsFormat, TimeDelta, Utc};
 use serde::Serialize;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -125,19 +125,20 @@ fn parse_bext(path: &Path) -> Option<BextFields> {
             let description = trim_fixed(&data[0..256]);
             let originator = trim_fixed(&data[256..288]);
             let originator_reference = trim_fixed(&data[288..320]);
-            let date_str = trim_fixed(&data[320..330]); // "YYYY-MM-DD"
-            let time_str = trim_fixed(&data[330..338]); // "HH:MM:SS"
+            let date = trim_fixed(&data[320..330])
+                .and_then(|date| NaiveDate::parse_from_str(&date, "%Y-%m-%d").ok());
+            let time = trim_fixed(&data[330..338])
+                .and_then(|time| chrono::NaiveTime::parse_from_str(&time, "%H:%M:%S").ok());
 
             let tr_raw = u64::from_le_bytes(data[338..346].try_into().ok()?);
             // Treat 0 as unset — a recording genuinely starting at midnight is
             // indistinguishable from a field left blank by the recorder.
             let time_reference = i64::try_from(tr_raw).ok().filter(|&value| value != 0);
 
-            let recorded_at = match (&date_str, &time_str) {
-                (Some(d), Some(t)) => Some(format!("{}T{}", d, t)),
-                (Some(d), None) => Some(d.clone()),
-                _ => None,
-            };
+            let recorded_at = date.map(|date| match time {
+                Some(time) => format!("{date}T{time}"),
+                None => date.to_string(),
+            });
 
             return Some(BextFields {
                 description,
@@ -286,7 +287,12 @@ pub(crate) fn extract_metadata_as(path: &Path, extension: &str) -> Result<Record
         .and_then(|((samples, rate), origination)| {
             recorded_at_from_samples(samples, rate, origination)
         })
-        .or(recorded_at);
+        .or(recorded_at)
+        .or_else(|| {
+            metadata.created().ok().map(|created| {
+                DateTime::<Utc>::from(created).to_rfc3339_opts(SecondsFormat::Secs, true)
+            })
+        });
 
     if file_version::for_path(path).as_deref() != Some(file_version.as_str()) {
         return Err("File changed while reading metadata".into());

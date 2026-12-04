@@ -77,9 +77,13 @@ async function scanRecordings(
     paths,
     roots: store.getState().libraryFolders.map(({ path }) => path),
     known: Object.fromEntries(
-      known.map(({ filePath, fileVersion, presence }) => [
+      known.map(({ filePath, fileVersion, presence, recordedAt }) => [
         filePath,
-        { fileVersion, missing: presence === "missing" },
+        {
+          fileVersion,
+          missing: presence === "missing",
+          needsRecordedAt: recordedAt === null,
+        },
       ]),
     ),
   });
@@ -640,41 +644,42 @@ export const createLibrarySlice: StateCreator<
       );
     }),
 
-  saveRecording: (updates) => {
-    const { selectedRecordingId } = get();
-    return reconcile(store, async () => {
-      const recording = get().recordings.find(
-        (r) => r.id === selectedRecordingId,
-      );
-      if (!recording || !selectedRecordingId) return false;
+  saveRecording: (id, updates) =>
+    reconcile(store, async () => {
+      const recording = get().recordings.find((r) => r.id === id);
+      if (!recording) return false;
       const fields = {
-        title: updates.title ?? null,
-        notes: updates.notes ?? null,
+        title: recording.title,
+        notes: recording.notes,
+        location: recording.location,
+        mic: recording.mic,
+        perspective: recording.perspective,
+        ...updates,
       };
       set({ status: "Saving…" });
       try {
-        await writeFileMetadata(recording.filePath, {
-          title: fields.title,
-          comment: fields.notes,
-        });
-        await updateRecording(selectedRecordingId, fields);
+        if (
+          fields.title !== recording.title ||
+          fields.notes !== recording.notes
+        ) {
+          await writeFileMetadata(recording.filePath, {
+            title: fields.title,
+            comment: fields.notes,
+          });
+        }
+        await updateRecording(id, fields);
       } catch (err) {
-        const status = "Save failed: " + String(err);
-        set({ status });
-        setTimeout(() => {
-          if (get().status === status) set({ status: null });
-        }, 5000);
+        flashStatus(store, `Save failed: ${String(err)}`);
         return false;
       }
       set({
         status: null,
         recordings: get().recordings.map((r) =>
-          r.id === selectedRecordingId ? { ...r, ...fields } : r,
+          r.id === id ? { ...r, ...fields } : r,
         ),
       });
       return true;
-    });
-  },
+    }),
 
   normalizeRecording: () => normalizeRecording(store),
 
