@@ -26,6 +26,9 @@ const RECORDINGS_SELECT = `
     SELECT
       id, status, presence, title, notes, location, mic, perspective, artist,
       originator, channels, format,
+      (SELECT json_group_array(t.name ORDER BY t.name)
+       FROM recording_tags rt JOIN tags t ON t.id = rt.tag_id
+       WHERE rt.recording_id = recordings.id) AS tags,
       library_folder_id     as libraryFolderId,
       file_path             as filePath,
       file_name             as fileName,
@@ -43,20 +46,31 @@ const RECORDINGS_SELECT = `
 `;
 const RECORDINGS_ORDER = "ORDER BY imported_at DESC, id";
 
-export async function fetchRecordings(): Promise<Recording[]> {
+async function selectRecordings(
+  where = "",
+  params: string[] = [],
+): Promise<Recording[]> {
   const d = await getDb();
-  return d.select<Recording[]>(`${RECORDINGS_SELECT} ${RECORDINGS_ORDER}`);
+  const rows = await d.select<(Omit<Recording, "tags"> & { tags: string })[]>(
+    `${RECORDINGS_SELECT} ${where} ${RECORDINGS_ORDER}`,
+    params,
+  );
+  return rows.map((row) => ({
+    ...row,
+    tags: JSON.parse(row.tags) as string[],
+  }));
+}
+
+export function fetchRecordings(): Promise<Recording[]> {
+  return selectRecordings();
 }
 
 export async function fetchRecordingsByPaths(
   paths: string[],
 ): Promise<Recording[]> {
   if (paths.length === 0) return [];
-  const d = await getDb();
-  return d.select<Recording[]>(
-    `${RECORDINGS_SELECT}
-     WHERE file_path IN (SELECT value FROM json_each(?))
-     ${RECORDINGS_ORDER}`,
+  return selectRecordings(
+    "WHERE file_path IN (SELECT value FROM json_each(?))",
     [JSON.stringify([...new Set(paths)])],
   );
 }
@@ -70,6 +84,7 @@ export type RecordingInsert = Omit<
   | "location"
   | "mic"
   | "perspective"
+  | "tags"
   | "importedAt"
 > & { loudnessLufs?: number | null };
 

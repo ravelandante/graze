@@ -644,6 +644,28 @@ export const createLibrarySlice: StateCreator<
       );
     }),
 
+  setRecordingTag: (id, name, attached) =>
+    reconcile(store, async () => {
+      if (!get().recordings.some((recording) => recording.id === id))
+        return false;
+      try {
+        const tags = await invoke<string[]>("set_recording_tag", {
+          recordingId: id,
+          name,
+          attached,
+        });
+        set(({ recordings }) => ({
+          recordings: recordings.map((recording) =>
+            recording.id === id ? { ...recording, tags } : recording,
+          ),
+        }));
+        return true;
+      } catch (error) {
+        flashStatus(store, `Could not update tags. ${String(error)}`);
+        return false;
+      }
+    }),
+
   saveRecording: (id, updates) =>
     reconcile(store, async () => {
       const recording = get().recordings.find((r) => r.id === id);

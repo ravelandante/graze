@@ -3,7 +3,7 @@
 Milestone in progress. Part of the [redesign](../redesign.md#catalogue).
 
 - [x] [Rebuild the detail panel](#rebuild-the-detail-panel)
-- [ ] [Add tags](#add-tags)
+- [x] [Add tags](#add-tags)
 - [ ] [Show collection membership as chips](#show-collection-membership-as-chips)
 - [ ] [Edit multiple recordings at once](#edit-multiple-recordings-at-once)
 - [ ] [Write metadata into files natively](#write-metadata-into-files-natively)
@@ -33,7 +33,7 @@ Artist, originator reference, and BWF description are no longer shown.
 
 Tags describe what a sound is. A tag input with autocomplete sits in the detail panel, and `T` focuses it. Tags appear in search and filters but not in the sidebar.
 
-**Verification.** Add, remove, and autocomplete tags. Unused tags drop out of autocomplete.
+**Verification.** Checked add, remove, autocomplete, persistence after reopening SQLite, search, and filters in Chromium. Pressing `T` opens the collapsed detail panel and focuses Tags. A tag remains available while any recording uses it and drops from suggestions after its last removal. Checked keyboard selection and chip removal in a system WKWebView fixture. A Rust test covers shared tags and rollback on a failed add.
 
 ## Show collection membership as chips
 

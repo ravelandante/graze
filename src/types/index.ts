@@ -12,6 +12,7 @@ export interface Recording {
   title: string | null;
   artist: string | null;
   notes: string | null;
+  tags: string[];
   location: string | null;
   mic: string | null;
   perspective: string | null;

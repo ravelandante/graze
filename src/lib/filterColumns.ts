@@ -92,6 +92,7 @@ export interface FilterColumnConfig {
 
 export const FILTER_COLUMNS: FilterColumnConfig[] = [
   { id: "title", label: "Title", type: "text", tableColumn: true },
+  { id: "tags", label: "Tags", type: "text", tableColumn: false },
   { id: "fileName", label: "Filename", type: "text", tableColumn: true },
   { id: "originator", label: "Device", type: "text", tableColumn: true },
   {
@@ -207,8 +208,12 @@ export function isFilterActive(f: ColumnFilter): boolean {
 }
 
 export function matchesFilter(r: Recording, f: ColumnFilter): boolean {
-  const raw = r[f.column] as string | number | null;
-  const isEmpty = raw === null || raw === undefined || raw === "";
+  const raw = r[f.column];
+  const isEmpty =
+    raw == null || raw === "" || (Array.isArray(raw) && raw.length === 0);
+  const term = f.value.toLowerCase();
+  const matchesText = (match: (value: string) => boolean) =>
+    !isEmpty && (Array.isArray(raw) ? raw.some(match) : match(String(raw)));
 
   // durations parse from hh:mm:ss, others as floats.
   const target =
@@ -226,17 +231,13 @@ export function matchesFilter(r: Recording, f: ColumnFilter): boolean {
 
     // text + select
     case "contains":
-      return (
-        !isEmpty && String(raw).toLowerCase().includes(f.value.toLowerCase())
-      );
+      return matchesText((value) => value.toLowerCase().includes(term));
     case "does_not_contain":
-      return (
-        isEmpty || !String(raw).toLowerCase().includes(f.value.toLowerCase())
-      );
+      return !matchesText((value) => value.toLowerCase().includes(term));
     case "is":
-      return !isEmpty && String(raw).toLowerCase() === f.value.toLowerCase();
+      return matchesText((value) => value.toLowerCase() === term);
     case "is_not":
-      return isEmpty || String(raw).toLowerCase() !== f.value.toLowerCase();
+      return !matchesText((value) => value.toLowerCase() === term);
 
     // number + duration
     case "eq":

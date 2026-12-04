@@ -1,7 +1,8 @@
 use sqlx::sqlite::SqliteConnectOptions;
-use sqlx::{ConnectOptions, Connection, Executor, SqliteConnection};
+use sqlx::{ConnectOptions, Connection, Executor, SqliteConnection, SqlitePool};
 use std::path::Path;
 use tauri::Manager;
+use tauri_plugin_sql::{DbInstances, DbPool};
 
 // The redesign started a new file so the pre-redesign graze.db is never read or altered.
 const DATABASE_FILE: &str = "library.db";
@@ -15,6 +16,78 @@ pub async fn prepare_database(app: tauri::AppHandle) -> Result<String, String> {
         .await
         .map_err(|e| e.to_string())?;
     Ok(format!("sqlite:{DATABASE_FILE}"))
+}
+
+#[tauri::command]
+pub async fn set_recording_tag(
+    instances: tauri::State<'_, DbInstances>,
+    recording_id: i64,
+    name: String,
+    attached: bool,
+) -> Result<Vec<String>, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Tag name is empty".into());
+    }
+    let pool = {
+        let instances = instances.0.read().await;
+        let Some(DbPool::Sqlite(pool)) = instances.get(&format!("sqlite:{DATABASE_FILE}")) else {
+            return Err("Library database is not open".into());
+        };
+        pool.clone()
+    };
+    update_recording_tag(&pool, recording_id, name, attached)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn update_recording_tag(
+    pool: &SqlitePool,
+    recording_id: i64,
+    name: &str,
+    attached: bool,
+) -> Result<Vec<String>, sqlx::Error> {
+    let mut transaction = pool.begin().await?;
+    if attached {
+        sqlx::query("INSERT INTO tags (name) VALUES (?) ON CONFLICT(name) DO NOTHING")
+            .bind(name)
+            .execute(&mut *transaction)
+            .await?;
+        sqlx::query(
+            "INSERT INTO recording_tags (recording_id, tag_id)
+             SELECT ?, id FROM tags WHERE name = ?
+             ON CONFLICT(recording_id, tag_id) DO NOTHING",
+        )
+        .bind(recording_id)
+        .bind(name)
+        .execute(&mut *transaction)
+        .await?;
+    } else {
+        sqlx::query(
+            "DELETE FROM recording_tags
+             WHERE recording_id = ? AND tag_id = (SELECT id FROM tags WHERE name = ?)",
+        )
+        .bind(recording_id)
+        .bind(name)
+        .execute(&mut *transaction)
+        .await?;
+        sqlx::query(
+            "DELETE FROM tags WHERE name = ?
+             AND NOT EXISTS (SELECT 1 FROM recording_tags WHERE tag_id = tags.id)",
+        )
+        .bind(name)
+        .execute(&mut *transaction)
+        .await?;
+    }
+    let tags = sqlx::query_scalar(
+        "SELECT t.name FROM recording_tags rt JOIN tags t ON t.id = rt.tag_id
+         WHERE rt.recording_id = ? ORDER BY t.name",
+    )
+    .bind(recording_id)
+    .fetch_all(&mut *transaction)
+    .await?;
+    transaction.commit().await?;
+    Ok(tags)
 }
 
 async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -141,6 +214,56 @@ mod tests {
             .fetch_one(connection)
             .await
             .unwrap()
+    }
+
+    #[test]
+    fn tags_are_shared_and_adding_one_is_atomic() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_FILE);
+        block_on(async {
+            migrate(&path).await.unwrap();
+            let pool = sqlx::sqlite::SqlitePoolOptions::new()
+                .connect_with(SqliteConnectOptions::new().filename(&path))
+                .await
+                .unwrap();
+            sqlx::raw_sql(
+                "INSERT INTO library_folders (path) VALUES ('/library');
+                 INSERT INTO recordings (library_folder_id, file_path, file_name)
+                 VALUES (1, '/library/a.wav', 'a.wav'), (1, '/library/b.wav', 'b.wav');",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+
+            for (id, name) in [(1, "Wind"), (1, "wind"), (2, "WIND")] {
+                assert_eq!(
+                    update_recording_tag(&pool, id, name, true).await.unwrap(),
+                    ["Wind"]
+                );
+            }
+            assert!(update_recording_tag(&pool, 999, "Invalid", true)
+                .await
+                .is_err());
+            assert!(update_recording_tag(&pool, 1, "wind", false)
+                .await
+                .unwrap()
+                .is_empty());
+            let names: Vec<String> = sqlx::query_scalar("SELECT name FROM tags")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+            assert_eq!(names, ["Wind"]);
+
+            assert!(update_recording_tag(&pool, 2, "Wind", false)
+                .await
+                .unwrap()
+                .is_empty());
+            let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tags")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(count, 0);
+        });
     }
 
     #[test]

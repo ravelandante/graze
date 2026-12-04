@@ -17,6 +17,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useStore } from "./store";
 import { registerWatcherListener } from "./lib/watcher";
 import { isFilterActive, matchesFilter } from "./lib/filterColumns";
+import { shortcutsBlocked } from "./lib/shortcuts";
 import { CollectionSidebar } from "@components/collections/CollectionSidebar";
 import { RecordingList } from "@components/recordings/RecordingList";
 import { RecordingDetail } from "@components/recordings/RecordingDetail";
@@ -48,6 +49,8 @@ export default function App() {
   );
   const [startupAttempt, setStartupAttempt] = useState(0);
   const [startupError, setStartupError] = useState<string | null>(null);
+  const detailPanelRef = usePanelRef();
+  const tagInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -79,17 +82,26 @@ export default function App() {
       if (e.key === "," && (e.metaKey || e.ctrlKey) && !e.altKey) {
         e.preventDefault();
         setSettingsOpen(true);
+      } else if (
+        e.key.toLowerCase() === "t" &&
+        !e.repeat &&
+        !shortcutsBlocked(e)
+      ) {
+        const input = tagInputRef.current;
+        if (!input) return;
+        e.preventDefault();
+        detailPanelRef.current?.expand();
+        input.focus();
       }
     }
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [setSettingsOpen]);
+  }, [detailPanelRef, setSettingsOpen]);
 
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
     id: "graze-main",
     storage: localStorage,
   });
-  const detailPanelRef = usePanelRef();
   const [isDetailCollapsed, setIsDetailCollapsed] = useState(false);
 
   const visibleRecordings = useMemo(() => {
@@ -116,6 +128,7 @@ export default function App() {
         r.fileName?.toLowerCase().includes(q) ||
         r.title?.toLowerCase().includes(q) ||
         r.notes?.toLowerCase().includes(q) ||
+        r.tags.some((tag) => tag.toLowerCase().includes(q)) ||
         r.originator?.toLowerCase().includes(q)
       );
     });
@@ -273,7 +286,10 @@ export default function App() {
           >
             <main className="flex-1 flex flex-col overflow-hidden">
               {selectedRecordingId ? (
-                <RecordingDetail key={selectedRecordingId} />
+                <RecordingDetail
+                  key={selectedRecordingId}
+                  tagInputRef={tagInputRef}
+                />
               ) : (
                 <div className="flex-1 flex items-center justify-center text-zinc-600 text-sm">
                   Select a recording

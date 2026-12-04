@@ -67,6 +67,11 @@ export interface LibrarySlice {
     status: RecordingStatus,
   ) => Promise<void>;
   emptyRejected: () => Promise<void>;
+  setRecordingTag: (
+    id: number,
+    name: string,
+    attached: boolean,
+  ) => Promise<boolean>;
   saveRecording: (
     id: number,
     updates: Partial<RecordingDetails>,
