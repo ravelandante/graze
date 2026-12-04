@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from "react";
-import type { TrimAudition } from "@hooks/useTrimAudition";
+import { useRef, useState, type PointerEvent } from "react";
 import type { TrimRegion } from "@hooks/useTrim";
 
 type Gesture = {
@@ -15,7 +14,6 @@ interface Props {
   duration: number;
   region: TrimRegion | null;
   editable: boolean;
-  audition: TrimAudition | null;
   onSetRegion: (region: TrimRegion) => void;
   onSeek: (fraction: number) => void;
 }
@@ -24,30 +22,12 @@ export function WaveformTrimRegion({
   duration,
   region,
   editable,
-  audition,
   onSetRegion,
   onSeek,
 }: Props) {
   const gesture = useRef<Gesture | null>(null);
   const [draft, setDraft] = useState<TrimRegion | null>(null);
   const visible = draft ?? region;
-  const playhead = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!audition) return;
-    let frame = 0;
-    function draw() {
-      if (!audition || !playhead.current) return;
-      const time = Math.min(
-        audition.span.end,
-        audition.span.start + audition.player.currentTime,
-      );
-      playhead.current.style.left = `${(100 * time) / duration}%`;
-      frame = requestAnimationFrame(draw);
-    }
-    draw();
-    return () => cancelAnimationFrame(frame);
-  }, [audition, duration]);
 
   function timeAt(event: PointerEvent<HTMLDivElement>) {
     const { left, width } = event.currentTarget.getBoundingClientRect();
@@ -151,12 +131,6 @@ export function WaveformTrimRegion({
             </div>
           ))}
         </>
-      )}
-      {audition && (
-        <div
-          ref={playhead}
-          className="pointer-events-none absolute inset-y-0 w-px bg-white"
-        />
       )}
     </div>
   );

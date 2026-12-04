@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import WaveSurfer from "wavesurfer.js";
 import type { TrimAudition } from "@hooks/useTrimAudition";
 import type { TrimRegion } from "@hooks/useTrim";
@@ -125,6 +125,26 @@ export function Waveform({
   const trimDuration =
     status === "ready" ? (wsRef.current?.getDuration() ?? 0) : 0;
 
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container || !audition || trimDuration <= 0) return;
+    let frame = 0;
+    function draw() {
+      if (!container || !audition) return;
+      const progress = Math.min(
+        100,
+        (100 * audition.currentTime()) / trimDuration,
+      );
+      container.style.setProperty("--audition-progress", `${progress}%`);
+      frame = requestAnimationFrame(draw);
+    }
+    draw();
+    return () => {
+      cancelAnimationFrame(frame);
+      container.style.removeProperty("--audition-progress");
+    };
+  }, [audition, trimDuration]);
+
   return (
     <div className="relative w-full" style={{ height }}>
       {status === "loading" && (
@@ -140,14 +160,14 @@ export function Waveform({
       )}
       <div
         ref={containerRef}
-        className={audition ? "w-full [&_::part(cursor)]:invisible" : "w-full"}
+        className="w-full"
+        data-audition={audition ? "" : undefined}
       />
       {Number.isFinite(trimDuration) && trimDuration > 0 && (
         <WaveformTrimRegion
           duration={trimDuration}
           region={trimRegion}
           editable={trimEditable && !audioEl.error}
-          audition={audition}
           onSetRegion={onSetTrimRegion}
           onSeek={(fraction) => wsRef.current?.seekTo(fraction)}
         />

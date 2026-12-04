@@ -15,6 +15,7 @@ impl Resource for PreviewFile {}
 #[derive(Serialize)]
 pub struct TrimPreview {
     path: PathBuf,
+    bytes: u64,
     rid: tauri::ResourceId,
 }
 
@@ -80,9 +81,12 @@ pub async fn prepare_trim_preview(
     if file_version::for_path(&file_path).as_deref() != Some(&version) {
         return Err("Recording changed while preparing the preview".into());
     }
+    let bytes = std::fs::metadata(preview_path)
+        .map_err(|error| error.to_string())?
+        .len();
     let path = preview_path.to_path_buf();
     let rid = webview
         .resources_table()
         .add(PreviewFile { _file: preview });
-    Ok(TrimPreview { path, rid })
+    Ok(TrimPreview { path, bytes, rid })
 }

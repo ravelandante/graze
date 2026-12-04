@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
-import { shortcutsBlocked } from "@lib/shortcuts";
+import { useCallback, useState } from "react";
 import type { Recording } from "@types";
 
 export interface TrimRegion {
@@ -33,7 +32,7 @@ export function useTrim(audio: HTMLAudioElement, recording: Recording | null) {
   );
 
   const setPoint = useCallback(
-    (edge: "start" | "end") => {
+    (edge: keyof TrimRegion, position = audio.currentTime) => {
       const duration = audio.duration;
       if (
         source === null ||
@@ -45,7 +44,7 @@ export function useTrim(audio: HTMLAudioElement, recording: Recording | null) {
         return;
       }
 
-      const time = Math.max(0, Math.min(audio.currentTime, duration));
+      const time = Math.max(0, Math.min(position, duration));
       setPending((current) => {
         const previous =
           current.source === source ? current.regions[0] : undefined;
@@ -63,19 +62,6 @@ export function useTrim(audio: HTMLAudioElement, recording: Recording | null) {
     },
     [audio, source],
   );
-
-  useEffect(() => {
-    if (source === null) return;
-    function handleKey(event: KeyboardEvent) {
-      if (event.repeat || event.shiftKey || shortcutsBlocked(event)) return;
-      const key = event.key.toLowerCase();
-      if (key !== "i" && key !== "o") return;
-      event.preventDefault();
-      setPoint(key === "i" ? "start" : "end");
-    }
-    document.addEventListener("keydown", handleKey);
-    return () => document.removeEventListener("keydown", handleKey);
-  }, [setPoint, source]);
 
   return {
     recordingKey: source,

@@ -14,7 +14,7 @@ Trim has one meaning: cutting the file. While a recording is being trimmed, the 
 
 ## Prototype the trim strip
 
-Use layout A, a compact strip attached to the bottom of the waveform. The in and out controls sit on one row with their timestamps. Preview, Loop region, and Clear sit at the trailing end.
+Use layout A, a compact strip attached to the bottom of the waveform. The in and out controls sit on one row with their timestamps. Preview and Clear sit at the trailing end. Loop stays in the bottom-right playback controls.
 
 The timestamps look like plain text. Click a value and type to edit it in place. Enter or leaving the timestamp applies the edit, and Escape cancels it.
 
@@ -32,11 +32,12 @@ The three layouts and the chosen refinement are on the local `prototype/trim-str
 
 ## Add audition helpers
 
-- **Preview** plays once from the in point to the out point, with 10 ms fades shortened for very short regions.
-- **Loop region** or `L` toggles repeating the selected region.
+- **Preview** plays from the in point to the out point, with 10 ms fades shortened for very short regions. The waveform fill and playhead follow the same position.
+- The bottom-right **Loop** control or `L` toggles repetition for Preview and regular playback. Buffered previews repeat without reloading the clip. Longer clips stream.
+- Dragging leaves the preview playing. On release, keep playing from the same position if it is inside the updated region, or stop if it is outside.
 - `Shift+I` and `Shift+O` jump to the in and out points and play a short preview around the cut.
 
-**Verification.** Checked the preview boundaries and fade envelope on a PCM fixture. Checked both shortcut spans near the file boundaries and cancellation in Chromium. In the macOS desktop WebView, verified that the cached clip loads through the asset protocol, plays once or repeats, and is removed when released.
+**Verification.** Checked the preview boundaries and fade envelope on a PCM fixture. Checked both shortcut spans near the file boundaries, drag-release behavior, and waveform fill in Chromium. In the macOS desktop WebView, verified that the cached clip loads through the asset protocol and that a single Web Audio source repeats it without reloading.
 
 ## Add zoom and precise editing
 

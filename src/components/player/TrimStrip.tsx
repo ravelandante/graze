@@ -6,9 +6,7 @@ interface Props {
   onClear: () => void;
   onExport: (start: number, end: number) => void;
   isPreviewing: boolean;
-  isLoopingRegion: boolean;
   onPreview: () => void;
-  onToggleRegionLoop: () => void;
 }
 
 const buttonClass =
@@ -20,9 +18,7 @@ export function TrimStrip({
   onClear,
   onExport,
   isPreviewing,
-  isLoopingRegion,
   onPreview,
-  onToggleRegionLoop,
 }: Props) {
   const canAudition = region !== null && region.end > region.start;
   return (
@@ -54,16 +50,6 @@ export function TrimStrip({
           onClick={onPreview}
         >
           {isPreviewing ? "Stop preview" : "Preview"}
-        </button>
-        <button
-          type="button"
-          className={`${buttonClass} aria-pressed:border-amber-400 aria-pressed:text-amber-300`}
-          disabled={!canAudition}
-          aria-pressed={isLoopingRegion}
-          title="Loop region (L)"
-          onClick={onToggleRegionLoop}
-        >
-          Loop region
         </button>
         <button
           type="button"

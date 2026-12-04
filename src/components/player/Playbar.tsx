@@ -21,6 +21,7 @@ import { useStore } from "@store";
 interface Props {
   recording: Recording | null;
   trim: ReturnType<typeof useTrim>;
+  onSetTrimPoint: (edge: "start" | "end") => void;
   trimAudition: ReturnType<typeof useTrimAudition>;
   audioEl: HTMLAudioElement;
   isPlaying: boolean;
@@ -38,6 +39,7 @@ const COMPACT_HEIGHT = 32;
 export function Playbar({
   recording,
   trim,
+  onSetTrimPoint,
   trimAudition,
   audioEl,
   isPlaying,
@@ -338,13 +340,11 @@ export function Playbar({
       {showTrim && (
         <TrimStrip
           region={trim.region}
-          onSetPoint={trim.setPoint}
+          onSetPoint={onSetTrimPoint}
           onClear={() => trim.setRegion(null)}
           onExport={trimRecording}
           isPreviewing={trimAudition.audition?.mode === "preview"}
-          isLoopingRegion={trimAudition.audition?.mode === "loop"}
-          onPreview={() => trimAudition.toggle("preview")}
-          onToggleRegionLoop={() => trimAudition.toggle("loop")}
+          onPreview={trimAudition.toggle}
         />
       )}
 

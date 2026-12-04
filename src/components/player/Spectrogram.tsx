@@ -48,16 +48,14 @@ export function Spectrogram({ recording, height, audioEl, audition }: Props) {
   // Moved per frame outside React, and through the same smoothed clock as the
   // waveform playhead so both views move alike.
   useEffect(() => {
-    const player = audition?.player ?? audioEl;
+    const player = audioEl;
     const clock = createPlaybackClock(player);
     let frame = 0;
     function draw() {
       const cursor = cursorRef.current;
       if (!cursor || !Number.isFinite(audioEl.duration) || !audioEl.duration)
         return;
-      const time = audition
-        ? Math.min(audition.span.end, audition.span.start + clock.currentTime())
-        : clock.currentTime();
+      const time = audition?.currentTime() ?? clock.currentTime();
       cursor.style.left = `${(time / audioEl.duration) * 100}%`;
     }
     function tick() {
@@ -71,6 +69,13 @@ export function Spectrogram({ recording, height, audioEl, audition }: Props) {
     function stop() {
       cancelAnimationFrame(frame);
       draw();
+    }
+    if (audition) {
+      start();
+      return () => {
+        cancelAnimationFrame(frame);
+        clock.dispose();
+      };
     }
     const stillEvents = ["seeked", "timeupdate", "durationchange"];
     player.addEventListener("play", start);

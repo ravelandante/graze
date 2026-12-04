@@ -16,6 +16,8 @@ function decisionFor(key: string, scope: Scope): RecordingStatus | null {
 export function useTriageKeys(
   displayedIds: RefObject<number[]>,
   togglePlay: () => void,
+  toggleLoop: () => void,
+  setTrimPoint: (edge: "start" | "end") => void,
 ) {
   useEffect(() => {
     function select(id: number | null) {
@@ -41,6 +43,16 @@ export function useTriageKeys(
       if (key === " ") {
         e.preventDefault();
         if (selectedRecordingId !== null) togglePlay();
+      } else if (key === "l" && !e.shiftKey) {
+        e.preventDefault();
+        toggleLoop();
+      } else if (
+        (key === "i" || key === "o") &&
+        !e.shiftKey &&
+        selectedRecordingId !== null
+      ) {
+        e.preventDefault();
+        setTrimPoint(key === "i" ? "start" : "end");
       } else if (key === "arrowdown" || key === "arrowup") {
         e.preventDefault();
         const next =
@@ -73,5 +85,5 @@ export function useTriageKeys(
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [displayedIds, togglePlay]);
+  }, [displayedIds, setTrimPoint, toggleLoop, togglePlay]);
 }

@@ -145,9 +145,10 @@ export default function App() {
   const trim = useTrim(audioEl, playingRecording ?? null);
   const audition = useTrimAudition(
     audioEl,
-    playingRecording?.filePath ?? null,
+    playingRecording,
     trim.recordingKey,
     trim.region,
+    isLooping,
   );
   const stopAudition = audition.stop;
   const toggleTransport = useCallback(() => {
@@ -162,7 +163,13 @@ export default function App() {
     },
     [setPlaybackQueue],
   );
-  useTriageKeys(displayedIds, toggleTransport);
+  const setPoint = trim.setPoint;
+  const currentAudition = audition.audition;
+  const setTrimPoint = useCallback(
+    (edge: "start" | "end") => setPoint(edge, currentAudition?.currentTime()),
+    [currentAudition, setPoint],
+  );
+  useTriageKeys(displayedIds, toggleTransport, toggleLoop, setTrimPoint);
 
   if (needsSetup) return <FirstRunSetup />;
 
@@ -257,6 +264,7 @@ export default function App() {
       <Playbar
         recording={playingRecording ?? null}
         trim={trim}
+        onSetTrimPoint={setTrimPoint}
         trimAudition={audition}
         audioEl={audioEl}
         isPlaying={isPlaying}

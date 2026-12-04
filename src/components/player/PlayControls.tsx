@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   CirclePlay,
   Pause,
@@ -38,8 +39,16 @@ export function PlayControls({
   onToggleLoop,
   onToggleAutoplay,
 }: Props) {
-  const elapsed = useAudioTime(audition?.player ?? audioEl);
-  const currentTime = elapsed + (audition?.span.start ?? 0);
+  const recordingTime = useAudioTime(audioEl);
+  const [auditionTime, setAuditionTime] = useState(0);
+  useEffect(() => {
+    if (!audition) return;
+    const update = () => setAuditionTime(audition.currentTime());
+    update();
+    const timer = window.setInterval(update, 100);
+    return () => window.clearInterval(timer);
+  }, [audition]);
+  const currentTime = audition ? auditionTime : recordingTime;
   return (
     <div className="h-12 flex items-center px-4 gap-4 border-t border-zinc-800">
       {/* Track info + timer */}
@@ -113,7 +122,9 @@ export function PlayControls({
         <button
           onClick={onToggleLoop}
           className={`p-1.5 rounded ${isLooping ? "text-white" : "text-zinc-600 hover:text-zinc-400"}`}
-          title="Loop"
+          aria-pressed={isLooping}
+          aria-label="Loop"
+          title="Loop (L)"
         >
           <Repeat size={16} strokeWidth={1.5} />
         </button>
