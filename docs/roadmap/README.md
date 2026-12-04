@@ -10,7 +10,7 @@ The [redesign plan](../redesign.md) describes the product model, cuts, parked id
 | [Triage loop](triage-loop.md) | Complete |
 | [Trim](trim.md) | Complete |
 | [Catalogue](catalogue.md) | Complete |
-| [Missing files and relinking](missing-and-relink.md) | In progress |
+| [Missing files and relinking](missing-and-relink.md) | Complete |
 | [Organise](organise.md) | Not started |
 | [Ingest](ingest.md) | Not started |
 | [Level match](level-match.md) | Not started |

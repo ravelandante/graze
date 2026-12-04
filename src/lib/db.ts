@@ -278,13 +278,20 @@ export async function updateRecordingStatuses(
   );
 }
 
-export async function deleteRecordings(ids: number[]): Promise<void> {
-  if (ids.length === 0) return;
+export async function deleteRecordings(
+  ids: number[],
+  presence?: RecordingPresence,
+): Promise<number[]> {
+  if (ids.length === 0) return [];
   const d = await getDb();
-  await d.execute(
-    "DELETE FROM recordings WHERE id IN (SELECT value FROM json_each(?))",
-    [JSON.stringify(ids)],
+  const deleted = await d.select<{ id: number }[]>(
+    `DELETE FROM recordings
+     WHERE id IN (SELECT value FROM json_each(?1))
+       AND (?2 IS NULL OR presence = ?2)
+     RETURNING id`,
+    [JSON.stringify(ids), presence ?? null],
   );
+  return deleted.map(({ id }) => id);
 }
 
 export async function fetchLibraryFolders(): Promise<LibraryFolder[]> {

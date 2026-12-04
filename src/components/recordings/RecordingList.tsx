@@ -27,6 +27,14 @@ export function RecordingList({
   const searchQuery = useStore((s) => s.searchQuery);
   const setSearchQuery = useStore((s) => s.setSearchQuery);
   const isRejected = useStore((s) => s.scope.kind === "rejected");
+  const missingCount = useStore((s) =>
+    s.scope.kind === "library"
+      ? s.recordings.filter(
+          ({ status, presence }) =>
+            status === "library" && presence === "missing",
+        ).length
+      : 0,
+  );
 
   const [columnVisibility, setColumnVisibility] =
     useState<RecordingColumnVisibility>(() =>
@@ -67,6 +75,17 @@ export function RecordingList({
           />
         </div>
       </div>
+      {missingCount > 0 && (
+        <p className="border-b border-amber-900/50 bg-amber-950/30 px-3 py-2 text-xs text-amber-400">
+          <strong>
+            {missingCount} missing{" "}
+            {missingCount === 1 ? "recording" : "recordings"}.
+          </strong>{" "}
+          {missingCount === 1
+            ? "Move the file back into a library folder to relink it, or Forget it in the detail panel."
+            : "Move files back into a library folder to relink them, or Forget them in the detail panel."}
+        </p>
+      )}
       <RecordingTableView
         recordings={visibleRecordings}
         hasSearchQuery={hasSearchQuery}

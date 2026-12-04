@@ -848,6 +848,51 @@ export const createLibrarySlice: StateCreator<
       );
     }),
 
+  forgetMissingRecordings: (ids) =>
+    reconcile(store, async () => {
+      const requested = new Set(ids);
+      const missing = get().recordings.filter(
+        ({ id, presence }) => requested.has(id) && presence === "missing",
+      );
+      if (!missing.length) {
+        if (requested.size)
+          flashStatus(store, "The recordings are no longer missing.");
+        return;
+      }
+      try {
+        // A file or drive can return while the confirmation is open.
+        await scanRecordings(
+          store,
+          missing.map(({ filePath }) => filePath),
+          missing,
+        );
+        const removed = new Set(
+          await deleteRecordings(
+            missing.map(({ id }) => id),
+            "missing",
+          ),
+        );
+        if (removed.size) {
+          set((state) => {
+            const trashErrors = new Map(state.trashErrors);
+            for (const id of removed) trashErrors.delete(id);
+            return { ...withoutRecordings(state, removed), trashErrors };
+          });
+        }
+        const skipped = requested.size - removed.size;
+        const forgotten =
+          removed.size === 1
+            ? "Forgot 1 recording."
+            : `Forgot ${removed.size} recordings.`;
+        flashStatus(
+          store,
+          skipped ? `${forgotten} ${skipped} no longer missing.` : forgotten,
+        );
+      } catch (error) {
+        flashStatus(store, `Could not forget the recordings. ${String(error)}`);
+      }
+    }),
+
   setRecordingsTag: (ids, name, attached) =>
     reconcile(store, async () => {
       const targets = new Set(ids);

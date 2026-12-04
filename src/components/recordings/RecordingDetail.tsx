@@ -1,6 +1,7 @@
 import { type FormEvent, type Ref, useId, useMemo, useState } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useStore } from "@store";
+import { Modal } from "@components/common/Modal";
 import { PERSPECTIVE_OPTIONS } from "@lib/catalogue";
 import type { Recording, RecordingDetails } from "@types";
 import { CatalogueTextField } from "./CatalogueTextField";
@@ -92,10 +93,13 @@ function RecordingEditor({
   tagInputRef?: Ref<HTMLInputElement>;
 }) {
   const saveRecordings = useStore((s) => s.saveRecordings);
+  const forgetMissingRecordings = useStore((s) => s.forgetMissingRecordings);
   const recordings = useStore((s) => s.recordings);
   const formId = useId();
   const [draft, setDraft] = useState<Partial<RecordingDetails>>({});
   const [saving, setSaving] = useState(false);
+  const [forgetIds, setForgetIds] = useState<number[]>([]);
+  const [forgetting, setForgetting] = useState(false);
   const locations = useMemo(
     () => suggestions(recordings, "location"),
     [recordings],
@@ -104,9 +108,7 @@ function RecordingEditor({
 
   const ids = selection.map(({ id }) => id);
   const multiple = selection.length > 1;
-  const missing = selection.filter(
-    ({ presence }) => presence === "missing",
-  ).length;
+  const missing = selection.filter(({ presence }) => presence === "missing");
   const offline = selection.filter(
     ({ presence }) => presence === "offline",
   ).length;
@@ -151,14 +153,66 @@ function RecordingEditor({
     setSaving(false);
   }
 
+  async function confirmForget() {
+    setForgetting(true);
+    try {
+      await forgetMissingRecordings(forgetIds);
+    } finally {
+      setForgetting(false);
+      setForgetIds([]);
+    }
+  }
+
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
-      {missing > 0 && (
-        <div className="px-4 py-2.5 bg-amber-950/50 border-b border-amber-900/50 text-amber-400 text-xs">
-          {multiple
-            ? `${missing} of ${selection.length} selected files missing.`
-            : "File not found — it may have been moved or deleted."}
+      {missing.length > 0 && (
+        <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-amber-950/50 border-b border-amber-900/50 text-amber-400 text-xs">
+          <span>
+            {multiple
+              ? `${missing.length} of ${selection.length} selected files missing.`
+              : "File missing. It may have been moved or deleted."}
+          </span>
+          <button
+            type="button"
+            className="shrink-0 rounded px-2 py-1 hover:bg-amber-900/50 hover:text-amber-200"
+            onClick={() => setForgetIds(missing.map(({ id }) => id))}
+          >
+            Forget…
+          </button>
         </div>
+      )}
+      {forgetIds.length > 0 && (
+        <Modal
+          title="Forget missing recordings"
+          onClose={() => {
+            if (!forgetting) setForgetIds([]);
+          }}
+        >
+          <p className="text-sm text-zinc-300">
+            {forgetIds.length === 1
+              ? "Remove this missing recording and its catalogue from Graze?"
+              : `Remove these ${forgetIds.length} missing recordings and their catalogue from Graze?`}
+          </p>
+          <div className="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              autoFocus
+              disabled={forgetting}
+              onClick={() => setForgetIds([])}
+              className="rounded px-3 py-1.5 text-sm text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={forgetting}
+              onClick={() => void confirmForget()}
+              className="rounded bg-red-700 px-3 py-1.5 text-sm text-white hover:bg-red-600 disabled:opacity-50"
+            >
+              {forgetting ? "Forgetting…" : "Forget"}
+            </button>
+          </div>
+        </Modal>
       )}
       {offline > 0 && (
         <div className="px-4 py-2.5 border-b border-zinc-800 text-zinc-400 text-xs">

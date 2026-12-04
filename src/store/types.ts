@@ -67,6 +67,7 @@ export interface LibrarySlice {
     decision: TriageDecision,
   ) => Promise<void>;
   emptyRejected: () => Promise<void>;
+  forgetMissingRecordings: (ids: number[]) => Promise<void>;
   setRecordingsTag: (
     ids: number[],
     name: string,

@@ -1,12 +1,12 @@
 # Missing files and relinking
 
-Milestone in progress. Part of the [redesign](../redesign.md#missing-files-and-relinking).
+Milestone complete. Part of the [redesign](../redesign.md#missing-files-and-relinking).
 
 This lands before Organise so that moves made in Finder are safe before Graze starts moving files itself.
 
 - [x] [Show offline library folders separately from missing files](#show-offline-library-folders-separately-from-missing-files)
 - [x] [Relink moved files automatically](#relink-moved-files-automatically)
-- [ ] [Add Forget for missing recordings](#add-forget-for-missing-recordings)
+- [x] [Add Forget for missing recordings](#add-forget-for-missing-recordings)
 
 ## Show offline library folders separately from missing files
 
@@ -24,4 +24,4 @@ When a scan finds a new file, it is matched against every missing recording, not
 
 The Library shows a count of missing recordings with the message: *Move the file back into a library folder to relink it, or Forget it.* Forget deletes the row and its catalogue and is offered only for missing recordings. There is no Locate action because it would add files from outside a library folder.
 
-**Verification.** Forget removes only the targeted missing rows. A forgotten file that is later put back returns as a new Inbox recording with its embedded metadata.
+**Verification.** In a Chromium fixture backed by SQLite and the native WAV scanner, checked the Library count, cancelled a confirmation, and forgot a missing recording in a mixed selection. Other missing, present, and offline rows remained. A file returned while the confirmation was open kept its original row. Returning the forgotten WAV created a new Inbox row with the embedded Title, Notes, Location, and Tags.
