@@ -244,6 +244,7 @@ export async function trimFile(
   startSeconds: number,
   endSeconds: number,
   version: string,
+  originalsRoot: string | null,
 ): Promise<RecordingInsert> {
   if (
     !Number.isFinite(startSeconds) ||
@@ -299,6 +300,7 @@ export async function trimFile(
         version,
         startFrame: start,
         frames,
+        originalsRoot,
       });
       return {
         ...saved,

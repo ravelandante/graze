@@ -5,6 +5,8 @@ use std::io::ErrorKind;
 use std::path::Path;
 use walkdir::WalkDir;
 
+pub(crate) const ORIGINAL_STAGING_PREFIX: &str = ".graze-original-";
+
 pub fn is_audio_file(path: &Path) -> bool {
     matches!(
         path.extension()
@@ -23,6 +25,11 @@ pub(crate) fn is_in_library(path: &Path, roots: &[String]) -> bool {
             rest.components()
                 .next()
                 .is_none_or(|first| !first.as_os_str().eq_ignore_ascii_case("Originals"))
+                && !rest.components().any(|part| {
+                    part.as_os_str()
+                        .as_encoded_bytes()
+                        .starts_with(ORIGINAL_STAGING_PREFIX.as_bytes())
+                })
         })
     })
 }
@@ -83,7 +90,7 @@ fn inspect_recordings(
     let mut seen = HashSet::new();
     let mut changes = RecordingChanges::default();
     for path in candidates {
-        if !seen.insert(path.clone()) {
+        if !is_in_library(Path::new(&path), roots) || !seen.insert(path.clone()) {
             continue;
         }
         let prior = known.get(&path);
@@ -230,6 +237,7 @@ mod tests {
             "take.wav",
             "Originals/take.wav",
             "originals/nested/take.wav",
+            "2026/.graze-original-staging/take.wav",
             "2026/Originals/kept.wav",
             "2026/12/deep.wav",
         ] {
@@ -241,7 +249,13 @@ mod tests {
         let changes = inspect_recordings(
             vec![root.clone(), originals.to_str().unwrap().to_owned()],
             &[root],
-            HashMap::new(),
+            HashMap::from([(
+                originals.to_str().unwrap().to_owned(),
+                KnownRecording {
+                    file_version: None,
+                    missing: false,
+                },
+            )]),
         );
 
         let mut found: Vec<_> = changes

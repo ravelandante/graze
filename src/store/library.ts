@@ -26,6 +26,7 @@ import {
   type RecordingInsert,
 } from "@lib/db";
 import { normalizeFile, trimFile, writeFileMetadata } from "@lib/audio";
+import { loadSetting } from "@lib/settings";
 import {
   TRASH_NAME,
   findOverlappingFolder,
@@ -691,11 +692,20 @@ export const createLibrarySlice: StateCreator<
         ) {
           throw new Error("The recording has changed");
         }
+        const keepOriginal = loadSetting("keepTrimOriginals", false);
+        const originalsRoot = keepOriginal
+          ? get().libraryFolders.find(({ id }) => id === source.libraryFolderId)
+              ?.path
+          : undefined;
+        if (keepOriginal && !originalsRoot) {
+          throw new Error("The recording’s library folder is unavailable");
+        }
         const saved = await trimFile(
           source.filePath,
           start,
           end,
           source.fileVersion,
+          originalsRoot ?? null,
         );
         try {
           await upsertRecordings([saved]);

@@ -29,7 +29,11 @@ fn trash_recording(path: &str, roots: &[String]) -> Result<(), String> {
     if !file.exists() {
         return Ok(());
     }
-    trash_context().delete(file).map_err(|e| e.to_string())
+    move_to_trash(file).map_err(|e| e.to_string())
+}
+
+pub(crate) fn move_to_trash(path: &Path) -> Result<(), trash::Error> {
+    trash_context().delete(path)
 }
 
 // Finder's AppleScript method needs automation permission and takes seconds

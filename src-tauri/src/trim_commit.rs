@@ -1,12 +1,15 @@
 use crate::audio_export::staged_export;
 use crate::file_version;
+use crate::library::move_to_trash;
 use crate::metadata::{extract_metadata_as, id3v2_prefix, RecordingMeta};
+use crate::scan::{is_in_library, ORIGINAL_STAGING_PREFIX};
 use crate::wave_tags::{copy_bytes, copy_chunk, invalid, read_chunk, write_size, Chunk, WAVE_SAVE};
-use std::fs::File;
+use std::fs::{self, File, FileTimes};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Component, Path};
 use tauri::Manager;
 use tauri_plugin_fs::FsExt;
+use tempfile::TempPath;
 
 #[tauri::command]
 pub async fn commit_trim(
@@ -16,6 +19,7 @@ pub async fn commit_trim(
     version: String,
     start_frame: u64,
     frames: u64,
+    originals_root: Option<String>,
 ) -> Result<RecordingMeta, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let requested = Path::new(&file_path);
@@ -24,11 +28,32 @@ pub async fn commit_trim(
             .canonicalize()
             .map_err(|error| error.to_string())?;
         let fs_scope = app.fs_scope();
-        if fs_scope.is_forbidden(&source)
-            || !(fs_scope.is_allowed(&source) || app.asset_protocol_scope().is_allowed(&source))
-        {
+        let in_scope = |path: &Path| {
+            !fs_scope.is_forbidden(path)
+                && (fs_scope.is_allowed(path) || app.asset_protocol_scope().is_allowed(path))
+        };
+        if !in_scope(&source) {
             return Err("Recording is outside Graze's file scope".into());
         }
+        let archive = originals_root
+            .map(|root| {
+                if requested
+                    .components()
+                    .any(|part| part == Component::ParentDir)
+                    || !is_in_library(requested, std::slice::from_ref(&root))
+                {
+                    return Err("Recording is outside its library folder".to_owned());
+                }
+                let archive = Path::new(&root)
+                    .canonicalize()
+                    .map_err(|error| error.to_string())?
+                    .join("Originals");
+                if !in_scope(&archive) {
+                    return Err("Originals folder is outside Graze's file scope".to_owned());
+                }
+                Ok(archive)
+            })
+            .transpose()?;
         let _save = WAVE_SAVE.lock().map_err(|error| error.to_string())?;
         replace_recording(
             requested,
@@ -37,6 +62,7 @@ pub async fn commit_trim(
             &version,
             start_frame,
             frames,
+            archive.as_deref(),
         )
         .map_err(|error| error.to_string())
     })
@@ -51,6 +77,7 @@ fn replace_recording(
     version: &str,
     start_frame: u64,
     frames: u64,
+    archive: Option<&Path>,
 ) -> io::Result<RecordingMeta> {
     if frames == 0 {
         return Err(invalid("The trim contains no samples"));
@@ -66,14 +93,13 @@ fn replace_recording(
     }
     let mut input = BufReader::new(original);
     let mut audio = BufReader::new(File::open(staged)?);
+    let parent = source
+        .parent()
+        .ok_or_else(|| invalid("Missing recording directory"))?;
     let mut candidate = tempfile::Builder::new()
         .prefix(".graze-trim-")
         .suffix(".tmp")
-        .tempfile_in(
-            source
-                .parent()
-                .ok_or_else(|| invalid("Missing recording directory"))?,
-        )?;
+        .tempfile_in(parent)?;
 
     {
         let mut output = BufWriter::new(candidate.as_file_mut());
@@ -96,14 +122,48 @@ fn replace_recording(
         .as_file()
         .set_permissions(metadata.permissions())?;
     candidate.as_file().sync_all()?;
-    if file_version::for_path(requested).as_deref() != Some(version)
-        || requested.canonicalize()? != source
-    {
-        return Err(invalid("Recording changed while preparing the trim"));
-    }
+    let check_source = || {
+        if file_version::for_path(requested).as_deref() != Some(version)
+            || requested.canonicalize()? != source
+        {
+            return Err(invalid("Recording changed while preparing the trim"));
+        }
+        Ok(())
+    };
+    check_source()?;
 
+    // Preserve the original before the atomic replacement so a failed backup leaves the cut pending.
+    let archived = if let Some(archive) = archive {
+        match fs::create_dir(archive) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                if !fs::symlink_metadata(archive)?.is_dir() {
+                    return Err(invalid(
+                        "Originals must be a directory in the library folder",
+                    ));
+                }
+            }
+            Err(error) => return Err(error),
+        }
+        Some(copy_original(&mut input, requested, archive)?)
+    } else {
+        let scratch = tempfile::Builder::new()
+            .prefix(ORIGINAL_STAGING_PREFIX)
+            .tempdir_in(parent)?;
+        let backup = copy_original(&mut input, requested, scratch.path())?;
+        check_source()?;
+        move_to_trash(backup.as_ref()).map_err(|error| {
+            io::Error::other(format!("Could not move the original to the Trash: {error}"))
+        })?;
+        None
+    };
+
+    check_source()?;
     drop(input);
     let installed = candidate.persist(source).map_err(|error| error.error)?;
+    if let Some(mut archived) = archived {
+        archived.disable_cleanup(true);
+    }
     // Rename may change ctime, which is part of the version seen by the watcher.
     saved.file_version = installed
         .metadata()
@@ -118,6 +178,44 @@ fn replace_recording(
         .to_string_lossy()
         .into_owned();
     Ok(saved)
+}
+
+fn copy_original(
+    input: &mut BufReader<File>,
+    requested: &Path,
+    directory: &Path,
+) -> io::Result<TempPath> {
+    let name = requested
+        .file_name()
+        .ok_or_else(|| invalid("Missing recording name"))?;
+    let metadata = input.get_ref().metadata()?;
+    let mut destination = directory.join(name);
+    for number in 2.. {
+        match File::create_new(&destination) {
+            Ok(mut output) => {
+                let backup = TempPath::try_from_path(destination)?;
+                input.rewind()?;
+                if io::copy(input, &mut output)? != metadata.len() {
+                    return Err(invalid("Recording changed while saving the original"));
+                }
+                output.set_permissions(metadata.permissions())?;
+                output.set_times(FileTimes::new().set_modified(metadata.modified()?))?;
+                output.sync_all()?;
+                return Ok(backup);
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                let mut name = requested.file_stem().unwrap_or_default().to_os_string();
+                name.push(format!("_{number}"));
+                if let Some(extension) = requested.extension() {
+                    name.push(".");
+                    name.push(extension);
+                }
+                destination = directory.join(name);
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    unreachable!()
 }
 
 fn wave_header(input: &mut (impl Read + Seek), length: u64) -> io::Result<([u8; 12], u64)> {
@@ -365,7 +463,9 @@ mod tests {
         let original = file_version::for_path(&source).unwrap();
 
         let target = source.canonicalize().unwrap();
-        let saved = replace_recording(&source, &target, &stage, &original, 10, 6).unwrap();
+        let archive = directory.path().join("Originals");
+        let saved =
+            replace_recording(&source, &target, &stage, &original, 10, 6, Some(&archive)).unwrap();
 
         assert_eq!(saved.duration_seconds, Some(6.0 / 8_000.0));
         assert_eq!(saved.title.as_deref(), Some("Field take"));
@@ -401,14 +501,48 @@ mod tests {
         fs::write(&stage, wave(&[&fmt, &pcm(2..5)])).unwrap();
         let version = file_version::for_path(&source).unwrap();
 
-        assert!(replace_recording(&source, &source, &stage, &version, 1, 4).is_err());
-        assert!(replace_recording(&source, &source, &stage, "stale", 1, 3).is_err());
+        assert!(replace_recording(&source, &source, &stage, &version, 1, 4, None).is_err());
+        assert!(replace_recording(&source, &source, &stage, "stale", 1, 3, None).is_err());
         assert_eq!(fs::read(&source).unwrap(), original);
         assert_eq!(
             file_version::for_path(&source).as_deref(),
             Some(version.as_str())
         );
         assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn archives_the_uncut_file_without_overwriting_an_existing_original() {
+        let library = tempfile::tempdir().unwrap();
+        let archive = library.path().join("Originals");
+        let folder = library.path().join("2026");
+        fs::create_dir(&folder).unwrap();
+        let source = folder.canonicalize().unwrap().join("take.WAV");
+        let stage = folder.join("export.tmp");
+        let fmt = chunk(b"fmt ", PCM_FORMAT);
+        let original = wave(&[&fmt, &pcm(1..8)]);
+        let cut = wave(&[&fmt, &pcm(2..5)]);
+        fs::write(&source, &original).unwrap();
+        fs::write(&stage, &cut).unwrap();
+        let version = file_version::for_path(&source).unwrap();
+
+        fs::write(&archive, b"blocked").unwrap();
+        assert!(
+            replace_recording(&source, &source, &stage, &version, 1, 3, Some(&archive)).is_err()
+        );
+        assert_eq!(fs::read(&source).unwrap(), original);
+        assert_eq!(
+            file_version::for_path(&source).as_deref(),
+            Some(version.as_str())
+        );
+
+        fs::remove_file(&archive).unwrap();
+        fs::create_dir(&archive).unwrap();
+        fs::write(archive.join("take.WAV"), b"existing").unwrap();
+        replace_recording(&source, &source, &stage, &version, 1, 3, Some(&archive)).unwrap();
+        assert_eq!(fs::read(&source).unwrap(), cut);
+        assert_eq!(fs::read(archive.join("take.WAV")).unwrap(), b"existing");
+        assert_eq!(fs::read(archive.join("take_2.WAV")).unwrap(), original);
     }
 
     #[test]
@@ -434,7 +568,17 @@ mod tests {
         let version = file_version::for_path(&source).unwrap();
 
         let target = source.canonicalize().unwrap();
-        let saved = replace_recording(&source, &target, &stage, &version, 1152, 4608).unwrap();
+        let archive = directory.path().join("Originals");
+        let saved = replace_recording(
+            &source,
+            &target,
+            &stage,
+            &version,
+            1152,
+            4608,
+            Some(&archive),
+        )
+        .unwrap();
 
         assert_eq!(saved.title.as_deref(), Some("Field take"));
         assert_eq!(

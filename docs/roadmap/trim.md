@@ -1,6 +1,6 @@
 # Trim
 
-Milestone in progress. Part of the [redesign](../redesign.md#trim).
+Milestone complete. Part of the [redesign](../redesign.md#trim).
 
 Trim has one meaning: cutting the file. While a recording is being trimmed, the region is a pending edit that playback can loop and audition. Committing writes the cut into the file in place.
 
@@ -10,7 +10,7 @@ Trim has one meaning: cutting the file. While a recording is being trimmed, the 
 - [x] [Add zoom and precise editing](#add-zoom-and-precise-editing)
 - [x] [Commit trims in place](#commit-trims-in-place)
 - [x] [Apply fades at cut points](#apply-fades-at-cut-points)
-- [ ] [Keep untrimmed originals when enabled](#keep-untrimmed-originals-when-enabled)
+- [x] [Keep untrimmed originals when enabled](#keep-untrimmed-originals-when-enabled)
 
 ## Prototype the trim strip
 
@@ -67,6 +67,6 @@ Committed trims apply a linear fade-in at the in point and a linear fade-out at 
 
 ## Keep untrimmed originals when enabled
 
-A setting in Settings → Editing, off by default, moves the untrimmed original to `<library folder>/Originals/`, which the scanner excludes. When it is off, the original goes to the macOS Trash.
+A setting in Settings → Editing, off by default, saves the untrimmed original to `<library folder>/Originals/`, which the scanner excludes. When it is off, the original goes to the macOS Trash. Graze preserves the original before replacing the recording, so a failed archive or Trash operation leaves the trim pending for retry.
 
-**Verification.** With the setting on, the original lands in `Originals/` with a collision-safe name and never appears in the library. With it off, the original is in the Trash.
+**Verification.** A native WAV fixture preserved the original byte for byte in `Originals/` under a collision-safe name and left the source intact when an existing file blocked the archive. Scanner tests confirmed that `Originals/` is excluded from recursive scans and explicit path updates. A separate native macOS fixture verified the original bytes in the Trash. Chromium verified that the setting defaults to off, persists when reopened, and sends the correct destination for Inbox and Library trims.

@@ -6,6 +6,7 @@ type SettingMap = {
   tableColumnVisibility: Record<string, boolean>;
   playbarMode: "waveform" | "spectrogram";
   trimFadeMs: number;
+  keepTrimOriginals: boolean;
 };
 
 export function loadTrimFadeMs(): number {

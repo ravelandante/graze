@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Modal } from "@components/common/Modal";
-import { loadTrimFadeMs, saveSetting } from "@lib/settings";
+import { loadSetting, loadTrimFadeMs, saveSetting } from "@lib/settings";
+import { TRASH_NAME } from "@lib/paths";
 import { useStore } from "@store";
 import { LibraryFolderList } from "./LibraryFolderList";
 
@@ -80,37 +81,56 @@ function LibrarySection() {
 
 function EditingSection() {
   return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between gap-4">
-        <label
-          htmlFor="trim-fade-ms"
-          className="text-sm font-semibold text-white"
-        >
-          Trim fade length (ms)
-        </label>
-        <input
-          id="trim-fade-ms"
-          type="number"
-          min={0}
-          step={1}
-          required
-          defaultValue={loadTrimFadeMs()}
-          aria-describedby="trim-fade-description"
-          className="w-24 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-right text-sm text-white"
-          onChange={({ currentTarget }) => {
-            const value = currentTarget.valueAsNumber;
-            if (currentTarget.validity.valid && Number.isSafeInteger(value)) {
-              saveSetting("trimFadeMs", value);
-            }
-          }}
-          onBlur={({ currentTarget }) => {
-            currentTarget.value = String(loadTrimFadeMs());
-          }}
-        />
+    <div className="space-y-5">
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-4">
+          <label
+            htmlFor="trim-fade-ms"
+            className="text-sm font-semibold text-white"
+          >
+            Trim fade length (ms)
+          </label>
+          <input
+            id="trim-fade-ms"
+            type="number"
+            min={0}
+            step={1}
+            required
+            defaultValue={loadTrimFadeMs()}
+            aria-describedby="trim-fade-description"
+            className="w-24 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-right text-sm text-white"
+            onChange={({ currentTarget }) => {
+              const value = currentTarget.valueAsNumber;
+              if (currentTarget.validity.valid && Number.isSafeInteger(value)) {
+                saveSetting("trimFadeMs", value);
+              }
+            }}
+            onBlur={({ currentTarget }) => {
+              currentTarget.value = String(loadTrimFadeMs());
+            }}
+          />
+        </div>
+        <p id="trim-fade-description" className="text-xs text-zinc-500">
+          Applied to both ends of a committed trim. Set to 0 to turn fades off.
+        </p>
       </div>
-      <p id="trim-fade-description" className="text-xs text-zinc-500">
-        Applied to both ends of a committed trim. Set to 0 to turn fades off.
-      </p>
+      <div className="space-y-1">
+        <label className="flex items-center justify-between gap-4 text-sm font-semibold text-white">
+          Keep untrimmed originals
+          <input
+            type="checkbox"
+            defaultChecked={loadSetting("keepTrimOriginals", false)}
+            aria-describedby="trim-originals-description"
+            onChange={({ currentTarget }) =>
+              saveSetting("keepTrimOriginals", currentTarget.checked)
+            }
+          />
+        </label>
+        <p id="trim-originals-description" className="text-xs text-zinc-500">
+          Save the original in the library folder’s Originals folder. When off,
+          move it to the {TRASH_NAME}.
+        </p>
+      </div>
     </div>
   );
 }
