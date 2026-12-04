@@ -41,7 +41,7 @@ export function useTriageKeys(
       if (document.querySelector('[aria-modal="true"], [role="menu"]')) return;
 
       const ids = displayedIds.current;
-      const { selectedRecordingId, scope, setRecordingsStatus } =
+      const { selectedRecordingId, selectedIds, scope, setRecordingsStatus } =
         useStore.getState();
       const index =
         selectedRecordingId === null ? -1 : ids.indexOf(selectedRecordingId);
@@ -68,11 +68,18 @@ export function useTriageKeys(
         if (ids[next] !== undefined && next !== index) select(ids[next]);
       } else {
         const status = decisionFor(key, scope);
-        if (!status || index === -1) return;
+        if (!status) return;
+        // Selected recordings hidden by a filter or search are left alone.
+        const selected = ids.filter((id) => selectedIds.has(id));
+        const targets = new Set(
+          selected.length > 0 ? selected : index === -1 ? [] : [ids[index]],
+        );
+        if (targets.size === 0) return;
         e.preventDefault();
-        const remaining = ids.filter((id) => id !== selectedRecordingId);
-        select(remaining[index] ?? remaining[index - 1] ?? null);
-        void setRecordingsStatus([ids[index]], status);
+        const first = ids.findIndex((id) => targets.has(id));
+        const remaining = ids.filter((id) => !targets.has(id));
+        select(remaining[Math.min(first, remaining.length - 1)] ?? null);
+        void setRecordingsStatus([...targets], status);
       }
     }
 

@@ -7,7 +7,7 @@ The [redesign plan](../redesign.md) describes the product model, cuts, parked id
 | Milestone | Progress |
 | --- | --- |
 | [Foundation](foundation.md) | Complete |
-| [Triage loop](triage-loop.md) | In progress |
+| [Triage loop](triage-loop.md) | Complete |
 | [Trim](trim.md) | Not started |
 | [Catalogue](catalogue.md) | Not started |
 | [Missing files and relinking](missing-and-relink.md) | Not started |

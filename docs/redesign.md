@@ -86,7 +86,7 @@ Carried over from the [audit roadmap](roadmap.md#issues):
 
 ### Triage loop
 
-- **Status.** In progress. [Track document](roadmap/triage-loop.md)
+- **Status.** Complete. [Track document](roadmap/triage-loop.md)
 - **Scope.** Inbox, Library, and Rejected scopes in the sidebar. Keyboard triage with `↑`/`↓`, `Space`, `K`, and `X`. Playback toggles reduced to Autoplay and Loop. Empty rejected to the Trash.
 
 ### Trim

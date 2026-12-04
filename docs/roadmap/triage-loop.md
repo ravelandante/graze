@@ -1,12 +1,12 @@
 # Triage loop
 
-Milestone in progress. Part of the [redesign](../redesign.md#triage-loop).
+Milestone complete. Part of the [redesign](../redesign.md#triage-loop).
 
 - [x] [Add sidebar scopes](#add-sidebar-scopes)
 - [x] [Add keyboard triage](#add-keyboard-triage)
 - [x] [Reduce the playback toggles](#reduce-the-playback-toggles)
 - [x] [Add the Rejected view and Empty rejected](#add-the-rejected-view-and-empty-rejected)
-- [ ] [Apply decisions to multiple selections](#apply-decisions-to-multiple-selections)
+- [x] [Apply decisions to multiple selections](#apply-decisions-to-multiple-selections)
 
 ## Add sidebar scopes
 
