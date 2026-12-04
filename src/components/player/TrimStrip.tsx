@@ -9,7 +9,7 @@ interface Props {
   onEditPoint: (edge: keyof TrimRegion, time: number) => void;
   getNudgeStep: () => number;
   onClear: () => void;
-  onExport: (start: number, end: number) => void;
+  onApply?: () => void;
   isPreviewing: boolean;
   onPreview: () => void;
 }
@@ -115,7 +115,7 @@ export function TrimStrip({
   onEditPoint,
   getNudgeStep,
   onClear,
-  onExport,
+  onApply,
   isPreviewing,
   onPreview,
 }: Props) {
@@ -160,16 +160,16 @@ export function TrimStrip({
         >
           {isPreviewing ? "Stop preview" : "Preview"}
         </button>
-        <button
-          type="button"
-          className={buttonClass}
-          disabled={!region || region.start >= region.end}
-          onClick={() => {
-            if (region) onExport(region.start, region.end);
-          }}
-        >
-          Export trim
-        </button>
+        {onApply && (
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={!canAudition}
+            onClick={onApply}
+          >
+            Apply trim
+          </button>
+        )}
         <button
           type="button"
           className={buttonClass}

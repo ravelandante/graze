@@ -8,7 +8,7 @@ Trim has one meaning: cutting the file. While a recording is being trimmed, the 
 - [x] [Set trim points from the keyboard and the waveform](#set-trim-points-from-the-keyboard-and-the-waveform)
 - [x] [Add audition helpers](#add-audition-helpers)
 - [x] [Add zoom and precise editing](#add-zoom-and-precise-editing)
-- [ ] [Commit trims in place](#commit-trims-in-place)
+- [x] [Commit trims in place](#commit-trims-in-place)
 - [ ] [Apply fades at cut points](#apply-fades-at-cut-points)
 - [ ] [Keep untrimmed originals when enabled](#keep-untrimmed-originals-when-enabled)
 
@@ -57,7 +57,7 @@ The three layouts and the chosen refinement are on the local `prototype/trim-str
 - The file is written to a temporary file, validated, and then replaces the source. Graze records the new file version so that the watcher and relinking treat it as the same recording.
 - Peaks and loudness are recomputed for the new file version.
 
-**Verification.** Assert the first sample, frame count, and shifted time reference on a WAV fixture. The recording keeps its ID, collections, and tags. A failed write leaves the source intact and the trim pending.
+**Verification.** Verified the first sample, frame count, preserved chunks, and shifted BWF time reference across midnight on a WAV fixture. A tagged MP3 cut decoded to the requested length. The Chromium fixture exercised Inbox `K` and Library **Apply trim** with FFmpeg, SQLite, and mocked native file replacement. The recording kept its ID, collections, and tags, and playback, peaks, and loudness refreshed for the new version. A failed write left the file intact and the trim pending for retry.
 
 ## Apply fades at cut points
 

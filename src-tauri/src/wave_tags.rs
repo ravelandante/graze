@@ -7,7 +7,7 @@ use tauri::Manager;
 use tauri_plugin_fs::FsExt;
 use tempfile::Builder;
 
-static WAVE_SAVE: Mutex<()> = Mutex::new(());
+pub(crate) static WAVE_SAVE: Mutex<()> = Mutex::new(());
 
 #[tauri::command]
 pub async fn write_wave_tags(
@@ -184,11 +184,11 @@ fn write_info(
     Ok(())
 }
 
-struct Chunk {
-    id: [u8; 4],
-    start: u64,
-    size: u64,
-    end: u64,
+pub(crate) struct Chunk {
+    pub id: [u8; 4],
+    pub start: u64,
+    pub size: u64,
+    pub end: u64,
 }
 
 impl Chunk {
@@ -197,7 +197,7 @@ impl Chunk {
     }
 }
 
-fn read_chunk(input: &mut (impl Read + Seek), limit: u64) -> io::Result<Option<Chunk>> {
+pub(crate) fn read_chunk(input: &mut (impl Read + Seek), limit: u64) -> io::Result<Option<Chunk>> {
     let start = input.stream_position()?;
     if start == limit {
         return Ok(None);
@@ -224,7 +224,7 @@ fn read_chunk(input: &mut (impl Read + Seek), limit: u64) -> io::Result<Option<C
     }))
 }
 
-fn copy_chunk(
+pub(crate) fn copy_chunk(
     input: &mut (impl Read + Seek),
     output: &mut impl Write,
     chunk: &Chunk,
@@ -233,7 +233,11 @@ fn copy_chunk(
     copy_bytes(input, output, chunk.end - chunk.start)
 }
 
-fn copy_bytes(input: &mut impl Read, output: &mut impl Write, size: u64) -> io::Result<()> {
+pub(crate) fn copy_bytes(
+    input: &mut impl Read,
+    output: &mut impl Write,
+    size: u64,
+) -> io::Result<()> {
     if io::copy(&mut input.take(size), output)? != size {
         return Err(invalid("Incomplete WAV chunk"));
     }
@@ -244,13 +248,13 @@ fn read_size(bytes: &[u8]) -> u64 {
     u32::from_le_bytes(bytes.try_into().unwrap()).into()
 }
 
-fn write_size(output: &mut impl Write, size: u64) -> io::Result<()> {
+pub(crate) fn write_size(output: &mut impl Write, size: u64) -> io::Result<()> {
     let size =
         u32::try_from(size).map_err(|_| invalid("Edited WAV exceeds the RIFF size limit"))?;
     output.write_all(&size.to_le_bytes())
 }
 
-fn invalid(message: impl Into<String>) -> io::Error {
+pub(crate) fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message.into())
 }
 

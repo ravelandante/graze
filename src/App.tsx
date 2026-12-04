@@ -151,6 +151,25 @@ export default function App() {
     isLooping,
   );
   const stopAudition = audition.stop;
+  const trimmingRecordingId = useStore((s) => s.trimmingRecordingId);
+  const { region, setRegion } = trim;
+  const applyTrim = useCallback(
+    (id: number | null) => {
+      if (!region || !playingRecording || playingRecording.id !== id)
+        return null;
+      const state = useStore.getState();
+      if (state.trimmingRecordingId !== null) return Promise.resolve(false);
+      stopAudition();
+      stop();
+      return state
+        .trimRecording(playingRecording, region.start, region.end)
+        .then((applied) => {
+          if (applied) setRegion(null);
+          return applied;
+        });
+    },
+    [playingRecording, region, setRegion, stop, stopAudition],
+  );
   const toggleTransport = useCallback(() => {
     if (!stopAudition()) togglePlay();
   }, [stopAudition, togglePlay]);
@@ -166,10 +185,19 @@ export default function App() {
   const setPoint = trim.setPoint;
   const currentAudition = audition.audition;
   const setTrimPoint = useCallback(
-    (edge: "start" | "end") => setPoint(edge, currentAudition?.currentTime()),
-    [currentAudition, setPoint],
+    (edge: "start" | "end") => {
+      if (trimmingRecordingId !== playingRecording?.id)
+        setPoint(edge, currentAudition?.currentTime());
+    },
+    [currentAudition, playingRecording?.id, setPoint, trimmingRecordingId],
   );
-  useTriageKeys(displayedIds, toggleTransport, toggleLoop, setTrimPoint);
+  useTriageKeys(
+    displayedIds,
+    toggleTransport,
+    toggleLoop,
+    setTrimPoint,
+    applyTrim,
+  );
 
   if (needsSetup) return <FirstRunSetup />;
 
@@ -265,6 +293,11 @@ export default function App() {
         recording={playingRecording ?? null}
         trim={trim}
         onSetTrimPoint={setTrimPoint}
+        applyingTrim={
+          trimmingRecordingId !== null &&
+          trimmingRecordingId === playingRecording?.id
+        }
+        onApplyTrim={() => void applyTrim(playingRecording?.id ?? null)}
         trimAudition={audition}
         audioEl={audioEl}
         isPlaying={isPlaying}

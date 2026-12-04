@@ -283,20 +283,16 @@ function reconcile<T>(store: StoreApi<AppState>, task: () => Promise<T>) {
   return next;
 }
 
-async function exportRecording(
-  store: StoreApi<AppState>,
-  action: "Normalize" | "Trim",
-  encode: (path: string) => Promise<string>,
-) {
+async function normalizeRecording(store: StoreApi<AppState>) {
   const { selectedRecordingId, recordings } = store.getState();
   const recording = recordings.find((row) => row.id === selectedRecordingId);
   if (!recording) return;
 
-  store.setState({ status: action === "Trim" ? "Trimming…" : "Normalizing…" });
+  store.setState({ status: "Normalizing…" });
   let status: string;
   let path: string | undefined;
   try {
-    const output = await encode(recording.filePath);
+    const output = await normalizeFile(recording.filePath);
     path = output;
     await reconcile(store, async () => {
       const known = store
@@ -314,11 +310,11 @@ async function exportRecording(
       }
     });
     const name = path.split(sep()).pop();
-    status = `${action === "Trim" ? "Trimmed" : "Normalized"} → ${name}`;
+    status = `Normalized → ${name}`;
   } catch (error) {
     status = path
       ? `Saved ${path}. Import failed: ${String(error)}`
-      : `${action} failed: ${String(error)}`;
+      : `Normalize failed: ${String(error)}`;
   }
   store.setState({ status });
   setTimeout(() => {
@@ -339,6 +335,7 @@ export const createLibrarySlice: StateCreator<
   memberships: new Map(),
   recordingMemberships: new Map(),
   trashErrors: new Map(),
+  trimmingRecordingId: null,
 
   loadAll: () =>
     reconcile(store, async () => {
@@ -678,8 +675,48 @@ export const createLibrarySlice: StateCreator<
     });
   },
 
-  normalizeRecording: () => exportRecording(store, "Normalize", normalizeFile),
+  normalizeRecording: () => normalizeRecording(store),
 
-  trimRecording: (start, end) =>
-    exportRecording(store, "Trim", (path) => trimFile(path, start, end)),
+  trimRecording: async (recording, start, end) => {
+    if (get().trimmingRecordingId !== null) return false;
+    set({ trimmingRecordingId: recording.id, status: "Applying trim…" });
+    try {
+      return await reconcile(store, async () => {
+        const source = get().recordings.find(({ id }) => id === recording.id);
+        if (
+          source?.presence !== "present" ||
+          !source.fileVersion ||
+          source.fileVersion !== recording.fileVersion ||
+          source.filePath !== recording.filePath
+        ) {
+          throw new Error("The recording has changed");
+        }
+        const saved = await trimFile(
+          source.filePath,
+          start,
+          end,
+          source.fileVersion,
+        );
+        try {
+          await upsertRecordings([saved]);
+          const targets = await refreshRecordingPaths(store, [saved.filePath]);
+          await get().startPeakComputation(targets);
+          flashStatus(store, "Trim applied.");
+        } catch (error) {
+          // The file is already installed, so retrying the same cut would trim it twice.
+          get().reconcileWatchPaths([saved.filePath]);
+          flashStatus(
+            store,
+            `Trim applied. Could not update the library. ${String(error)}`,
+          );
+        }
+        return true;
+      });
+    } catch (error) {
+      flashStatus(store, `Could not apply trim. ${String(error)}`);
+      return false;
+    } finally {
+      set({ trimmingRecordingId: null });
+    }
+  },
 });

@@ -70,7 +70,7 @@ export type RecordingInsert = Omit<
   | "mic"
   | "perspective"
   | "importedAt"
->;
+> & { loudnessLufs?: number | null };
 
 export async function upsertRecordings(
   recordings: RecordingInsert[],
@@ -81,7 +81,7 @@ export async function upsertRecordings(
     `INSERT INTO recordings
       (library_folder_id, file_path, file_name, title, artist, notes, originator, originator_reference,
        time_reference, bwf_description, recorded_at, duration_seconds, sample_rate,
-       bit_depth, channels, format, file_size_bytes, file_version)
+       bit_depth, channels, format, file_size_bytes, file_version, loudness_lufs)
      SELECT
        f.id,
        value ->> '$.filePath', value ->> '$.fileName', value ->> '$.title',
@@ -89,7 +89,7 @@ export async function upsertRecordings(
        value ->> '$.originatorReference', value ->> '$.timeReference',
        value ->> '$.bwfDescription', value ->> '$.recordedAt', value ->> '$.durationSeconds',
        value ->> '$.sampleRate', value ->> '$.bitDepth', value ->> '$.channels',
-       value ->> '$.format', value ->> '$.fileSizeBytes', value ->> '$.fileVersion'
+       value ->> '$.format', value ->> '$.fileSizeBytes', value ->> '$.fileVersion', value ->> '$.loudnessLufs'
      FROM json_each(?1)
      -- Library folders never overlap, so each path joins at most one folder.
      JOIN library_folders f
@@ -114,6 +114,10 @@ export async function upsertRecordings(
        file_size_bytes = excluded.file_size_bytes,
        file_version = excluded.file_version,
        presence = 'present',
+       loudness_lufs = COALESCE(
+         excluded.loudness_lufs,
+         CASE WHEN recordings.file_version = excluded.file_version THEN recordings.loudness_lufs END
+       ),
        peaks = CASE WHEN peaks_version = '${PEAK_FORMAT_PREFIX}' || excluded.file_version THEN peaks END,
        peaks_version = CASE WHEN peaks_version = '${PEAK_FORMAT_PREFIX}' || excluded.file_version THEN peaks_version END`,
     [JSON.stringify(recordings), sep()],

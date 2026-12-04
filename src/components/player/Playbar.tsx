@@ -22,6 +22,8 @@ interface Props {
   recording: Recording | null;
   trim: ReturnType<typeof useTrim>;
   onSetTrimPoint: (edge: "start" | "end") => void;
+  applyingTrim: boolean;
+  onApplyTrim: () => void;
   trimAudition: ReturnType<typeof useTrimAudition>;
   audioEl: HTMLAudioElement;
   isPlaying: boolean;
@@ -40,6 +42,8 @@ export function Playbar({
   recording,
   trim,
   onSetTrimPoint,
+  applyingTrim,
+  onApplyTrim,
   trimAudition,
   audioEl,
   isPlaying,
@@ -69,11 +73,11 @@ export function Playbar({
     if (selectedId != null && recordingPresence === "present") {
       void loadPeaks(selectedId);
     }
-  }, [selectedId, recordingPresence, loadPeaks]);
+  }, [selectedId, recordingPresence, recording?.fileVersion, loadPeaks]);
   const normalizeRecording = useStore((s) => s.normalizeRecording);
-  const trimRecording = useStore((s) => s.trimRecording);
   const [isExpandedChoice, setExpanded] = useState(false);
-  const isInbox = useStore((s) => s.scope.kind === "inbox");
+  const scope = useStore((s) => s.scope.kind);
+  const isInbox = scope === "inbox";
   const expanded = isInbox || isExpandedChoice;
   const [playbarMode, setPlaybarMode] = useState<"waveform" | "spectrogram">(
     () => loadSetting("playbarMode", "waveform"),
@@ -147,7 +151,7 @@ export function Playbar({
   }
 
   const showTrim = expanded && recordingPresence === "present";
-  const trimEditable = showTrim && playbarMode === "waveform";
+  const trimEditable = showTrim && playbarMode === "waveform" && !applyingTrim;
   const editTrimPoint = (edge: keyof TrimRegion, time: number) =>
     trim.setPoint(edge, time, true);
   const nudgeStepRef = useRef<(() => number) | null>(null);
@@ -356,7 +360,11 @@ export function Playbar({
           onEditPoint={editTrimPoint}
           getNudgeStep={() => nudgeStepRef.current?.() ?? 0.001}
           onClear={() => trim.setRegion(null)}
-          onExport={trimRecording}
+          onApply={
+            scope === "library" || scope === "collection"
+              ? onApplyTrim
+              : undefined
+          }
           isPreviewing={trimAudition.audition?.mode === "preview"}
           onPreview={trimAudition.toggle}
         />

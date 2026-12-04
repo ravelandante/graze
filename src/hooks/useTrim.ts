@@ -25,8 +25,11 @@ export function useTrim(audio: HTMLAudioElement, recording: Recording | null) {
 
   const setRegion = useCallback(
     (region: TrimRegion | null) => {
-      if (source !== null)
-        setPending({ source, regions: region ? [region] : [] });
+      setPending((current) =>
+        source !== null && current.source === source
+          ? { source, regions: region ? [region] : [] }
+          : current,
+      );
     },
     [source],
   );

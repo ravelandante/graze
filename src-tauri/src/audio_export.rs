@@ -27,18 +27,7 @@ fn finish_export(
     token: &str,
     kind: Option<ExportKind>,
 ) -> std::io::Result<Option<String>> {
-    if !crate::scan::is_audio_file(source)
-        || token.len() != 32
-        || !token.bytes().all(|byte| byte.is_ascii_hexdigit())
-    {
-        return Err(std::io::Error::new(
-            ErrorKind::InvalidInput,
-            "Invalid export path",
-        ));
-    }
-
-    let staged = source.with_file_name(format!(".graze-export-{token}.tmp"));
-    let mut staged = TempPath::try_from_path(staged)?;
+    let mut staged = staged_export(source, token)?;
     let suffix = match kind {
         None => return Ok(None),
         Some(ExportKind::Normalized) => "normalized",
@@ -66,6 +55,21 @@ fn finish_export(
         }
     }
     unreachable!()
+}
+
+pub(crate) fn staged_export(source: &Path, token: &str) -> std::io::Result<TempPath> {
+    if !crate::scan::is_audio_file(source)
+        || token.len() != 32
+        || !token.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return Err(std::io::Error::new(
+            ErrorKind::InvalidInput,
+            "Invalid export path",
+        ));
+    }
+
+    let staged = source.with_file_name(format!(".graze-export-{token}.tmp"));
+    TempPath::try_from_path(staged)
 }
 
 #[cfg(test)]

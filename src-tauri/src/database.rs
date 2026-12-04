@@ -5,7 +5,7 @@ use tauri::Manager;
 
 // The redesign started a new file so the pre-redesign graze.db is never read or altered.
 const DATABASE_FILE: &str = "library.db";
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 #[tauri::command]
 pub async fn prepare_database(app: tauri::AppHandle) -> Result<String, String> {
@@ -30,14 +30,19 @@ async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error + Send + S
         .await?;
 
     match version {
-        0 => {
-            create_schema(&mut transaction).await?;
-            sqlx::query(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))
-                .execute(&mut *transaction)
+        0 => create_schema(&mut transaction).await?,
+        1 => {
+            transaction
+                .execute("ALTER TABLE recordings ADD COLUMN loudness_lufs REAL")
                 .await?;
         }
         SCHEMA_VERSION => {}
         _ => return Err(format!("Unsupported library database version {version}").into()),
+    }
+    if version != SCHEMA_VERSION {
+        sqlx::query(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))
+            .execute(&mut *transaction)
+            .await?;
     }
     transaction.commit().await?;
     Ok(())
@@ -83,6 +88,7 @@ async fn create_schema(connection: &mut SqliteConnection) -> Result<(), sqlx::Er
             file_version TEXT,
             peaks TEXT,
             peaks_version TEXT,
+            loudness_lufs REAL,
             imported_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
         CREATE INDEX recordings_library_folder ON recordings (library_folder_id);
@@ -176,28 +182,33 @@ mod tests {
     }
 
     #[test]
-    fn keeps_existing_rows_on_later_launches() {
+    fn keeps_existing_rows_when_migrating_loudness() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(DATABASE_FILE);
         block_on(async {
             migrate(&path).await.unwrap();
             let mut connection = open(&path).await;
             sqlx::raw_sql(
-                "INSERT INTO library_folders (path) VALUES ('/library');
+                "ALTER TABLE recordings DROP COLUMN loudness_lufs;
+                 PRAGMA user_version = 1;
+                 INSERT INTO library_folders (path) VALUES ('/library');
                  INSERT INTO recordings (library_folder_id, file_path, file_name)
                  VALUES (1, '/library/a.wav', 'a.wav');",
             )
-                .execute(&mut connection)
-                .await
-                .unwrap();
+            .execute(&mut connection)
+            .await
+            .unwrap();
             migrate(&path).await.unwrap();
-            let row: (String, String) = sqlx::query_as(
-                "SELECT status, presence FROM recordings WHERE file_path = '/library/a.wav'",
+            migrate(&path).await.unwrap();
+            assert_eq!(version(&mut connection).await, SCHEMA_VERSION);
+            let row: (String, String, Option<f64>) = sqlx::query_as(
+                "SELECT status, presence, loudness_lufs
+                 FROM recordings WHERE file_path = '/library/a.wav'",
             )
             .fetch_one(&mut connection)
             .await
             .unwrap();
-            assert_eq!(row, ("inbox".into(), "present".into()));
+            assert_eq!(row, ("inbox".into(), "present".into(), None));
         });
     }
 

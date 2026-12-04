@@ -68,7 +68,12 @@ export interface LibrarySlice {
   emptyRejected: () => Promise<void>;
   saveRecording: (updates: Partial<Recording>) => Promise<boolean>;
   normalizeRecording: () => Promise<void>;
-  trimRecording: (start: number, end: number) => Promise<void>;
+  trimmingRecordingId: number | null;
+  trimRecording: (
+    recording: Recording,
+    start: number,
+    end: number,
+  ) => Promise<boolean>;
 }
 
 export interface AudioSlice {

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { dirname, join } from "@tauri-apps/api/path";
 import { Command } from "@tauri-apps/plugin-shell";
 import { rename, remove } from "@tauri-apps/plugin-fs";
+import type { RecordingInsert } from "./db";
 
 async function runAudioTool(tool: "ffmpeg" | "ffprobe", args: string[]) {
   const output = await Command.create(tool, args).execute();
@@ -66,11 +67,25 @@ function exportCodec(input: AudioStream, format: "wav" | "mp3") {
 
 const LOUDNESS_TARGET = "loudnorm=I=-23:TP=-2:LRA=7";
 
-function normalizationFilter(stderr: string) {
-  const statsMatch = stderr.match(/\{[^{}]*"input_i"[^{}]*\}/);
-  if (!statsMatch) return LOUDNESS_TARGET;
+async function measureLoudness(path: string) {
+  const analysis = await ffmpeg([
+    "-i",
+    path,
+    "-map",
+    "0:a:0",
+    "-af",
+    `${LOUDNESS_TARGET}:print_format=json`,
+    "-f",
+    "null",
+    "-",
+  ]);
+  const match = analysis.stderr.match(/\{[^{}]*"input_i"[^{}]*\}/);
+  return match ? (JSON.parse(match[0]) as Record<string, string>) : null;
+}
 
-  const stats = JSON.parse(statsMatch[0]) as Record<string, string>;
+function normalizationFilter(stats: Record<string, string> | null) {
+  if (!stats) return LOUDNESS_TARGET;
+
   const measurements = [
     { option: "measured_I", value: Number(stats.input_i), min: -99, max: 0 },
     { option: "measured_TP", value: Number(stats.input_tp), min: -99, max: 99 },
@@ -94,13 +109,13 @@ function normalizationFilter(stderr: string) {
   ].join(":");
 }
 
-async function encodeExport(
+async function encodeExport<T>(
   inputPath: string,
   input: AudioStream,
-  kind: "normalized" | "trim",
   filter: string,
+  publish: (token: string, staged: string) => Promise<T>,
   expectedFrames?: number,
-): Promise<string> {
+): Promise<T> {
   const format = /\.mp3$/i.test(inputPath) ? "mp3" : "wav";
   const { encoder, codec, depth } = exportCodec(input, format);
   const random = crypto.getRandomValues(new Uint8Array(16));
@@ -145,11 +160,7 @@ async function encodeExport(
     ) {
       throw new Error("Export does not contain the requested audio");
     }
-    return await invoke<string>("finish_audio_export", {
-      filePath: inputPath,
-      token,
-      kind,
-    });
+    return await publish(token, staged);
   } catch (error) {
     await invoke("finish_audio_export", {
       filePath: inputPath,
@@ -164,22 +175,17 @@ async function encodeExport(
 
 export async function normalizeFile(inputPath: string): Promise<string> {
   const input = await probeAudio(inputPath);
-  const analysis = await ffmpeg([
-    "-i",
-    inputPath,
-    "-map",
-    "0:a:0",
-    "-af",
-    `${LOUDNESS_TARGET}:print_format=json`,
-    "-f",
-    "null",
-    "-",
-  ]);
+  const analysis = await measureLoudness(inputPath);
   return encodeExport(
     inputPath,
     input,
-    "normalized",
-    normalizationFilter(analysis.stderr),
+    normalizationFilter(analysis),
+    (token) =>
+      invoke<string>("finish_audio_export", {
+        filePath: inputPath,
+        token,
+        kind: "normalized",
+      }),
   );
 }
 
@@ -236,7 +242,8 @@ export async function trimFile(
   inputPath: string,
   startSeconds: number,
   endSeconds: number,
-): Promise<string> {
+  version: string,
+): Promise<RecordingInsert> {
   if (
     !Number.isFinite(startSeconds) ||
     !Number.isFinite(endSeconds) ||
@@ -262,5 +269,26 @@ export async function trimFile(
   const filter = `atrim=start_sample=${start}:end_sample=${end},asetpts=PTS-STARTPTS`;
   // MP3 encoding adds frame padding and stores the playback boundaries as gapless metadata.
   const expectedFrames = /\.wav$/i.test(inputPath) ? end - start : undefined;
-  return encodeExport(inputPath, input, "trim", filter, expectedFrames);
+  return encodeExport(
+    inputPath,
+    input,
+    filter,
+    async (token, staged) => {
+      const stats = await measureLoudness(staged);
+      if (!stats) throw new Error("Could not measure the trimmed audio");
+      const loudness = Number(stats.input_i);
+      const saved = await invoke<RecordingInsert>("commit_trim", {
+        filePath: inputPath,
+        token,
+        version,
+        startFrame: start,
+        frames: end - start,
+      });
+      return {
+        ...saved,
+        loudnessLufs: Number.isFinite(loudness) ? loudness : null,
+      };
+    },
+    expectedFrames,
+  );
 }

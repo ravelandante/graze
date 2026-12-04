@@ -18,6 +18,7 @@ export function useTriageKeys(
   togglePlay: () => void,
   toggleLoop: () => void,
   setTrimPoint: (edge: "start" | "end") => void,
+  applyTrim: (id: number | null) => Promise<boolean> | null,
 ) {
   useEffect(() => {
     function select(id: number | null) {
@@ -78,12 +79,37 @@ export function useTriageKeys(
         e.preventDefault();
         const first = ids.findIndex((id) => targets.has(id));
         const remaining = ids.filter((id) => !targets.has(id));
-        select(remaining[Math.min(first, remaining.length - 1)] ?? null);
+        const next = remaining[Math.min(first, remaining.length - 1)] ?? null;
+        const trimmingId = useStore.getState().trimmingRecordingId;
+        if (trimmingId !== null && targets.has(trimmingId)) return;
+        const pendingTrim =
+          scope.kind === "inbox" &&
+          status === "library" &&
+          selectedRecordingId !== null &&
+          targets.has(selectedRecordingId)
+            ? applyTrim(selectedRecordingId)
+            : null;
+
+        if (pendingTrim) {
+          void pendingTrim.then((applied) => {
+            if (!applied) return;
+            const current = useStore.getState();
+            if (
+              current.scope.kind === "inbox" &&
+              current.selectedRecordingId === selectedRecordingId
+            )
+              select(next);
+            void setRecordingsStatus([...targets], status);
+          });
+          return;
+        }
+
+        select(next);
         void setRecordingsStatus([...targets], status);
       }
     }
 
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [displayedIds, setTrimPoint, toggleLoop, togglePlay]);
+  }, [applyTrim, displayedIds, setTrimPoint, toggleLoop, togglePlay]);
 }

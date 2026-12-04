@@ -1,6 +1,7 @@
 use crate::file_version;
+use chrono::{NaiveDate, TimeDelta};
 use serde::Serialize;
-use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 use symphonia::core::formats::FormatOptions;
 use symphonia::core::io::MediaSourceStream;
@@ -52,11 +53,48 @@ pub(crate) fn trim_riff_tag(tag: &str) -> &str {
     tag.trim_end_matches('\0')
 }
 
-// Walk RIFF chunks to find and parse the BWF bext chunk.
-// Returns None for non-WAV files or WAV files without a bext chunk.
-fn parse_bext(file_path: &str) -> Option<BextFields> {
-    let file = std::fs::File::open(file_path).ok()?;
+pub(crate) fn id3v2_prefix(input: &mut (impl Read + Seek), length: u64) -> io::Result<u64> {
+    input.rewind()?;
+    let mut tag = [0; 10];
+    let mut end = 0;
+    while length - end >= 10 {
+        input.read_exact(&mut tag)?;
+        if &tag[..3] != b"ID3" {
+            break;
+        }
+        if tag[6..].iter().any(|byte| *byte >= 128) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid ID3 tag size",
+            ));
+        }
+        let size = tag[6..]
+            .iter()
+            .fold(0u64, |size, byte| (size << 7) | u64::from(*byte));
+        let footer = if tag[3] == 4 && tag[5] & 0x10 != 0 {
+            10
+        } else {
+            0
+        };
+        end += 10 + size + footer;
+        if end > length {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Incomplete ID3 tag",
+            ));
+        }
+        input.seek(SeekFrom::Start(end))?;
+    }
+    input.rewind()?;
+    Ok(end)
+}
+
+fn parse_bext(path: &Path) -> Option<BextFields> {
+    let file = std::fs::File::open(path).ok()?;
+    let length = file.metadata().ok()?.len();
     let mut r = BufReader::new(file);
+    let prefix = id3v2_prefix(&mut r, length).ok()?;
+    r.seek(SeekFrom::Start(prefix)).ok()?;
 
     // Validate RIFF/WAVE header (12 bytes).
     let mut hdr = [0u8; 12];
@@ -93,11 +131,7 @@ fn parse_bext(file_path: &str) -> Option<BextFields> {
             let tr_raw = u64::from_le_bytes(data[338..346].try_into().ok()?);
             // Treat 0 as unset — a recording genuinely starting at midnight is
             // indistinguishable from a field left blank by the recorder.
-            let time_reference = if tr_raw == 0 {
-                None
-            } else {
-                Some(tr_raw as i64)
-            };
+            let time_reference = i64::try_from(tr_raw).ok().filter(|&value| value != 0);
 
             let recorded_at = match (&date_str, &time_str) {
                 (Some(d), Some(t)) => Some(format!("{}T{}", d, t)),
@@ -124,21 +158,23 @@ fn parse_bext(file_path: &str) -> Option<BextFields> {
 
 pub fn extract_metadata_sync(file_path: &str) -> Result<RecordingMeta, String> {
     let path = Path::new(file_path);
+    extract_metadata_as(
+        path,
+        path.extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or_default(),
+    )
+}
 
+pub(crate) fn extract_metadata_as(path: &Path, extension: &str) -> Result<RecordingMeta, String> {
     let file_name = path
         .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or(file_path)
-        .to_string();
-
-    let format_str = match path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("wav") => Some("wav".to_string()),
-        Some("mp3") => Some("mp3".to_string()),
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    let format_str = match extension.to_ascii_lowercase().as_str() {
+        "wav" => Some("wav".to_string()),
+        "mp3" => Some("mp3".to_string()),
         _ => None,
     };
 
@@ -150,7 +186,7 @@ pub fn extract_metadata_sync(file_path: &str) -> Result<RecordingMeta, String> {
 
     // BWF bext chunk — WAV only, separate file open to avoid consuming the stream.
     let bext = if format_str.as_deref() == Some("wav") {
-        parse_bext(file_path)
+        parse_bext(path)
     } else {
         None
     };
@@ -159,9 +195,7 @@ pub fn extract_metadata_sync(file_path: &str) -> Result<RecordingMeta, String> {
     let mss = MediaSourceStream::new(Box::new(file), Default::default());
 
     let mut hint = Hint::new();
-    if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-        hint.with_extension(ext);
-    }
+    hint.with_extension(extension);
 
     let mut probed = symphonia::default::get_probe()
         .format(
@@ -181,12 +215,17 @@ pub fn extract_metadata_sync(file_path: &str) -> Result<RecordingMeta, String> {
             .iter()
             .find(|t| t.codec_params.codec != symphonia::core::codecs::CODEC_TYPE_NULL)
             .ok_or("no audio track found")?;
+        let params = &track.codec_params;
+        let padding = u64::from(params.delay.unwrap_or_default())
+            + u64::from(params.padding.unwrap_or_default());
         (
-            track.codec_params.n_frames,
-            track.codec_params.time_base,
-            track.codec_params.sample_rate.map(|r| r as i64),
-            track.codec_params.bits_per_sample.map(|b| b as i64),
-            track.codec_params.channels.map(|c| c.count() as i64),
+            params
+                .n_frames
+                .map(|frames| frames.checked_sub(padding).unwrap_or(frames)),
+            params.time_base,
+            params.sample_rate.map(|r| r as i64),
+            params.bits_per_sample.map(|b| b as i64),
+            params.channels.map(|c| c.count() as i64),
         )
     };
 
@@ -241,12 +280,20 @@ pub fn extract_metadata_sync(file_path: &str) -> Result<RecordingMeta, String> {
             )
         });
 
+    let recorded_at = time_reference
+        .zip(sample_rate)
+        .zip(recorded_at.as_deref())
+        .and_then(|((samples, rate), origination)| {
+            recorded_at_from_samples(samples, rate, origination)
+        })
+        .or(recorded_at);
+
     if file_version::for_path(path).as_deref() != Some(file_version.as_str()) {
         return Err("File changed while reading metadata".into());
     }
 
     Ok(RecordingMeta {
-        file_path: file_path.to_string(),
+        file_path: path.to_string_lossy().into_owned(),
         file_name,
         title,
         artist,
@@ -264,6 +311,20 @@ pub fn extract_metadata_sync(file_path: &str) -> Result<RecordingMeta, String> {
         file_size_bytes,
         file_version,
     })
+}
+
+fn recorded_at_from_samples(samples: i64, rate: i64, origination: &str) -> Option<String> {
+    if rate <= 0 {
+        return None;
+    }
+    let date = NaiveDate::parse_from_str(origination.split('T').next()?, "%Y-%m-%d").ok()?;
+    let elapsed = TimeDelta::try_milliseconds(
+        (samples / rate)
+            .checked_mul(1000)?
+            .checked_add((samples % rate) * 1000 / rate)?,
+    )?;
+    let at = date.and_hms_opt(0, 0, 0)?.checked_add_signed(elapsed)?;
+    Some(at.format("%Y-%m-%dT%H:%M:%S%.f").to_string())
 }
 
 #[cfg(test)]

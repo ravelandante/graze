@@ -6,6 +6,7 @@ mod library;
 mod metadata;
 mod scan;
 mod spectrogram;
+mod trim_commit;
 mod trim_preview;
 mod watcher;
 mod wave_tags;
@@ -157,6 +158,7 @@ pub fn run() {
             waveform_detail::compute_waveform_detail,
             spectrogram::compute_spectrogram,
             trim_preview::prepare_trim_preview,
+            trim_commit::commit_trim,
             wave_tags::write_wave_tags,
             scan::scan_recordings,
             scan::file_versions,

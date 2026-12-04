@@ -12,6 +12,7 @@ export function useAudioPlayer() {
   const filePath =
     selected?.presence === "present" ? selected.filePath : undefined;
   const selectedId = selected?.id;
+  const fileVersion = selected?.fileVersion;
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   audioRef.current ??= new Audio();
@@ -33,6 +34,11 @@ export function useAudioPlayer() {
   const queue = useRef<number[]>([]);
   const autoplay = useRef(isAutoplay);
   const requestedId = useRef<number | null>(null);
+  const previousSource = useRef<{
+    id: number | undefined;
+    path: string;
+    wasPlaying: boolean;
+  } | null>(null);
 
   useLayoutEffect(() => {
     autoplay.current = isAutoplay;
@@ -87,18 +93,32 @@ export function useAudioPlayer() {
   }, [audio]);
 
   useLayoutEffect(() => {
-    const shouldPlay = requestedId.current === selectedId || autoplay.current;
+    const previous = previousSource.current;
+    const shouldPlay =
+      requestedId.current === selectedId ||
+      (previous?.id === selectedId && previous?.path === filePath
+        ? previous?.wasPlaying
+        : autoplay.current);
     requestedId.current = null;
+    previousSource.current = null;
     if (!filePath) return;
-    audio.src = convertFileSrc(filePath);
+    const url = convertFileSrc(filePath);
+    audio.src = fileVersion
+      ? `${url}?version=${encodeURIComponent(fileVersion)}`
+      : url;
     if (shouldPlay) startPlayback();
 
     return () => {
+      previousSource.current = {
+        id: selectedId,
+        path: filePath,
+        wasPlaying: !audio.paused,
+      };
       audio.pause();
       audio.removeAttribute("src");
       audio.load();
     };
-  }, [audio, filePath, selectedId, startPlayback]);
+  }, [audio, filePath, fileVersion, selectedId, startPlayback]);
 
   const togglePlay = useCallback(() => {
     if (audio.paused) startPlayback();
