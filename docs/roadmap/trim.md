@@ -36,7 +36,7 @@ The three layouts and the chosen refinement are on the local `prototype/trim-str
 - **Loop region** or `L` toggles repeating the selected region.
 - `Shift+I` and `Shift+O` jump to the in and out points and play a short preview around the cut.
 
-**Verification.** Checked the preview boundaries and fade envelope on a PCM fixture. Checked looping, both shortcut spans near the file boundaries, and cancellation and cleanup in the browser.
+**Verification.** Checked the preview boundaries and fade envelope on a PCM fixture. Checked both shortcut spans near the file boundaries and cancellation in Chromium. In the macOS desktop WebView, verified that the cached clip loads through the asset protocol, plays once or repeats, and is removed when released.
 
 ## Add zoom and precise editing
 

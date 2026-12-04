@@ -49,7 +49,6 @@ export function useTrimAudition(
       audio.pause();
       setError(null);
       const player = new Audio();
-      player.loop = mode === "loop";
       const current = {
         audition: { mode, span, player },
         file: undefined as Resource | undefined,
@@ -63,8 +62,19 @@ export function useTrimAudition(
         setError(message);
       }
 
+      function reportFailure(error: unknown) {
+        fail(`Could not play the trim audition. ${String(error)}`);
+      }
+
       player.addEventListener("ended", () => {
-        if (active.current === current) stop();
+        if (active.current !== current) return;
+        if (mode !== "loop") {
+          stop();
+          return;
+        }
+        // Reload the clip because WebKit's native loop can stall on asset URLs.
+        player.load();
+        void player.play().catch(reportFailure);
       });
       player.addEventListener("error", () => {
         fail("Could not play the trim audition.");
@@ -83,7 +93,7 @@ export function useTrimAudition(
         player.src = convertFileSrc(path);
         await player.play();
       } catch (error) {
-        fail(`Could not play the trim audition. ${String(error)}`);
+        reportFailure(error);
       }
     },
     [audio, filePath, stop],

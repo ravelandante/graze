@@ -49,6 +49,8 @@ pub async fn prepare_trim_preview(
         .join("trim-previews");
     std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
     let preview = tempfile::Builder::new()
+        // The asset protocol's wildcard scopes exclude dotfiles on Unix.
+        .prefix("preview-")
         .suffix(".wav")
         .tempfile_in(&dir)
         .map_err(|error| error.to_string())?
