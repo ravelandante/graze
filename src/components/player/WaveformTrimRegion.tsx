@@ -149,7 +149,7 @@ export function WaveformTrimRegion({
                       edge === "start" ? "Trim in marker" : "Trim out marker"
                     }
                     data-trim-edge={edge}
-                    className="absolute inset-y-0 w-3 cursor-ew-resize focus-visible:outline focus-visible:outline-amber-500"
+                    className="absolute inset-y-0 w-3 cursor-ew-resize outline-none"
                     onKeyDown={(event) => {
                       const nudge = trimNudge(event, getNudgeStep);
                       if (nudge) {
