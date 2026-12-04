@@ -41,11 +41,11 @@ The three layouts and the chosen refinement are on the local `prototype/trim-str
 
 ## Add zoom and precise editing
 
-- Pinch or `⌘` + scroll zooms the waveform around the pointer. Scroll to pan while zoomed. Close zoom levels render fresh peaks from the visible audio range.
+- Pinch or `⌘` + scroll zooms the waveform around the pointer. Scroll to pan while zoomed. The zoomed view replaces the full waveform and renders fresh peaks from the visible audio range at close zoom levels.
 - Click either timestamp to type a new time in place. Keep the plain-text appearance while editing.
-- Arrow keys nudge the focused timestamp or waveform marker by 1 ms.
+- Focusing a timestamp or waveform marker highlights both for that edge. Arrow keys move it by approximately one pixel at the current zoom, rounded to the nearest millisecond with a minimum of 1 ms.
 
-**Verification.** In Chromium, zoomed into a ten-minute WAV fixture and placed a pending trim edge within 1 ms of its transient after a keyboard nudge. Verified timestamp apply and cancel, zoomed seeking, and marker dragging. A Rust fixture test checks that the native range decoder locates the transient in the correct 1 ms bucket.
+**Verification.** In Chromium, zoomed into a ten-minute WAV fixture and placed a pending trim edge within 1 ms of its transient after a keyboard nudge. Verified timestamp apply and cancel, zoomed seeking, marker dragging, linked focus highlights, and smaller nudges at closer zoom levels. A screenshot check confirms the full-waveform playhead disappears during zoom and returns on zoom-out. A Rust fixture test checks that the native range decoder locates the transient in the correct 1 ms bucket.
 
 ## Commit trims in place
 

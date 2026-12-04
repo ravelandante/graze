@@ -150,6 +150,7 @@ export function Playbar({
   const trimEditable = showTrim && playbarMode === "waveform";
   const editTrimPoint = (edge: keyof TrimRegion, time: number) =>
     trim.setPoint(edge, time, true);
+  const nudgeStepRef = useRef<(() => number) | null>(null);
 
   const displayHeight = expanded
     ? (dragHeight ?? waveformHeight)
@@ -167,7 +168,7 @@ export function Playbar({
   });
 
   return (
-    <div className="shrink-0 bg-zinc-900 relative">
+    <div className="shrink-0 bg-zinc-900 relative" data-playbar>
       {expanded ? (
         <div
           onMouseDown={startHeightResize}
@@ -293,6 +294,7 @@ export function Playbar({
                     audition={trimAudition.audition}
                     onSetTrimRegion={trim.setRegion}
                     onEditPoint={editTrimPoint}
+                    nudgeStepRef={nudgeStepRef}
                     channelCount={
                       stereo && isStereo ? (recording.channels ?? 1) : 1
                     }
@@ -352,6 +354,7 @@ export function Playbar({
           disabled={!trimEditable}
           onSetPoint={onSetTrimPoint}
           onEditPoint={editTrimPoint}
+          getNudgeStep={() => nudgeStepRef.current?.() ?? 0.001}
           onClear={() => trim.setRegion(null)}
           onExport={trimRecording}
           isPreviewing={trimAudition.audition?.mode === "preview"}

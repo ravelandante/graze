@@ -51,3 +51,27 @@ body {
 [data-audition] *::part(cursor) {
   left: var(--audition-progress, 0%) !important;
 }
+
+[data-playbar]:has(
+    :is([data-trim-edge="start"], [data-trim-timestamp="start"]):focus
+  )
+  [data-trim-timestamp="start"],
+[data-playbar]:has(
+    :is([data-trim-edge="end"], [data-trim-timestamp="end"]):focus
+  )
+  [data-trim-timestamp="end"] {
+  color: var(--color-amber-300);
+}
+
+[data-playbar]:has(
+    :is([data-trim-edge="start"], [data-trim-timestamp="start"]):focus
+  )
+  [data-trim-line="start"],
+[data-playbar]:has(
+    :is([data-trim-edge="end"], [data-trim-timestamp="end"]):focus
+  )
+  [data-trim-line="end"] {
+  z-index: 1;
+  background-color: var(--color-amber-200);
+  scale: 3 1;
+}

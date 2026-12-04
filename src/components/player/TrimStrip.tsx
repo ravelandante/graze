@@ -7,6 +7,7 @@ interface Props {
   disabled: boolean;
   onSetPoint: (edge: keyof TrimRegion) => void;
   onEditPoint: (edge: keyof TrimRegion, time: number) => void;
+  getNudgeStep: () => number;
   onClear: () => void;
   onExport: (start: number, end: number) => void;
   isPreviewing: boolean;
@@ -20,15 +21,19 @@ const timestampClass =
   "rounded bg-transparent p-0 text-left tabular-nums text-zinc-300 focus-visible:outline focus-visible:outline-amber-500";
 
 function TrimTimestamp({
+  edge,
   label,
   time,
   disabled,
   onEdit,
+  getNudgeStep,
 }: {
+  edge: keyof TrimRegion;
   label: string;
   time: number | undefined;
   disabled: boolean;
   onEdit: (time: number) => void;
+  getNudgeStep: () => number;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const restoreFocus = useRef(false);
@@ -44,6 +49,7 @@ function TrimTimestamp({
     return (
       <input
         aria-label={`${label} timestamp in seconds`}
+        data-trim-timestamp={edge}
         className={timestampClass}
         style={{ width }}
         inputMode="decimal"
@@ -56,7 +62,7 @@ function TrimTimestamp({
           setDraft(null);
         }}
         onKeyDown={(event) => {
-          const nudge = trimNudge(event, true);
+          const nudge = trimNudge(event, getNudgeStep, true);
           if (nudge) {
             event.preventDefault();
             const text = event.currentTarget.value.trim();
@@ -78,9 +84,10 @@ function TrimTimestamp({
     <button
       type="button"
       aria-label={`${label} timestamp${time === undefined ? "" : `, ${time.toFixed(3)} seconds`}`}
+      data-trim-timestamp={edge}
       className={timestampClass}
       style={{ width }}
-      title="Edit seconds. Arrow keys nudge by 1 ms."
+      title="Edit seconds. Arrow keys nudge at the current waveform zoom."
       ref={(button) => {
         if (button && restoreFocus.current) {
           restoreFocus.current = false;
@@ -89,7 +96,7 @@ function TrimTimestamp({
       }}
       onClick={() => setDraft(time?.toFixed(3) ?? "")}
       onKeyDown={(event) => {
-        const nudge = trimNudge(event);
+        const nudge = trimNudge(event, getNudgeStep);
         if (nudge && time !== undefined) {
           event.preventDefault();
           onEdit(time + nudge);
@@ -106,6 +113,7 @@ export function TrimStrip({
   disabled,
   onSetPoint,
   onEditPoint,
+  getNudgeStep,
   onClear,
   onExport,
   isPreviewing,
@@ -133,10 +141,12 @@ export function TrimStrip({
             </button>
             <TrimTimestamp
               key={String(disabled)}
+              edge={edge}
               label={label}
               time={region?.[edge]}
               disabled={disabled}
               onEdit={(time) => onEditPoint(edge, time)}
+              getNudgeStep={getNudgeStep}
             />
           </div>
         );

@@ -18,6 +18,7 @@ interface Props {
   editable: boolean;
   onSetRegion: (region: TrimRegion) => void;
   onEditPoint: (edge: keyof TrimRegion, time: number) => void;
+  getNudgeStep: () => number;
   onSeek: (fraction: number) => void;
 }
 
@@ -28,6 +29,7 @@ export function WaveformTrimRegion({
   editable,
   onSetRegion,
   onEditPoint,
+  getNudgeStep,
   onSeek,
 }: Props) {
   const gesture = useRef<Gesture | null>(null);
@@ -149,7 +151,7 @@ export function WaveformTrimRegion({
                     data-trim-edge={edge}
                     className="absolute inset-y-0 w-3 cursor-ew-resize focus-visible:outline focus-visible:outline-amber-500"
                     onKeyDown={(event) => {
-                      const nudge = trimNudge(event);
+                      const nudge = trimNudge(event, getNudgeStep);
                       if (nudge) {
                         event.preventDefault();
                         onEditPoint(edge, visible[edge] + nudge);
@@ -160,6 +162,7 @@ export function WaveformTrimRegion({
                     }}
                   />
                   <div
+                    data-trim-line={edge}
                     className="pointer-events-none absolute inset-y-0 w-px bg-amber-400"
                     style={{
                       left: `clamp(0px, calc(${position} - 0.5px), calc(100% - 1px))`,

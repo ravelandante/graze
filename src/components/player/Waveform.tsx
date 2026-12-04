@@ -1,9 +1,11 @@
 import {
   useCallback,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
+  type Ref,
 } from "react";
 import WaveSurfer from "wavesurfer.js";
 import type { TrimAudition } from "@hooks/useTrimAudition";
@@ -26,6 +28,7 @@ interface Props {
   onSetTrimRegion: (region: TrimRegion) => void;
   onEditPoint: (edge: keyof TrimRegion, time: number) => void;
   channelCount?: number;
+  nudgeStepRef: Ref<() => number>;
 }
 
 export function Waveform({
@@ -41,6 +44,7 @@ export function Waveform({
   onSetTrimRegion,
   onEditPoint,
   channelCount = 1,
+  nudgeStepRef,
 }: Props) {
   const waveformRef = useRef<HTMLDivElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -141,6 +145,12 @@ export function Waveform({
     status === "ready" ? (wsRef.current?.getDuration() ?? 0) : 0;
   const editable = trimEditable && !audioEl.error;
   const viewport = useWaveformViewport(waveformRef, trimDuration, editable);
+  const visibleSpan = viewport ? viewport.end - viewport.start : trimDuration;
+  const getNudgeStep = useCallback(() => {
+    const width = waveformRef.current?.clientWidth || 1;
+    return Math.max(1, Math.round((visibleSpan * 1000) / width)) / 1000;
+  }, [visibleSpan]);
+  useImperativeHandle(nudgeStepRef, () => getNudgeStep, [getNudgeStep]);
   const currentTime = useCallback(
     () => audition?.currentTime() ?? wsRef.current?.getCurrentTime() ?? 0,
     [audition],
@@ -186,7 +196,7 @@ export function Waveform({
       )}
       <div
         ref={containerRef}
-        className="w-full"
+        className={viewport ? "invisible w-full" : "w-full"}
         data-audition={audition ? "" : undefined}
       />
       {viewport && (
@@ -209,6 +219,7 @@ export function Waveform({
           editable={editable}
           onSetRegion={onSetTrimRegion}
           onEditPoint={onEditPoint}
+          getNudgeStep={getNudgeStep}
           onSeek={(fraction) => wsRef.current?.seekTo(fraction)}
         />
       )}
