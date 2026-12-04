@@ -6,7 +6,7 @@ Milestone in progress. Part of the [redesign](../redesign.md#catalogue).
 - [x] [Add tags](#add-tags)
 - [x] [Show collection membership as chips](#show-collection-membership-as-chips)
 - [x] [Edit multiple recordings at once](#edit-multiple-recordings-at-once)
-- [ ] [Write metadata into files natively](#write-metadata-into-files-natively)
+- [x] [Write metadata into files natively](#write-metadata-into-files-natively)
 - [ ] [Simplify search and filters](#simplify-search-and-filters)
 
 ## Rebuild the detail panel
@@ -53,10 +53,10 @@ Every catalogue field is embedded in the file. Collections stay in the database 
 
 - WAV: Title and Notes in `LIST/INFO`. Tags, Location, Mic, and Perspective in an iXML `USER` block.
 - MP3: ID3 frames.
-- Writes are done in Rust by patching chunks, replacing the FFmpeg remux. They are debounced, validated in a temporary file, and preserve `bext` and other untouched chunks.
+- Graze saves edits in SQLite and debounces native writes to WAV and MP3. Rust validates a temporary file before replacing the source. WAV writes preserve `bext` and other untouched chunks. Pending writes survive a restart.
 - Scanning a file reads embedded catalogue fields, so a lost database or a re-added file restores its catalogue.
 
-**Verification.** Round-trip every field through WAV and MP3 fixtures, including a BWF fixture whose `bext` chunk must stay byte-for-byte identical. Delete the database, rescan, and confirm the catalogue returns apart from collections.
+**Verification.** Rust tests round-trip all editable fields through WAV and MP3 fixtures, compare the BWF `bext` chunk and MP3 audio bytes, and delete and rebuild SQLite from a fresh scan. The rebuilt catalogue restores the embedded values and tags. In Chromium, field and tag edits produced one debounced write, and a write failure was retried successfully after reload.
 
 ## Simplify search and filters
 

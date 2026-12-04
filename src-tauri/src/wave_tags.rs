@@ -1,128 +1,89 @@
-use crate::metadata::{extract_metadata_sync, trim_riff_tag};
-use std::fs::{self, File, Metadata};
-use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use crate::catalogue::{Catalogue, CatalogueFields};
+use crate::ixml;
+use crate::metadata::id3v2_prefix;
+use std::fs::File;
+use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::Path;
-use std::sync::Mutex;
-use tauri::Manager;
-use tauri_plugin_fs::FsExt;
-use tempfile::Builder;
 
-pub(crate) static WAVE_SAVE: Mutex<()> = Mutex::new(());
+const MAX_IXML_BYTES: u64 = 16 * 1024 * 1024;
 
-#[tauri::command]
-pub async fn write_wave_tags(
-    app: tauri::AppHandle,
-    file_path: String,
-    title: Option<String>,
-    comment: Option<String>,
-) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let requested = Path::new(&file_path);
-        if !requested
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("wav"))
-        {
-            return Err("Expected a WAV file".to_string());
-        }
-        let path = requested.canonicalize().map_err(|e| e.to_string())?;
-        let fs_scope = app.fs_scope();
-        if fs_scope.is_forbidden(&path)
-            || !(fs_scope.is_allowed(&path) || app.asset_protocol_scope().is_allowed(&path))
-        {
-            return Err("WAV file is outside Graze's file scope".to_string());
-        }
-        let _save = WAVE_SAVE.lock().map_err(|e| e.to_string())?;
-        save_wave_tags(&path, title.as_deref(), comment.as_deref()).map_err(|e| e.to_string())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+fn read_ixml(input: &mut impl Read, size: u64) -> io::Result<Vec<u8>> {
+    if size > MAX_IXML_BYTES {
+        return Err(invalid("iXML chunk is too large"));
+    }
+    let mut xml = vec![0; size as usize];
+    input.read_exact(&mut xml)?;
+    Ok(xml)
 }
 
-fn save_wave_tags(path: &Path, title: Option<&str>, comment: Option<&str>) -> io::Result<()> {
-    let tags = [(b"INAM", title), (b"ICMT", comment)];
-    if [title, comment]
-        .into_iter()
-        .flatten()
-        .any(|tag| tag.contains('\0'))
-    {
-        return Err(invalid("WAV tags cannot contain a null character"));
+fn write_ixml(output: &mut impl Write, xml: &[u8], fields: &CatalogueFields) -> io::Result<()> {
+    let xml = ixml::write_catalogue(xml, &fields.catalogue)?;
+    output.write_all(b"iXML")?;
+    write_size(output, xml.len() as u64)?;
+    output.write_all(&xml)?;
+    if xml.len() % 2 != 0 {
+        output.write_all(&[0])?;
     }
-
-    let metadata = fs::metadata(path)?;
-    if !metadata.is_file() {
-        return Err(invalid("Expected a regular WAV file"));
-    }
-    let mut input = BufReader::new(File::open(path)?);
-    let original = input.get_ref().metadata()?;
-    let parent = path
-        .parent()
-        .ok_or_else(|| invalid("Missing WAV directory"))?;
-    // A non-audio suffix keeps the candidate out of watched libraries.
-    let mut candidate = Builder::new()
-        .prefix(".graze-")
-        .suffix(".tmp")
-        .tempfile_in(parent)?;
-
-    {
-        let mut output = BufWriter::new(candidate.as_file_mut());
-        rewrite_wave(&mut input, &mut output, original.len(), &tags)?;
-        output.flush()?;
-    }
-
-    let candidate_path = candidate
-        .path()
-        .to_str()
-        .ok_or_else(|| invalid("Invalid WAV path"))?;
-    let saved = extract_metadata_sync(candidate_path).map_err(invalid)?;
-    if saved.title.as_deref().map(trim_riff_tag) != title
-        || saved.notes.as_deref().map(trim_riff_tag) != comment
-    {
-        return Err(invalid("Edited WAV tags could not be verified"));
-    }
-    candidate
-        .as_file()
-        .set_permissions(original.permissions())?;
-    candidate.as_file().sync_all()?;
-    if !same_file_version(&original, &fs::metadata(path)?)? {
-        return Err(io::Error::other("WAV changed during the save"));
-    }
-    drop(input);
-    candidate.persist(path).map_err(|e| e.error)?;
     Ok(())
 }
 
-fn same_file_version(original: &Metadata, current: &Metadata) -> io::Result<bool> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if (original.dev(), original.ino()) != (current.dev(), current.ino()) {
-            return Ok(false);
+pub(crate) fn read_wave_catalogue(path: &Path) -> Option<Catalogue> {
+    let mut input = BufReader::new(File::open(path).ok()?);
+    let length = input.get_ref().metadata().ok()?.len();
+    let prefix = id3v2_prefix(&mut input, length).ok()?;
+    input.seek(SeekFrom::Start(prefix)).ok()?;
+    let (_, limit) = wave_header(&mut input, length).ok()?;
+    while let Some(chunk) = read_chunk(&mut input, limit).ok()? {
+        if chunk.id == *b"iXML" {
+            if let Ok(xml) = read_ixml(&mut input, chunk.size) {
+                if let Some(catalogue) = ixml::read_catalogue(&xml) {
+                    return Some(catalogue);
+                }
+            }
         }
+        input.seek(SeekFrom::Start(chunk.end)).ok()?;
     }
-    Ok(original.len() == current.len() && original.modified()? == current.modified()?)
+    None
 }
 
 type Tags<'a> = [(&'a [u8; 4], Option<&'a str>); 2];
 
-fn rewrite_wave(
+pub(crate) fn wave_header(
     input: &mut (impl Read + Seek),
-    output: &mut (impl Write + Seek),
     file_len: u64,
-    tags: &Tags<'_>,
-) -> io::Result<()> {
+) -> io::Result<([u8; 12], u64)> {
+    let offset = input.stream_position()?;
     let mut header = [0; 12];
     input.read_exact(&mut header)?;
     if &header[..4] != b"RIFF" || &header[8..] != b"WAVE" {
         return Err(invalid("Expected a RIFF/WAVE file"));
     }
-    let riff_end = 8 + read_size(&header[4..8]);
-    if !(12..=file_len).contains(&riff_end) {
+    let riff_end = offset + 8 + read_size(&header[4..8]);
+    if !(offset + 12..=file_len).contains(&riff_end) {
         return Err(invalid("Invalid WAV size"));
     }
+    Ok((header, riff_end))
+}
+
+pub(crate) fn rewrite_wave(
+    input: &mut (impl Read + Seek),
+    output: &mut (impl Write + Seek),
+    file_len: u64,
+    fields: &CatalogueFields,
+) -> io::Result<()> {
+    let prefix = id3v2_prefix(input, file_len)?;
+    copy_bytes(input, output, prefix)?;
+    let (header, riff_end) = wave_header(input, file_len)?;
     output.write_all(&header)?;
 
+    let tags = [
+        (b"INAM", fields.title.as_deref()),
+        (b"ICMT", fields.notes.as_deref()),
+    ];
     // Symphonia exposes the first INFO list and stops scanning at the audio data.
-    let mut pending_tags = Some(tags);
+    let mut pending_tags = Some(&tags);
+    let mut wrote_xml = false;
+    let mut unpadded_tail = false;
     while let Some(chunk) = read_chunk(input, riff_end)? {
         if &chunk.id == b"LIST" && chunk.size >= 4 {
             let mut list_type = [0; 4];
@@ -140,13 +101,27 @@ fn rewrite_wave(
                 }
             }
         }
-        copy_chunk(input, output, &chunk)?;
+        if &chunk.id == b"iXML" && !wrote_xml {
+            let xml = read_ixml(input, chunk.size)?;
+            write_ixml(output, &xml, fields)?;
+            wrote_xml = true;
+            input.seek(SeekFrom::Start(chunk.end))?;
+        } else {
+            copy_chunk(input, output, &chunk)?;
+            unpadded_tail = chunk.size % 2 != 0 && chunk.end == chunk.payload_end();
+        }
+    }
+    if !wrote_xml {
+        if unpadded_tail {
+            output.write_all(&[0])?;
+        }
+        write_ixml(output, b"<BWFXML/>", fields)?;
     }
 
     let output_end = output.stream_position()?;
     copy_bytes(input, output, file_len - riff_end)?;
-    output.seek(SeekFrom::Start(4))?;
-    write_size(output, output_end - 8)
+    output.seek(SeekFrom::Start(prefix + 4))?;
+    write_size(output, output_end - prefix - 8)
 }
 
 fn write_info(
@@ -254,13 +229,41 @@ pub(crate) fn write_size(output: &mut impl Write, size: u64) -> io::Result<()> {
     output.write_all(&size.to_le_bytes())
 }
 
-pub(crate) fn invalid(message: impl Into<String>) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message.into())
+pub(crate) fn invalid(message: impl std::fmt::Display) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message.to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::catalogue::save_catalogue;
+    use crate::file_version;
+    use crate::metadata::extract_metadata_sync;
+    use std::fs;
+
+    fn test_catalogue() -> Catalogue {
+        Catalogue {
+            tags: vec!["Coast & sea".into(), "鳥".into()],
+            location: Some("Rock <pool>".into()),
+            mic: Some("A\nB".into()),
+            perspective: Some("distant".into()),
+            ..Default::default()
+        }
+    }
+
+    fn save_wave_tags(path: &Path, title: Option<&str>, notes: Option<&str>) -> io::Result<()> {
+        save_catalogue(
+            path,
+            &path.canonicalize()?,
+            &file_version::for_path(path).unwrap(),
+            &CatalogueFields {
+                title: title.map(str::to_owned),
+                notes: notes.map(str::to_owned),
+                catalogue: test_catalogue(),
+            },
+        )
+        .map(|_| ())
+    }
 
     fn chunk(id: &[u8; 4], data: &[u8]) -> Vec<u8> {
         let mut bytes = id.to_vec();
@@ -309,11 +312,17 @@ mod tests {
         ]);
         let labels = chunk(b"LIST", b"adtl");
         let audio = chunk(b"data", &[1, 0, 2, 0, 3, 0]);
-        let xml = chunk(b"iXML", b"<BWFXML/>");
+        let xml_payload =
+            b"<BWFXML> <USER><OTHER>Keep &amp; copy</OTHER></USER><SCENE>1</SCENE></BWFXML>\0";
+        let xml = chunk(b"iXML", xml_payload);
         let original = wave(&[&fmt, &bext, &junk, &original_info, &labels, &audio, &xml]);
         fs::write(&path, &original).unwrap();
 
         save_wave_tags(&path, Some("Café"), Some("Take two")).unwrap();
+        let xml = chunk(
+            b"iXML",
+            &ixml::write_catalogue(xml_payload, &test_catalogue()).unwrap(),
+        );
         let updated_info = info(&[
             chunk(b"INAM", "Café\0".as_bytes()),
             chunk(b"ICMT", b"Take two\0"),
@@ -325,6 +334,7 @@ mod tests {
             wave(&[&fmt, &bext, &junk, &updated_info, &labels, &audio, &xml])
         );
         let meta = extract_metadata_sync(path.to_str().unwrap()).unwrap();
+        assert_eq!(meta.catalogue, Some(test_catalogue()));
         assert_eq!(meta.title.as_deref(), Some("Café"));
         assert_eq!(meta.notes.as_deref(), Some("Take two"));
         assert_eq!(meta.time_reference, Some(123_456));
@@ -355,7 +365,16 @@ mod tests {
         let new_info = info(&[chunk(b"INAM", b"New\0")]);
         assert_eq!(
             fs::read(&path).unwrap(),
-            wave(&[&fmt, &new_info, &audio, &info(&[unknown])])
+            wave(&[
+                &fmt,
+                &new_info,
+                &audio,
+                &info(&[unknown]),
+                &chunk(
+                    b"iXML",
+                    &ixml::write_catalogue(b"<BWFXML/>", &test_catalogue()).unwrap()
+                ),
+            ])
         );
     }
 

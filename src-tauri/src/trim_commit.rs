@@ -1,9 +1,12 @@
 use crate::audio_export::staged_export;
+use crate::catalogue::RECORDING_WRITE;
 use crate::file_version;
 use crate::library::move_to_trash;
 use crate::metadata::{extract_metadata_as, id3v2_prefix, RecordingMeta};
 use crate::scan::{is_in_library, ORIGINAL_STAGING_PREFIX};
-use crate::wave_tags::{copy_bytes, copy_chunk, invalid, read_chunk, write_size, Chunk, WAVE_SAVE};
+use crate::wave_tags::{
+    copy_bytes, copy_chunk, invalid, read_chunk, wave_header, write_size, Chunk,
+};
 use std::fs::{self, File, FileTimes};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path};
@@ -54,7 +57,7 @@ pub async fn commit_trim(
                 Ok(archive)
             })
             .transpose()?;
-        let _save = WAVE_SAVE.lock().map_err(|error| error.to_string())?;
+        let _save = RECORDING_WRITE.lock().map_err(|error| error.to_string())?;
         replace_recording(
             requested,
             &source,
@@ -216,17 +219,6 @@ fn copy_original(
         }
     }
     unreachable!()
-}
-
-fn wave_header(input: &mut (impl Read + Seek), length: u64) -> io::Result<([u8; 12], u64)> {
-    let start = input.stream_position()?;
-    let mut header = [0; 12];
-    input.read_exact(&mut header)?;
-    let end = start + 8 + u64::from(u32::from_le_bytes(header[4..8].try_into().unwrap()));
-    if &header[..4] != b"RIFF" || &header[8..] != b"WAVE" || end < start + 12 || end > length {
-        return Err(invalid("Expected a complete RIFF/WAVE file"));
-    }
-    Ok((header, end))
 }
 
 fn wave_encoding(input: &mut (impl Read + Seek), chunk: &Chunk) -> io::Result<(bool, u64)> {

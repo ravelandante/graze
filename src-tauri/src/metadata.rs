@@ -1,4 +1,5 @@
-use crate::file_version;
+use crate::catalogue::{read_mp3_catalogue, Catalogue, ID3_CATALOGUE};
+use crate::{file_version, wave_tags};
 use chrono::{DateTime, NaiveDate, SecondsFormat, TimeDelta, Utc};
 use serde::Serialize;
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
@@ -16,6 +17,7 @@ pub struct RecordingMeta {
     pub title: Option<String>,
     pub artist: Option<String>,
     pub notes: Option<String>,
+    pub(crate) catalogue: Option<Catalogue>,
     pub originator: Option<String>,
     pub originator_reference: Option<String>,
     pub time_reference: Option<i64>,
@@ -53,36 +55,44 @@ pub(crate) fn trim_riff_tag(tag: &str) -> &str {
     tag.trim_end_matches('\0')
 }
 
+pub(crate) fn id3v2_tag_size(tag: &[u8; 10], remaining: u64) -> io::Result<Option<u64>> {
+    if &tag[..3] != b"ID3" {
+        return Ok(None);
+    }
+    if tag[6..].iter().any(|byte| *byte >= 128) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Invalid ID3 tag size",
+        ));
+    }
+    let size = tag[6..]
+        .iter()
+        .fold(0u64, |size, byte| (size << 7) | u64::from(*byte));
+    let footer = if tag[3] == 4 && tag[5] & 0x10 != 0 {
+        10
+    } else {
+        0
+    };
+    let length = 10 + size + footer;
+    if length > remaining {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Incomplete ID3 tag",
+        ));
+    }
+    Ok(Some(length))
+}
+
 pub(crate) fn id3v2_prefix(input: &mut (impl Read + Seek), length: u64) -> io::Result<u64> {
     input.rewind()?;
     let mut tag = [0; 10];
     let mut end = 0;
     while length - end >= 10 {
         input.read_exact(&mut tag)?;
-        if &tag[..3] != b"ID3" {
+        let Some(size) = id3v2_tag_size(&tag, length - end)? else {
             break;
-        }
-        if tag[6..].iter().any(|byte| *byte >= 128) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Invalid ID3 tag size",
-            ));
-        }
-        let size = tag[6..]
-            .iter()
-            .fold(0u64, |size, byte| (size << 7) | u64::from(*byte));
-        let footer = if tag[3] == 4 && tag[5] & 0x10 != 0 {
-            10
-        } else {
-            0
         };
-        end += 10 + size + footer;
-        if end > length {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "Incomplete ID3 tag",
-            ));
-        }
+        end += size;
         input.seek(SeekFrom::Start(end))?;
     }
     input.rewind()?;
@@ -178,6 +188,11 @@ pub(crate) fn extract_metadata_as(path: &Path, extension: &str) -> Result<Record
         "mp3" => Some("mp3".to_string()),
         _ => None,
     };
+    let wave_catalogue = if format_str.as_deref() == Some("wav") {
+        wave_tags::read_wave_catalogue(path)
+    } else {
+        None
+    };
 
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let metadata = file.metadata().map_err(|e| e.to_string())?;
@@ -237,24 +252,31 @@ pub(crate) fn extract_metadata_as(path: &Path, extension: &str) -> Result<Record
 
     // Extract title/artist/comment from embedded tags (ID3, RIFF INFO, etc.).
     let (mut title, mut artist, mut comment) = (None, None, None);
+    let mut has_mp3_catalogue = false;
 
     let format_metadata = format.metadata();
     let probe_metadata = probed.metadata.get();
     // Keep RIFF/format tags when both sources provide the same field.
-    for revision in [
+    for (source, revision) in [
         format_metadata.current(),
         probe_metadata
             .as_ref()
             .and_then(|metadata| metadata.current()),
     ]
     .into_iter()
-    .flatten()
+    .enumerate()
+    .filter_map(|(source, revision)| Some((source, revision?)))
     {
         for tag in revision.tags() {
+            has_mp3_catalogue |= tag.key.strip_prefix("TXXX:") == Some(ID3_CATALOGUE);
             let field = match tag.std_key {
-                Some(StandardTagKey::TrackTitle) => &mut title,
+                Some(StandardTagKey::TrackTitle) if source == 0 || wave_catalogue.is_none() => {
+                    &mut title
+                }
                 Some(StandardTagKey::Artist) => &mut artist,
-                Some(StandardTagKey::Comment) => &mut comment,
+                Some(StandardTagKey::Comment) if source == 0 || wave_catalogue.is_none() => {
+                    &mut comment
+                }
                 _ => continue,
             };
             field.get_or_insert_with(|| tag.value.to_string());
@@ -269,6 +291,15 @@ pub(crate) fn extract_metadata_as(path: &Path, extension: &str) -> Result<Record
             tag.truncate(trim_riff_tag(tag).len());
         }
     }
+    let catalogue = if has_mp3_catalogue && format_str.as_deref() == Some("mp3") {
+        read_mp3_catalogue(path).map(|(catalogue, saved_title, saved_notes)| {
+            title = saved_title;
+            comment = saved_notes;
+            catalogue
+        })
+    } else {
+        wave_catalogue
+    };
 
     let (bwf_description, originator, originator_reference, time_reference, recorded_at) = bext
         .map_or((None, None, None, None, None), |b| {
@@ -289,6 +320,11 @@ pub(crate) fn extract_metadata_as(path: &Path, extension: &str) -> Result<Record
         })
         .or(recorded_at)
         .or_else(|| {
+            catalogue
+                .as_ref()
+                .and_then(|fields| fields.recorded_at.clone())
+        })
+        .or_else(|| {
             metadata.created().ok().map(|created| {
                 DateTime::<Utc>::from(created).to_rfc3339_opts(SecondsFormat::Secs, true)
             })
@@ -304,6 +340,7 @@ pub(crate) fn extract_metadata_as(path: &Path, extension: &str) -> Result<Record
         title,
         artist,
         notes: comment,
+        catalogue,
         originator,
         originator_reference,
         time_reference,

@@ -1,7 +1,9 @@
 mod audio_export;
+mod catalogue;
 mod database;
 mod decode;
 mod file_version;
+mod ixml;
 mod library;
 mod metadata;
 mod scan;
@@ -152,6 +154,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             database::prepare_database,
             database::set_recordings_tag,
+            database::upsert_recordings,
             library::create_library_folder,
             library::trash_recordings,
             audio_export::finish_audio_export,
@@ -160,7 +163,7 @@ pub fn run() {
             spectrogram::compute_spectrogram,
             trim_preview::prepare_trim_preview,
             trim_commit::commit_trim,
-            wave_tags::write_wave_tags,
+            catalogue::write_catalogue_metadata,
             scan::scan_recordings,
             scan::file_versions,
             watcher::watch_paths,

@@ -35,6 +35,8 @@ walkdir = "2"
 tempfile = "3"
 rustfft = "6"
 trash = "5.4.0"
+quick-xml = "0.39.4"
+id3 = "1.17.3"
 
 # Unoptimised decoding and FFTs took 3.5 s for a five-minute WAV against 0.1 s
 # optimised, so waveforms and spectrograms were slow to appear during development.

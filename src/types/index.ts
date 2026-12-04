@@ -33,6 +33,7 @@ export interface Recording {
   fileVersion: string | null;
   importedAt: string;
   status: RecordingStatus;
+  catalogueDirty: boolean;
   statusBeforeRejection: Exclude<RecordingStatus, "rejected"> | null;
   presence: RecordingPresence;
 }

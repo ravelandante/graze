@@ -1,7 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { dirname, join } from "@tauri-apps/api/path";
 import { Command } from "@tauri-apps/plugin-shell";
-import { rename, remove } from "@tauri-apps/plugin-fs";
 import type { RecordingInsert } from "./db";
 import { loadTrimFadeMs } from "./settings";
 
@@ -195,48 +194,6 @@ function streamFrames(stream: AudioStream) {
   return Math.round(
     ((stream.duration_ts ?? NaN) * num * Number(stream.sample_rate)) / den,
   );
-}
-
-export async function writeFileMetadata(
-  filePath: string,
-  fields: { title?: string | null; comment?: string | null },
-): Promise<void> {
-  if (/\.wav$/i.test(filePath)) {
-    return invoke("write_wave_tags", {
-      filePath,
-      title: fields.title ?? null,
-      comment: fields.comment ?? null,
-    });
-  }
-  const ext = filePath.match(/\.\w+$/)?.[0] ?? "";
-  const tmpPath = filePath.slice(0, -ext.length) + ".graze_tmp" + ext;
-
-  const metaArgs: string[] = [];
-  metaArgs.push("-metadata", `title=${fields.title ?? ""}`);
-  metaArgs.push("-metadata", `comment=${fields.comment ?? ""}`);
-
-  try {
-    await ffmpeg([
-      "-i",
-      filePath,
-      "-codec",
-      "copy",
-      "-map_metadata", // carry all existing metadata forward first
-      "0",
-      ...metaArgs,
-      "-y",
-      tmpPath,
-    ]);
-    await rename(tmpPath, filePath);
-  } catch (err) {
-    // clean up temp file
-    try {
-      await remove(tmpPath);
-    } catch {
-      /* ignore */
-    }
-    throw err;
-  }
 }
 
 export async function trimFile(

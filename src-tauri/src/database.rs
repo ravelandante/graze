@@ -7,7 +7,7 @@ use tauri_plugin_sql::{DbInstances, DbPool};
 
 // The redesign started a new file so the pre-redesign graze.db is never read or altered.
 const DATABASE_FILE: &str = "library.db";
-const SCHEMA_VERSION: i64 = 3;
+const SCHEMA_VERSION: i64 = 4;
 
 #[tauri::command]
 pub async fn prepare_database(app: tauri::AppHandle) -> Result<String, String> {
@@ -30,16 +30,123 @@ pub async fn set_recordings_tag(
     if name.is_empty() {
         return Err("Tag name is empty".into());
     }
-    let pool = {
-        let instances = instances.0.read().await;
-        let Some(DbPool::Sqlite(pool)) = instances.get(&format!("sqlite:{DATABASE_FILE}")) else {
-            return Err("Library database is not open".into());
-        };
-        pool.clone()
-    };
+    let pool = library_pool(&instances).await?;
     update_recordings_tag(&pool, &recording_ids, name, attached)
         .await
         .map_err(|error| error.to_string())
+}
+
+async fn library_pool(instances: &DbInstances) -> Result<SqlitePool, String> {
+    let instances = instances.0.read().await;
+    let Some(DbPool::Sqlite(pool)) = instances.get(&format!("sqlite:{DATABASE_FILE}")) else {
+        return Err("Library database is not open".into());
+    };
+    Ok(pool.clone())
+}
+
+#[tauri::command]
+pub async fn upsert_recordings(
+    instances: tauri::State<'_, DbInstances>,
+    recordings: Vec<serde_json::Value>,
+    separator: String,
+    peak_format_prefix: String,
+) -> Result<(), String> {
+    let pool = library_pool(&instances).await?;
+    upsert_recording_metadata(&pool, &recordings, &separator, &peak_format_prefix)
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn upsert_recording_metadata(
+    pool: &SqlitePool,
+    recordings: &[serde_json::Value],
+    separator: &str,
+    peak_format_prefix: &str,
+) -> Result<(), sqlx::Error> {
+    let mut transaction = pool.begin().await?;
+    sqlx::query(
+        r#"INSERT INTO recordings
+      (library_folder_id, file_path, file_name, title, artist, notes, originator, originator_reference,
+       time_reference, bwf_description, recorded_at, duration_seconds, sample_rate,
+       bit_depth, channels, format, file_size_bytes, file_version, loudness_lufs)
+     SELECT
+       f.id,
+       value ->> '$.filePath', value ->> '$.fileName', value ->> '$.title',
+       value ->> '$.artist', value ->> '$.notes', value ->> '$.originator',
+       value ->> '$.originatorReference', value ->> '$.timeReference',
+       value ->> '$.bwfDescription', value ->> '$.recordedAt', value ->> '$.durationSeconds',
+       value ->> '$.sampleRate', value ->> '$.bitDepth', value ->> '$.channels',
+       value ->> '$.format', value ->> '$.fileSizeBytes', value ->> '$.fileVersion', value ->> '$.loudnessLufs'
+     FROM json_each(?1)
+     -- Library folders never overlap, so each path joins at most one folder.
+     JOIN library_folders f
+       ON substr(value ->> '$.filePath', 1, length(f.path) + 1) = f.path || ?2
+     WHERE true
+     ON CONFLICT(file_path) DO UPDATE SET
+       library_folder_id = excluded.library_folder_id,
+       file_name = excluded.file_name,
+       title = CASE WHEN catalogue_dirty THEN title ELSE excluded.title END,
+       artist = excluded.artist,
+       notes = CASE WHEN catalogue_dirty THEN notes ELSE excluded.notes END,
+       originator = excluded.originator,
+       originator_reference = excluded.originator_reference,
+       time_reference = excluded.time_reference,
+       bwf_description = excluded.bwf_description,
+       recorded_at = excluded.recorded_at,
+       duration_seconds = excluded.duration_seconds,
+       sample_rate = excluded.sample_rate,
+       bit_depth = excluded.bit_depth,
+       channels = excluded.channels,
+       format = excluded.format,
+       file_size_bytes = excluded.file_size_bytes,
+       file_version = excluded.file_version,
+       presence = 'present',
+       loudness_lufs = COALESCE(
+         excluded.loudness_lufs,
+         CASE WHEN recordings.file_version = excluded.file_version THEN recordings.loudness_lufs END
+       ),
+       peaks = CASE WHEN peaks_version = ?3 || excluded.file_version THEN peaks END,
+       peaks_version = CASE WHEN peaks_version = ?3 || excluded.file_version THEN peaks_version END"#,
+    )
+    .bind(serde_json::json!(recordings).to_string())
+    .bind(separator)
+    .bind(peak_format_prefix)
+    .execute(&mut *transaction)
+    .await?;
+
+    let embedded_rows: Vec<_> = recordings
+        .iter()
+        .filter(|recording| recording["catalogue"].is_object())
+        .collect();
+    if embedded_rows.is_empty() {
+        return transaction.commit().await;
+    }
+    let data = serde_json::json!(embedded_rows).to_string();
+    const EMBEDDED: &str = "SELECT r.id, json_extract(item.value, '$.catalogue') AS catalogue
+         FROM json_each(?) AS item JOIN recordings r ON r.file_path = item.value ->> '$.filePath'
+         WHERE r.catalogue_dirty = 0";
+    let embedded = format!("WITH embedded AS ({EMBEDDED})");
+    for statement in [
+        "UPDATE recordings SET location = catalogue ->> '$.location', mic = catalogue ->> '$.mic',
+                 perspective = catalogue ->> '$.perspective' FROM embedded WHERE recordings.id = embedded.id",
+        "DELETE FROM recording_tags WHERE recording_id IN (SELECT id FROM embedded)",
+        "INSERT OR IGNORE INTO tags (name)
+         SELECT tag.value FROM embedded JOIN json_each(embedded.catalogue, '$.tags') AS tag",
+        "INSERT OR IGNORE INTO recording_tags (recording_id, tag_id)
+         SELECT embedded.id, tags.id FROM embedded JOIN json_each(embedded.catalogue, '$.tags') AS tag
+         JOIN tags ON tags.name = tag.value",
+    ] {
+        sqlx::query(&format!("{embedded} {statement}"))
+            .bind(&data)
+            .execute(&mut *transaction)
+            .await?;
+    }
+    sqlx::query(
+        "DELETE FROM tags WHERE NOT EXISTS (SELECT 1 FROM recording_tags WHERE tag_id = tags.id)",
+    )
+    .execute(&mut *transaction)
+    .await?;
+    transaction.commit().await
 }
 
 async fn update_recordings_tag(
@@ -55,6 +162,18 @@ async fn update_recordings_tag(
     }
     let ids = serde_json::json!(recording_ids).to_string();
     let mut transaction = pool.begin().await?;
+    sqlx::query(
+        "UPDATE recordings
+         SET catalogue_dirty = 1
+         WHERE id IN (SELECT value FROM json_each(?1))
+         AND EXISTS (SELECT 1 FROM recording_tags rt JOIN tags t ON t.id = rt.tag_id
+                     WHERE rt.recording_id = recordings.id AND t.name = ?2) != ?3",
+    )
+    .bind(&ids)
+    .bind(name)
+    .bind(attached)
+    .execute(&mut *transaction)
+    .await?;
     if attached {
         sqlx::query("INSERT INTO tags (name) VALUES (?) ON CONFLICT(name) DO NOTHING")
             .bind(name)
@@ -120,7 +239,7 @@ async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error + Send + S
                 .execute("ALTER TABLE recordings ADD COLUMN loudness_lufs REAL")
                 .await?;
         }
-        2 | SCHEMA_VERSION => {}
+        2 | 3 | SCHEMA_VERSION => {}
         _ => return Err(format!("Unsupported library database version {version}").into()),
     }
     if matches!(version, 1 | 2) {
@@ -128,6 +247,18 @@ async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error + Send + S
             .execute(
                 "ALTER TABLE recordings ADD COLUMN status_before_rejection TEXT
                     CHECK (status_before_rejection IN ('inbox', 'library'))",
+            )
+            .await?;
+    }
+    if matches!(version, 1..=3) {
+        transaction
+            .execute("ALTER TABLE recordings ADD COLUMN catalogue_dirty INTEGER NOT NULL DEFAULT 0")
+            .await?;
+        transaction
+            .execute(
+                "UPDATE recordings SET catalogue_dirty = 1
+             WHERE location IS NOT NULL OR mic IS NOT NULL OR perspective IS NOT NULL
+             OR EXISTS (SELECT 1 FROM recording_tags WHERE recording_id = recordings.id)",
             )
             .await?;
     }
@@ -160,6 +291,7 @@ async fn create_schema(connection: &mut SqliteConnection) -> Result<(), sqlx::Er
                 CHECK (status IN ('inbox', 'library', 'rejected')),
             status_before_rejection TEXT
                 CHECK (status_before_rejection IN ('inbox', 'library')),
+            catalogue_dirty INTEGER NOT NULL DEFAULT 0,
             presence TEXT NOT NULL DEFAULT 'present'
                 CHECK (presence IN ('present', 'missing', 'offline')),
             title TEXT,
@@ -335,6 +467,7 @@ mod tests {
             sqlx::raw_sql(
                 "ALTER TABLE recordings DROP COLUMN loudness_lufs;
                  ALTER TABLE recordings DROP COLUMN status_before_rejection;
+                 ALTER TABLE recordings DROP COLUMN catalogue_dirty;
                  PRAGMA user_version = 1;
                  INSERT INTO library_folders (path) VALUES ('/library');
                  INSERT INTO recordings (library_folder_id, file_path, file_name)
@@ -366,10 +499,11 @@ mod tests {
             let mut connection = open(&path).await;
             sqlx::raw_sql(
                 "ALTER TABLE recordings DROP COLUMN status_before_rejection;
+                 ALTER TABLE recordings DROP COLUMN catalogue_dirty;
                  PRAGMA user_version = 2;
                  INSERT INTO library_folders (path) VALUES ('/library');
-                 INSERT INTO recordings (library_folder_id, file_path, file_name, status)
-                 VALUES (1, '/library/a.wav', 'a.wav', 'rejected');",
+                 INSERT INTO recordings (library_folder_id, file_path, file_name, status, mic)
+                 VALUES (1, '/library/a.wav', 'a.wav', 'rejected', 'XY');",
             )
             .execute(&mut connection)
             .await
@@ -377,12 +511,143 @@ mod tests {
 
             migrate(&path).await.unwrap();
             assert_eq!(version(&mut connection).await, SCHEMA_VERSION);
-            let row: (String, Option<String>) =
-                sqlx::query_as("SELECT status, status_before_rejection FROM recordings")
-                    .fetch_one(&mut connection)
+            let row: (String, Option<String>, String, i64) = sqlx::query_as(
+                "SELECT status, status_before_rejection, mic, catalogue_dirty FROM recordings",
+            )
+            .fetch_one(&mut connection)
+            .await
+            .unwrap();
+            assert_eq!(row, ("rejected".into(), None, "XY".into(), 1));
+        });
+    }
+
+    #[test]
+    fn rebuilds_catalogue_from_scanned_files_and_preserves_pending_edits() {
+        use crate::catalogue::{save_catalogue, Catalogue, CatalogueFields};
+        use crate::{file_version, scan};
+
+        let dir = tempfile::tempdir().unwrap();
+        let library = dir.path().join("library");
+        std::fs::create_dir(&library).unwrap();
+        let wav = library.join("take.wav");
+        let mp3 = library.join("take.mp3");
+        std::fs::write(
+            &wav,
+            b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x02\0\0\0\0\0",
+        )
+        .unwrap();
+        let mut frame = [0; 417];
+        frame[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0x64]);
+        std::fs::write(&mp3, frame.repeat(4)).unwrap();
+        let fields = CatalogueFields {
+            title: Some("Field take".into()),
+            notes: Some("Dawn & rain".into()),
+            catalogue: Catalogue {
+                tags: vec!["Wind".into(), "Rain".into()],
+                location: Some("Coast".into()),
+                mic: Some("XY".into()),
+                perspective: Some("medium".into()),
+                recorded_at: Some("2026-06-01T02:03:04Z".into()),
+            },
+        };
+        for path in [&wav, &mp3] {
+            let version = file_version::for_path(path).unwrap();
+            save_catalogue(path, &path.canonicalize().unwrap(), &version, &fields).unwrap();
+        }
+
+        let path = dir.path().join(DATABASE_FILE);
+        let root = library.to_string_lossy().into_owned();
+        block_on(async {
+            for rebuilding in [false, true] {
+                migrate(&path).await.unwrap();
+                let pool = sqlx::sqlite::SqlitePoolOptions::new()
+                    .connect_with(SqliteConnectOptions::new().filename(&path))
                     .await
                     .unwrap();
-            assert_eq!(row, ("rejected".into(), None));
+                sqlx::query("INSERT INTO library_folders (path) VALUES (?)")
+                    .bind(&root)
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+
+                let scan = scan::scan_recordings(
+                    vec![root.clone()],
+                    vec![root.clone()],
+                    Default::default(),
+                )
+                .await
+                .unwrap();
+                let json = serde_json::to_value(scan).unwrap();
+                let scanned = json["recordings"].as_array().unwrap();
+                upsert_recording_metadata(&pool, scanned, std::path::MAIN_SEPARATOR_STR, "2:")
+                    .await
+                    .unwrap();
+                let rows: Vec<(String, String, String, String, String, String, String)> =
+                    sqlx::query_as(
+                        "SELECT title, notes, location, mic, perspective, recorded_at,
+                            (SELECT group_concat(name, ',') FROM
+                              (SELECT name FROM tags JOIN recording_tags ON tag_id = tags.id
+                               WHERE recording_id = recordings.id ORDER BY name))
+                     FROM recordings",
+                    )
+                    .fetch_all(&pool)
+                    .await
+                    .unwrap();
+                assert_eq!(rows.len(), 2);
+                for row in rows {
+                    assert_eq!(
+                        row,
+                        (
+                            "Field take".into(),
+                            "Dawn & rain".into(),
+                            "Coast".into(),
+                            "XY".into(),
+                            "medium".into(),
+                            "2026-06-01T02:03:04Z".into(),
+                            "Rain,Wind".into()
+                        )
+                    );
+                }
+                let collections: i64 = sqlx::query_scalar("SELECT count(*) FROM collections")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+                assert_eq!(collections, 0);
+
+                if !rebuilding {
+                    sqlx::raw_sql(
+                        "INSERT INTO collections (name) VALUES ('Coast trip');
+                         UPDATE recordings SET title = 'Pending title', location = 'Pending location', catalogue_dirty = 1
+                         WHERE file_name = 'take.wav';",
+                    ).execute(&pool).await.unwrap();
+                    let id: i64 = sqlx::query_scalar(
+                        "SELECT id FROM recordings WHERE file_name = 'take.wav'",
+                    )
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+                    update_recordings_tag(&pool, &[id], "Pending", true)
+                        .await
+                        .unwrap();
+                    upsert_recording_metadata(&pool, scanned, std::path::MAIN_SEPARATOR_STR, "2:")
+                        .await
+                        .unwrap();
+                    let row: (String, String, i64) = sqlx::query_as(
+                        "SELECT title, location, catalogue_dirty FROM recordings WHERE id = ?",
+                    )
+                    .bind(id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+                    assert_eq!(row, ("Pending title".into(), "Pending location".into(), 1));
+                    let tags: Vec<String> = sqlx::query_scalar(
+                        "SELECT name FROM tags JOIN recording_tags ON tag_id = tags.id WHERE recording_id = ? ORDER BY name",
+                    ).bind(id).fetch_all(&pool).await.unwrap();
+                    assert_eq!(tags, ["Pending", "Rain", "Wind"]);
+                    pool.close().await;
+                    std::fs::remove_file(&path).unwrap();
+                }
+            }
         });
     }
 

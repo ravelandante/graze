@@ -24,7 +24,7 @@ function getDb(): Promise<Database> {
 const RECORDINGS_SELECT = `
     SELECT
       id, status, presence, title, notes, location, mic, perspective, artist,
-      originator, channels, format,
+      originator, channels, format, catalogue_dirty AS catalogueDirty,
       (SELECT json_group_array(t.name ORDER BY t.name)
        FROM recording_tags rt JOIN tags t ON t.id = rt.tag_id
        WHERE rt.recording_id = recordings.id) AS tags,
@@ -57,6 +57,7 @@ async function selectRecordings(
   );
   return rows.map((row) => ({
     ...row,
+    catalogueDirty: Boolean(row.catalogueDirty),
     tags: JSON.parse(row.tags) as string[],
   }));
 }
@@ -87,58 +88,25 @@ export type RecordingInsert = Omit<
   | "perspective"
   | "tags"
   | "importedAt"
-> & { loudnessLufs?: number | null };
+  | "catalogueDirty"
+> & {
+  catalogue?: Pick<
+    Recording,
+    "tags" | "location" | "mic" | "perspective"
+  > | null;
+  loudnessLufs?: number | null;
+};
 
 export async function upsertRecordings(
   recordings: RecordingInsert[],
 ): Promise<void> {
   if (recordings.length === 0) return;
-  const d = await getDb();
-  await d.execute(
-    `INSERT INTO recordings
-      (library_folder_id, file_path, file_name, title, artist, notes, originator, originator_reference,
-       time_reference, bwf_description, recorded_at, duration_seconds, sample_rate,
-       bit_depth, channels, format, file_size_bytes, file_version, loudness_lufs)
-     SELECT
-       f.id,
-       value ->> '$.filePath', value ->> '$.fileName', value ->> '$.title',
-       value ->> '$.artist', value ->> '$.notes', value ->> '$.originator',
-       value ->> '$.originatorReference', value ->> '$.timeReference',
-       value ->> '$.bwfDescription', value ->> '$.recordedAt', value ->> '$.durationSeconds',
-       value ->> '$.sampleRate', value ->> '$.bitDepth', value ->> '$.channels',
-       value ->> '$.format', value ->> '$.fileSizeBytes', value ->> '$.fileVersion', value ->> '$.loudnessLufs'
-     FROM json_each(?1)
-     -- Library folders never overlap, so each path joins at most one folder.
-     JOIN library_folders f
-       ON substr(value ->> '$.filePath', 1, length(f.path) + 1) = f.path || ?2
-     WHERE true
-     ON CONFLICT(file_path) DO UPDATE SET
-       library_folder_id = excluded.library_folder_id,
-       file_name = excluded.file_name,
-       title = excluded.title,
-       artist = excluded.artist,
-       notes = excluded.notes,
-       originator = excluded.originator,
-       originator_reference = excluded.originator_reference,
-       time_reference = excluded.time_reference,
-       bwf_description = excluded.bwf_description,
-       recorded_at = excluded.recorded_at,
-       duration_seconds = excluded.duration_seconds,
-       sample_rate = excluded.sample_rate,
-       bit_depth = excluded.bit_depth,
-       channels = excluded.channels,
-       format = excluded.format,
-       file_size_bytes = excluded.file_size_bytes,
-       file_version = excluded.file_version,
-       presence = 'present',
-       loudness_lufs = COALESCE(
-         excluded.loudness_lufs,
-         CASE WHEN recordings.file_version = excluded.file_version THEN recordings.loudness_lufs END
-       ),
-       peaks = CASE WHEN peaks_version = '${PEAK_FORMAT_PREFIX}' || excluded.file_version THEN peaks END,
-       peaks_version = CASE WHEN peaks_version = '${PEAK_FORMAT_PREFIX}' || excluded.file_version THEN peaks_version END`,
-    [JSON.stringify(recordings), sep()],
-  );
+  await getDb();
+  await invoke("upsert_recordings", {
+    recordings,
+    separator: sep(),
+    peakFormatPrefix: PEAK_FORMAT_PREFIX,
+  });
 }
 
 export async function updateRecording(
@@ -147,13 +115,34 @@ export async function updateRecording(
 ): Promise<void> {
   const d = await getDb();
   await d.execute(
-    "UPDATE recordings SET title=?, notes=?, location=?, mic=?, perspective=? WHERE id=?",
+    "UPDATE recordings SET title=?, notes=?, location=?, mic=?, perspective=?, catalogue_dirty=1 WHERE id=?",
     [
       fields.title,
       fields.notes,
       fields.location,
       fields.mic,
       fields.perspective,
+      id,
+    ],
+  );
+}
+
+export async function markCatalogueWritten(
+  id: number,
+  stamp: Pick<Recording, "fileVersion" | "fileSizeBytes">,
+): Promise<void> {
+  const d = await getDb();
+  await d.execute(
+    `UPDATE recordings
+     SET catalogue_dirty = 0, file_version = ?, file_size_bytes = ?,
+         peaks_version = CASE WHEN peaks_version = ? || file_version THEN ? || ? ELSE NULL END
+     WHERE id = ?`,
+    [
+      stamp.fileVersion,
+      stamp.fileSizeBytes,
+      PEAK_FORMAT_PREFIX,
+      PEAK_FORMAT_PREFIX,
+      stamp.fileVersion,
       id,
     ],
   );

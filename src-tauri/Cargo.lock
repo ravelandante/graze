@@ -1586,7 +1586,9 @@ name = "graze"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "id3",
  "notify",
+ "quick-xml",
  "rustfft",
  "serde",
  "serde_json",
@@ -1955,6 +1957,17 @@ dependencies = [
  "zerofrom",
  "zerotrie",
  "zerovec",
+]
+
+[[package]]
+name = "id3"
+version = "1.17.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "978b6fd2b9abc73c8b8db74f2d011dfa04f0f3497b2f7789852dbae51fe5f9ae"
+dependencies = [
+ "bitflags 2.13.0",
+ "byteorder",
+ "flate2",
 ]
 
 [[package]]

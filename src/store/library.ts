@@ -23,9 +23,10 @@ import {
   updateRecordingStatuses,
   deleteRecordings,
   updateRecording,
+  markCatalogueWritten,
   type RecordingInsert,
 } from "@lib/db";
-import { normalizeFile, trimFile, writeFileMetadata } from "@lib/audio";
+import { normalizeFile, trimFile } from "@lib/audio";
 import { loadSetting } from "@lib/settings";
 import {
   TRASH_NAME,
@@ -98,6 +99,14 @@ async function scanRecordings(
     await setRecordingsPresenceByPath(changes.missingPaths, "missing");
   } finally {
     const targets = await refreshRecordingPaths(store, affected);
+    if (
+      (allWaveforms ? store.getState().recordings : targets).some(
+        ({ catalogueDirty, presence }) =>
+          catalogueDirty && presence === "present",
+      )
+    ) {
+      scheduleCatalogueWrites(store);
+    }
     if (allWaveforms || targets.length) {
       const state = store.getState();
       await state.startPeakComputation(
@@ -286,6 +295,99 @@ function reconcile<T>(store: StoreApi<AppState>, task: () => Promise<T>) {
   const next = previous.catch(() => undefined).then(task);
   libraryReconciliations.set(store, next);
   return next;
+}
+
+const catalogueTimers = new WeakMap<
+  StoreApi<AppState>,
+  ReturnType<typeof setTimeout>
+>();
+
+function scheduleCatalogueWrites(store: StoreApi<AppState>) {
+  clearTimeout(catalogueTimers.get(store));
+  catalogueTimers.set(
+    store,
+    setTimeout(() => {
+      catalogueTimers.delete(store);
+      void writePendingCatalogue(store);
+    }, 400),
+  );
+}
+
+async function writePendingCatalogue(store: StoreApi<AppState>) {
+  const ids = store
+    .getState()
+    .recordings.filter(
+      ({ catalogueDirty, presence }) =>
+        catalogueDirty && presence === "present",
+    )
+    .map(({ id }) => id);
+  const failures: string[] = [];
+  for (const id of ids) {
+    if (catalogueTimers.has(store)) break;
+    await reconcile(store, async () => {
+      const row = store
+        .getState()
+        .recordings.find((recording) => recording.id === id);
+      if (
+        !row?.catalogueDirty ||
+        row.presence !== "present" ||
+        !row.fileVersion
+      )
+        return;
+      const {
+        filePath,
+        fileVersion,
+        title,
+        notes,
+        tags,
+        location,
+        mic,
+        perspective,
+        recordedAt,
+      } = row;
+      try {
+        const stamp = await invoke<
+          Pick<Recording, "fileVersion" | "fileSizeBytes">
+        >("write_catalogue_metadata", {
+          filePath,
+          version: fileVersion,
+          fields: {
+            title,
+            notes,
+            tags,
+            location,
+            mic,
+            perspective,
+            recordedAt,
+          },
+        });
+        await markCatalogueWritten(id, stamp);
+        const saved = { ...row, ...stamp, catalogueDirty: false };
+        store.setState(({ recordings, peakVersions }) => {
+          const updated = {
+            recordings: recordings.map((recording) =>
+              recording.id === id ? saved : recording,
+            ),
+          };
+          if (peakVersions.get(id) !== fileVersion || !stamp.fileVersion)
+            return updated;
+          return {
+            ...updated,
+            peakVersions: new Map(peakVersions).set(id, stamp.fileVersion),
+          };
+        });
+        await store.getState().startPeakComputation([saved]);
+      } catch (error) {
+        failures.push(`${row.fileName}: ${String(error)}`);
+      }
+    });
+  }
+  if (failures.length) {
+    flashStatus(
+      store,
+      `Catalogue saved in Graze. Could not write metadata to ${failures.length} file(s). ${failures[0]}`,
+    );
+  }
 }
 
 async function normalizeRecording(store: StoreApi<AppState>) {
@@ -691,10 +793,17 @@ export const createLibrarySlice: StateCreator<
         set(({ recordings }) => ({
           recordings: recordings.map((recording) =>
             tagsById[recording.id]
-              ? { ...recording, tags: tagsById[recording.id] }
+              ? {
+                  ...recording,
+                  tags: tagsById[recording.id],
+                  catalogueDirty:
+                    recording.catalogueDirty ||
+                    recording.tags.length !== tagsById[recording.id].length,
+                }
               : recording,
           ),
         }));
+        scheduleCatalogueWrites(store);
         return true;
       } catch (error) {
         flashStatus(store, `Could not update tags. ${String(error)}`);
@@ -721,12 +830,6 @@ export const createLibrarySlice: StateCreator<
         const { id, title, notes, location, mic, perspective } = recording;
         const fields = { title, notes, location, mic, perspective, ...updates };
         try {
-          if (fields.title !== title || fields.notes !== notes) {
-            await writeFileMetadata(recording.filePath, {
-              title: fields.title,
-              comment: fields.notes,
-            });
-          }
           await updateRecording(id, fields);
           saved.set(id, fields);
         } catch (error) {
@@ -736,9 +839,12 @@ export const createLibrarySlice: StateCreator<
       set(({ recordings }) => ({
         status: null,
         recordings: recordings.map((r) =>
-          saved.has(r.id) ? { ...r, ...saved.get(r.id) } : r,
+          saved.has(r.id)
+            ? { ...r, ...saved.get(r.id), catalogueDirty: true }
+            : r,
         ),
       }));
+      if (saved.size) scheduleCatalogueWrites(store);
       if (failures.length) {
         const summary =
           recordings.length === 1
