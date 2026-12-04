@@ -22,10 +22,9 @@ export function useTriageKeys(
 ) {
   useEffect(() => {
     function select(id: number | null) {
-      useStore.setState({
-        selectedIds: id === null ? new Set() : new Set([id]),
-      });
-      useStore.getState().setSelectedRecordingId(id);
+      useStore
+        .getState()
+        .setSelectedRecordingId(id, id === null ? new Set() : new Set([id]));
     }
 
     function handleKeyDown(e: KeyboardEvent) {

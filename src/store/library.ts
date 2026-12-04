@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { sep } from "@tauri-apps/api/path";
 import type { StateCreator, StoreApi } from "zustand";
-import type { Recording } from "@types";
+import type { Recording, RecordingDetails } from "@types";
 import {
   setCollectionMembership,
   deleteCollection as dbDeleteCollection,
@@ -672,19 +672,27 @@ export const createLibrarySlice: StateCreator<
       );
     }),
 
-  setRecordingTag: (id, name, attached) =>
+  setRecordingsTag: (ids, name, attached) =>
     reconcile(store, async () => {
-      if (!get().recordings.some((recording) => recording.id === id))
-        return false;
+      const targets = new Set(ids);
+      const recordingIds = get()
+        .recordings.filter(({ id }) => targets.has(id))
+        .map(({ id }) => id);
+      if (recordingIds.length === 0) return false;
       try {
-        const tags = await invoke<string[]>("set_recording_tag", {
-          recordingId: id,
-          name,
-          attached,
-        });
+        const tagsById = await invoke<Record<number, string[]>>(
+          "set_recordings_tag",
+          {
+            recordingIds,
+            name,
+            attached,
+          },
+        );
         set(({ recordings }) => ({
           recordings: recordings.map((recording) =>
-            recording.id === id ? { ...recording, tags } : recording,
+            tagsById[recording.id]
+              ? { ...recording, tags: tagsById[recording.id] }
+              : recording,
           ),
         }));
         return true;
@@ -694,40 +702,51 @@ export const createLibrarySlice: StateCreator<
       }
     }),
 
-  saveRecording: (id, updates) =>
+  saveRecordings: (ids, updates) =>
     reconcile(store, async () => {
-      const recording = get().recordings.find((r) => r.id === id);
-      if (!recording) return false;
-      const fields = {
-        title: recording.title,
-        notes: recording.notes,
-        location: recording.location,
-        mic: recording.mic,
-        perspective: recording.perspective,
-        ...updates,
-      };
+      const targets = new Set(ids);
+      const recordings = get().recordings.filter(({ id }) => targets.has(id));
+      if (recordings.length === 0) return false;
+
+      const changes = Object.entries(updates) as [
+        keyof RecordingDetails,
+        string | null,
+      ][];
+      const saved = new Map<number, RecordingDetails>();
+      const failures: string[] = [];
       set({ status: "Saving…" });
-      try {
-        if (
-          fields.title !== recording.title ||
-          fields.notes !== recording.notes
-        ) {
-          await writeFileMetadata(recording.filePath, {
-            title: fields.title,
-            comment: fields.notes,
-          });
+      for (const recording of recordings) {
+        if (changes.every(([field, value]) => recording[field] === value))
+          continue;
+        const { id, title, notes, location, mic, perspective } = recording;
+        const fields = { title, notes, location, mic, perspective, ...updates };
+        try {
+          if (fields.title !== title || fields.notes !== notes) {
+            await writeFileMetadata(recording.filePath, {
+              title: fields.title,
+              comment: fields.notes,
+            });
+          }
+          await updateRecording(id, fields);
+          saved.set(id, fields);
+        } catch (error) {
+          failures.push(`${recording.fileName}: ${String(error)}`);
         }
-        await updateRecording(id, fields);
-      } catch (err) {
-        flashStatus(store, `Save failed: ${String(err)}`);
+      }
+      set(({ recordings }) => ({
+        status: null,
+        recordings: recordings.map((r) =>
+          saved.has(r.id) ? { ...r, ...saved.get(r.id) } : r,
+        ),
+      }));
+      if (failures.length) {
+        const summary =
+          recordings.length === 1
+            ? "Save failed"
+            : `Could not save ${failures.length} of ${recordings.length} recordings`;
+        flashStatus(store, `${summary}: ${failures[0]}`);
         return false;
       }
-      set({
-        status: null,
-        recordings: get().recordings.map((r) =>
-          r.id === id ? { ...r, ...fields } : r,
-        ),
-      });
       return true;
     }),
 

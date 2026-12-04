@@ -151,7 +151,7 @@ pub fn run() {
         .manage(watcher::WatcherState::default())
         .invoke_handler(tauri::generate_handler![
             database::prepare_database,
-            database::set_recording_tag,
+            database::set_recordings_tag,
             library::create_library_folder,
             library::trash_recordings,
             audio_export::finish_audio_export,

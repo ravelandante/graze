@@ -1,5 +1,6 @@
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection, Executor, SqliteConnection, SqlitePool};
+use std::collections::BTreeMap;
 use std::path::Path;
 use tauri::Manager;
 use tauri_plugin_sql::{DbInstances, DbPool};
@@ -19,12 +20,12 @@ pub async fn prepare_database(app: tauri::AppHandle) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub async fn set_recording_tag(
+pub async fn set_recordings_tag(
     instances: tauri::State<'_, DbInstances>,
-    recording_id: i64,
+    recording_ids: Vec<i64>,
     name: String,
     attached: bool,
-) -> Result<Vec<String>, String> {
+) -> Result<BTreeMap<i64, Vec<String>>, String> {
     let name = name.trim();
     if name.is_empty() {
         return Err("Tag name is empty".into());
@@ -36,17 +37,23 @@ pub async fn set_recording_tag(
         };
         pool.clone()
     };
-    update_recording_tag(&pool, recording_id, name, attached)
+    update_recordings_tag(&pool, &recording_ids, name, attached)
         .await
         .map_err(|error| error.to_string())
 }
 
-async fn update_recording_tag(
+async fn update_recordings_tag(
     pool: &SqlitePool,
-    recording_id: i64,
+    recording_ids: &[i64],
     name: &str,
     attached: bool,
-) -> Result<Vec<String>, sqlx::Error> {
+) -> Result<BTreeMap<i64, Vec<String>>, sqlx::Error> {
+    let mut tags: BTreeMap<_, Vec<String>> =
+        recording_ids.iter().map(|&id| (id, Vec::new())).collect();
+    if tags.is_empty() {
+        return Ok(tags);
+    }
+    let ids = serde_json::json!(recording_ids).to_string();
     let mut transaction = pool.begin().await?;
     if attached {
         sqlx::query("INSERT INTO tags (name) VALUES (?) ON CONFLICT(name) DO NOTHING")
@@ -55,19 +62,20 @@ async fn update_recording_tag(
             .await?;
         sqlx::query(
             "INSERT INTO recording_tags (recording_id, tag_id)
-             SELECT ?, id FROM tags WHERE name = ?
+             SELECT value, tags.id FROM json_each(?) CROSS JOIN tags WHERE tags.name = ?
              ON CONFLICT(recording_id, tag_id) DO NOTHING",
         )
-        .bind(recording_id)
+        .bind(&ids)
         .bind(name)
         .execute(&mut *transaction)
         .await?;
     } else {
         sqlx::query(
             "DELETE FROM recording_tags
-             WHERE recording_id = ? AND tag_id = (SELECT id FROM tags WHERE name = ?)",
+             WHERE recording_id IN (SELECT value FROM json_each(?))
+             AND tag_id = (SELECT id FROM tags WHERE name = ?)",
         )
-        .bind(recording_id)
+        .bind(&ids)
         .bind(name)
         .execute(&mut *transaction)
         .await?;
@@ -79,14 +87,17 @@ async fn update_recording_tag(
         .execute(&mut *transaction)
         .await?;
     }
-    let tags = sqlx::query_scalar(
-        "SELECT t.name FROM recording_tags rt JOIN tags t ON t.id = rt.tag_id
-         WHERE rt.recording_id = ? ORDER BY t.name",
+    let rows: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT rt.recording_id, t.name FROM recording_tags rt JOIN tags t ON t.id = rt.tag_id
+         WHERE rt.recording_id IN (SELECT value FROM json_each(?)) ORDER BY t.name",
     )
-    .bind(recording_id)
+    .bind(&ids)
     .fetch_all(&mut *transaction)
     .await?;
     transaction.commit().await?;
+    for (id, name) in rows {
+        tags.entry(id).or_default().push(name);
+    }
     Ok(tags)
 }
 
@@ -245,34 +256,34 @@ mod tests {
             .await
             .unwrap();
 
-            for (id, name) in [(1, "Wind"), (1, "wind"), (2, "WIND")] {
-                assert_eq!(
-                    update_recording_tag(&pool, id, name, true).await.unwrap(),
-                    ["Wind"]
-                );
-            }
-            assert!(update_recording_tag(&pool, 999, "Invalid", true)
+            update_recordings_tag(&pool, &[1], "Rain", true)
+                .await
+                .unwrap();
+            update_recordings_tag(&pool, &[1], "Wind", true)
+                .await
+                .unwrap();
+            let tags = update_recordings_tag(&pool, &[1, 2], "wind", true)
+                .await
+                .unwrap();
+            assert_eq!(tags[&1], ["Rain", "Wind"]);
+            assert_eq!(tags[&2], ["Wind"]);
+            assert!(update_recordings_tag(&pool, &[1, 999], "Invalid", true)
                 .await
                 .is_err());
-            assert!(update_recording_tag(&pool, 1, "wind", false)
+            let tags = update_recordings_tag(&pool, &[1], "WIND", false)
                 .await
-                .unwrap()
-                .is_empty());
+                .unwrap();
+            assert_eq!(tags[&1], ["Rain"]);
+            let tags = update_recordings_tag(&pool, &[1, 2], "Wind", false)
+                .await
+                .unwrap();
+            assert_eq!(tags[&1], ["Rain"]);
+            assert!(tags[&2].is_empty());
             let names: Vec<String> = sqlx::query_scalar("SELECT name FROM tags")
                 .fetch_all(&pool)
                 .await
                 .unwrap();
-            assert_eq!(names, ["Wind"]);
-
-            assert!(update_recording_tag(&pool, 2, "Wind", false)
-                .await
-                .unwrap()
-                .is_empty());
-            let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tags")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-            assert_eq!(count, 0);
+            assert_eq!(names, ["Rain"]);
         });
     }
 

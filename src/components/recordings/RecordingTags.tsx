@@ -1,29 +1,37 @@
 import { useMemo, useState, type Ref } from "react";
-import { X } from "lucide-react";
 import { useStore } from "@store";
 import type { Recording } from "@types";
+import { CatalogueChip } from "./CatalogueChip";
 import { CatalogueTextField } from "./CatalogueTextField";
 
 export function RecordingTags({
-  recording,
+  selection,
   inputRef,
 }: {
-  recording: Recording;
+  selection: Recording[];
   inputRef?: Ref<HTMLInputElement>;
 }) {
   const recordings = useStore((state) => state.recordings);
-  const setRecordingTag = useStore((state) => state.setRecordingTag);
+  const setRecordingsTag = useStore((state) => state.setRecordingsTag);
   const [draft, setDraft] = useState("");
-  const options = useMemo(() => {
-    const names = new Set(recordings.flatMap((row) => row.tags));
-    for (const tag of recording.tags) names.delete(tag);
-    return [...names].sort((a, b) => a.localeCompare(b));
-  }, [recordings, recording.tags]);
+  const counts = new Map<string, number>();
+  for (const { tags } of selection) {
+    for (const tag of tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
+  }
+  const names = useMemo(
+    () =>
+      [...new Set(recordings.flatMap((row) => row.tags))].sort((a, b) =>
+        a.localeCompare(b),
+      ),
+    [recordings],
+  );
+  const options = names.filter((tag) => counts.get(tag) !== selection.length);
+  const ids = selection.map(({ id }) => id);
 
   async function addTag(name: string) {
     const tag = name.trim();
     if (!tag) return;
-    if (await setRecordingTag(recording.id, tag, true)) {
+    if (await setRecordingsTag(ids, tag, true)) {
       setDraft((current) => (current === draft ? "" : current));
     }
   }
@@ -53,24 +61,19 @@ export function RecordingTags({
           Add tag
         </button>
       </div>
-      {recording.tags.length > 0 && (
+      {counts.size > 0 && (
         <ul aria-label="Recording tags" className="flex flex-wrap gap-1.5">
-          {recording.tags.map((tag) => (
-            <li
-              key={tag}
-              className="flex min-w-0 items-center gap-1 rounded bg-zinc-800 pl-2 text-xs text-zinc-200"
-            >
-              <span className="break-all">{tag}</span>
-              <button
-                type="button"
-                aria-label={`Remove tag ${tag}`}
-                onClick={() => void setRecordingTag(recording.id, tag, false)}
-                className="shrink-0 rounded p-1.5 text-zinc-400 hover:bg-zinc-700 hover:text-white"
-              >
-                <X size={12} aria-hidden="true" />
-              </button>
-            </li>
-          ))}
+          {[...counts.keys()]
+            .sort((a, b) => a.localeCompare(b))
+            .map((tag) => (
+              <CatalogueChip
+                key={tag}
+                name={tag}
+                mixed={counts.get(tag) !== selection.length}
+                removeLabel={`Remove tag ${tag}`}
+                onRemove={() => void setRecordingsTag(ids, tag, false)}
+              />
+            ))}
         </ul>
       )}
     </form>

@@ -16,7 +16,6 @@ function createDragGhost(count: number): HTMLElement {
 
 export function useRecordingSelection(displayedIds: number[]) {
   const selectedIds = useStore((s) => s.selectedIds);
-  const setSelectedIds = useStore((s) => s.setSelectedIds);
   const setSelectedRecordingId = useStore((s) => s.setSelectedRecordingId);
   const [anchorId, setAnchorId] = useState<number | null>(null);
 
@@ -34,17 +33,28 @@ export function useRecordingSelection(displayedIds: number[]) {
         Math.min(anchorIdx, clickIdx),
         Math.max(anchorIdx, clickIdx),
       ];
-      setSelectedIds(new Set(displayedIds.slice(lo, hi + 1)));
+      setSelectedRecordingId(
+        recordingId,
+        new Set(displayedIds.slice(lo, hi + 1)),
+      );
     } else if (e.metaKey || e.ctrlKey) {
       const next = new Set(selectedIds);
-      if (next.has(recordingId)) next.delete(recordingId);
-      else next.add(recordingId);
-      setSelectedIds(next);
+      let activeId: number | null = recordingId;
+      if (next.delete(recordingId)) {
+        const visible = new Set(displayedIds);
+        const current = useStore.getState().selectedRecordingId;
+        activeId =
+          current !== null && next.has(current) && visible.has(current)
+            ? current
+            : ([...next].reverse().find((id) => visible.has(id)) ?? null);
+      } else {
+        next.add(recordingId);
+      }
+      setSelectedRecordingId(activeId, next);
       setAnchorId(recordingId);
     } else {
-      setSelectedIds(new Set([recordingId]));
       setAnchorId(recordingId);
-      setSelectedRecordingId(recordingId);
+      setSelectedRecordingId(recordingId, new Set([recordingId]));
     }
   }
 

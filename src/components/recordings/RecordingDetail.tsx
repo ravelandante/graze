@@ -19,6 +19,24 @@ function suggestions(recordings: Recording[], field: "location" | "mic") {
   return [...new Set(values)].sort((a, b) => a.localeCompare(b));
 }
 
+function sharedValue<K extends keyof Recording>(
+  selection: Recording[],
+  field: K,
+): Recording[K] | undefined {
+  const value = selection[0][field];
+  return selection.every((recording) => recording[field] === value)
+    ? value
+    : undefined;
+}
+
+function displayValue<T extends string | number>(
+  value: T | null | undefined,
+  format?: (value: T) => string | number | null,
+) {
+  if (value === undefined) return "Mixed";
+  return value !== null && format ? format(value) : value;
+}
+
 function MetaRow({
   label,
   value,
@@ -42,15 +60,38 @@ function MetaRow({
 }
 
 export function RecordingDetail({
+  visibleRecordings,
   tagInputRef,
 }: {
+  visibleRecordings: Recording[];
   tagInputRef?: Ref<HTMLInputElement>;
 }) {
-  const recording = useStore(
-    (s) => s.recordings.find((r) => r.id === s.selectedRecordingId) ?? null,
+  const selectedIds = useStore((s) => s.selectedIds);
+  const selection = visibleRecordings.filter(({ id }) => selectedIds.has(id));
+  if (selection.length === 0) {
+    return (
+      <div className="flex-1 flex items-center justify-center text-zinc-600 text-sm">
+        Select a recording
+      </div>
+    );
+  }
+  return (
+    <RecordingEditor
+      key={selection.map(({ id }) => id).join(",")}
+      selection={selection}
+      tagInputRef={tagInputRef}
+    />
   );
-  const saveRecording = useStore((s) => s.saveRecording);
+}
 
+function RecordingEditor({
+  selection,
+  tagInputRef,
+}: {
+  selection: Recording[];
+  tagInputRef?: Ref<HTMLInputElement>;
+}) {
+  const saveRecordings = useStore((s) => s.saveRecordings);
   const recordings = useStore((s) => s.recordings);
   const formId = useId();
   const [draft, setDraft] = useState<Partial<RecordingDetails>>({});
@@ -61,37 +102,69 @@ export function RecordingDetail({
   );
   const mics = useMemo(() => suggestions(recordings, "mic"), [recordings]);
 
-  if (!recording) return null;
-
-  const { id } = recording;
-  const fields = { ...recording, ...draft };
-  const dirty = Object.entries(draft).some(
-    ([field, value]) => recording[field as keyof RecordingDetails] !== value,
+  const ids = selection.map(({ id }) => id);
+  const multiple = selection.length > 1;
+  const missing = selection.filter(
+    ({ presence }) => presence === "missing",
+  ).length;
+  const changes = Object.entries(draft);
+  const dirty = selection.some((recording) =>
+    changes.some(
+      ([field, value]) => recording[field as keyof RecordingDetails] !== value,
+    ),
   );
+  const filePath = sharedValue(selection, "filePath");
+  const recordedAt = sharedValue(selection, "recordedAt");
+
+  function fieldValue(field: keyof RecordingDetails) {
+    return field in draft ? draft[field] : sharedValue(selection, field);
+  }
 
   function edit(field: keyof RecordingDetails, value: string) {
     setDraft((current) => ({ ...current, [field]: value || null }));
+  }
+
+  function clearMixed(field: keyof RecordingDetails, label: string) {
+    if (fieldValue(field) !== undefined) return null;
+    return (
+      <button
+        type="button"
+        disabled={saving}
+        aria-label={`Clear ${label} for selected recordings`}
+        onClick={() => edit(field, "")}
+        className="mt-1 text-xs text-zinc-400 underline hover:text-white"
+      >
+        Clear
+      </button>
+    );
   }
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!dirty || saving) return;
     setSaving(true);
-    const saved = await saveRecording(id, draft);
+    const saved = await saveRecordings(ids, draft);
     if (saved) setDraft({});
     setSaving(false);
   }
 
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
-      {recording.presence === "missing" && (
+      {missing > 0 && (
         <div className="px-4 py-2.5 bg-amber-950/50 border-b border-amber-900/50 text-amber-400 text-xs">
-          File not found — it may have been moved or deleted.
+          {multiple
+            ? `${missing} of ${selection.length} selected files missing.`
+            : "File not found — it may have been moved or deleted."}
         </div>
       )}
       <div className="flex-1 overflow-y-auto px-6 py-4 space-y-6">
-        <RecordingTags recording={recording} inputRef={tagInputRef} />
-        <RecordingCollections recordingId={id} />
+        {multiple && (
+          <p className="text-sm text-zinc-300">
+            {selection.length} recordings selected
+          </p>
+        )}
+        <RecordingTags selection={selection} inputRef={tagInputRef} />
+        <RecordingCollections recordingIds={ids} />
         <form onSubmit={handleSave} className="space-y-3">
           <div>
             <label htmlFor={`${formId}-title`} className={labelClass}>
@@ -100,11 +173,15 @@ export function RecordingDetail({
             <input
               id={`${formId}-title`}
               autoCorrect="off"
-              value={fields.title ?? ""}
+              value={fieldValue("title") ?? ""}
+              placeholder={
+                fieldValue("title") === undefined ? "Mixed" : undefined
+              }
               disabled={saving}
               onChange={(e) => edit("title", e.target.value)}
               className={fieldClass}
             />
+            {clearMixed("title", "Title")}
           </div>
           <div>
             <label htmlFor={`${formId}-notes`} className={labelClass}>
@@ -113,38 +190,55 @@ export function RecordingDetail({
             <textarea
               id={`${formId}-notes`}
               autoCorrect="off"
-              value={fields.notes ?? ""}
+              value={fieldValue("notes") ?? ""}
+              placeholder={
+                fieldValue("notes") === undefined ? "Mixed" : undefined
+              }
               disabled={saving}
               onChange={(e) => edit("notes", e.target.value)}
               rows={4}
               className={fieldClass}
             />
+            {clearMixed("notes", "Notes")}
           </div>
-          <CatalogueTextField
-            label="Location"
-            value={fields.location ?? ""}
-            options={locations}
-            disabled={saving}
-            onChange={(value) => edit("location", value)}
-          />
-          <CatalogueTextField
-            label="Mic"
-            value={fields.mic ?? ""}
-            options={mics}
-            disabled={saving}
-            onChange={(value) => edit("mic", value)}
-          />
+          {(
+            [
+              ["location", "Location", locations],
+              ["mic", "Mic", mics],
+            ] as const
+          ).map(([field, label, options]) => (
+            <div key={field}>
+              <CatalogueTextField
+                label={label}
+                value={fieldValue(field) ?? ""}
+                placeholder={
+                  fieldValue(field) === undefined ? "Mixed" : undefined
+                }
+                options={options}
+                disabled={saving}
+                onChange={(value) => edit(field, value)}
+              />
+              {clearMixed(field, label)}
+            </div>
+          ))}
           <div>
             <label htmlFor={`${formId}-perspective`} className={labelClass}>
               Perspective
             </label>
             <select
               id={`${formId}-perspective`}
-              value={fields.perspective ?? ""}
+              value={
+                fieldValue("perspective") === undefined
+                  ? "mixed"
+                  : (fieldValue("perspective") ?? "")
+              }
               disabled={saving}
               onChange={(e) => edit("perspective", e.target.value)}
               className={fieldClass}
             >
+              <option value="mixed" disabled hidden>
+                Mixed
+              </option>
               <option value="">None</option>
               {perspectives.map((option) => (
                 <option key={option} value={option}>
@@ -165,13 +259,15 @@ export function RecordingDetail({
         </form>
 
         <div className={metadataGrid}>
-          <MetaRow label="Device" value={recording.originator} />
+          <MetaRow
+            label="Device"
+            value={displayValue(sharedValue(selection, "originator"))}
+          />
           <MetaRow
             label="Recorded at"
-            value={
-              recording.recordedAt?.replace("T", " ").replace(/Z$/, " UTC") ??
-              null
-            }
+            value={displayValue(recordedAt, (date) =>
+              date.replace("T", " ").replace(/Z$/, " UTC"),
+            )}
           />
         </div>
 
@@ -180,30 +276,50 @@ export function RecordingDetail({
             File info
           </summary>
           <div className={`${metadataGrid} mt-2`}>
-            <MetaRow label="File" value={recording.fileName} />
-            <span className="text-xs text-zinc-500 py-1.5 pr-1 border-b border-zinc-800 whitespace-nowrap">
-              Path
-            </span>
-            <button
-              onClick={() => revealItemInDir(recording.filePath)}
-              className="text-xs text-zinc-200 py-1.5 pl-2 border-b border-zinc-800 min-w-0 text-left truncate hover:text-white hover:underline cursor-pointer"
-              title={recording.filePath}
-            >
-              {recording.filePath}
-            </button>
+            <MetaRow
+              label="File"
+              value={sharedValue(selection, "fileName") ?? "Mixed"}
+            />
+            {filePath === undefined ? (
+              <MetaRow label="Path" value="Mixed" />
+            ) : (
+              <>
+                <span className="text-xs text-zinc-500 py-1.5 pr-1 border-b border-zinc-800 whitespace-nowrap">
+                  Path
+                </span>
+                <button
+                  onClick={() => revealItemInDir(filePath)}
+                  className="text-xs text-zinc-200 py-1.5 pl-2 border-b border-zinc-800 min-w-0 text-left truncate hover:text-white hover:underline cursor-pointer"
+                  title={filePath}
+                >
+                  {filePath}
+                </button>
+              </>
+            )}
             <MetaRow
               label="Format"
-              value={recording.format?.toUpperCase() ?? null}
+              value={displayValue(sharedValue(selection, "format"), (format) =>
+                format.toUpperCase(),
+              )}
             />
             <MetaRow
               label="Sample rate"
-              value={recording.sampleRate ? `${recording.sampleRate} Hz` : null}
+              value={displayValue(
+                sharedValue(selection, "sampleRate"),
+                (rate) => (rate ? `${rate} Hz` : null),
+              )}
             />
             <MetaRow
               label="Bit depth"
-              value={recording.bitDepth ? `${recording.bitDepth}-bit` : null}
+              value={displayValue(
+                sharedValue(selection, "bitDepth"),
+                (depth) => (depth ? `${depth}-bit` : null),
+              )}
             />
-            <MetaRow label="Channels" value={recording.channels} />
+            <MetaRow
+              label="Channels"
+              value={displayValue(sharedValue(selection, "channels"))}
+            />
           </div>
         </details>
       </div>

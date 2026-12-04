@@ -18,8 +18,7 @@ export interface UiSlice {
   status: string | null;
   isSettingsOpen: boolean;
 
-  setSelectedRecordingId: (id: number | null) => void;
-  setSelectedIds: (ids: Set<number>) => void;
+  setSelectedRecordingId: (id: number | null, selection?: Set<number>) => void;
   setScope: (scope: Scope) => void;
   setFilterCollectionIds: (ids: Set<number>) => void;
   setColumnFilters: (filters: ColumnFilter[]) => void;
@@ -66,13 +65,13 @@ export interface LibrarySlice {
     decision: TriageDecision,
   ) => Promise<void>;
   emptyRejected: () => Promise<void>;
-  setRecordingTag: (
-    id: number,
+  setRecordingsTag: (
+    ids: number[],
     name: string,
     attached: boolean,
   ) => Promise<boolean>;
-  saveRecording: (
-    id: number,
+  saveRecordings: (
+    ids: number[],
     updates: Partial<RecordingDetails>,
   ) => Promise<boolean>;
   normalizeRecording: () => Promise<void>;

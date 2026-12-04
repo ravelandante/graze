@@ -1,10 +1,14 @@
 import { useId } from "react";
-import { X } from "lucide-react";
 import { useStore } from "@store";
+import { CatalogueChip } from "./CatalogueChip";
 
-export function RecordingCollections({ recordingId }: { recordingId: number }) {
+export function RecordingCollections({
+  recordingIds,
+}: {
+  recordingIds: number[];
+}) {
   const collections = useStore((s) => s.collections);
-  const memberships = useStore((s) => s.recordingMemberships.get(recordingId));
+  const memberships = useStore((s) => s.recordingMemberships);
   const addRecordingsToCollection = useStore(
     (s) => s.addRecordingsToCollection,
   );
@@ -12,8 +16,16 @@ export function RecordingCollections({ recordingId }: { recordingId: number }) {
     (s) => s.removeRecordingsFromCollection,
   );
   const selectId = useId();
-  const joined = collections.filter(({ id }) => memberships?.has(id));
-  const available = collections.filter(({ id }) => !memberships?.has(id));
+  const counts = new Map<number, number>();
+  for (const recordingId of recordingIds) {
+    for (const id of memberships.get(recordingId) ?? []) {
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+  }
+  const joined = collections.filter(({ id }) => counts.has(id));
+  const available = collections.filter(
+    ({ id }) => counts.get(id) !== recordingIds.length,
+  );
 
   return (
     <div className="space-y-2">
@@ -27,7 +39,7 @@ export function RecordingCollections({ recordingId }: { recordingId: number }) {
           disabled={available.length === 0}
           onChange={(event) => {
             void addRecordingsToCollection(
-              [recordingId],
+              recordingIds,
               Number(event.target.value),
             );
           }}
@@ -53,22 +65,15 @@ export function RecordingCollections({ recordingId }: { recordingId: number }) {
           className="flex flex-wrap gap-1.5"
         >
           {joined.map(({ id, name }) => (
-            <li
+            <CatalogueChip
               key={id}
-              className="flex min-w-0 items-center gap-1 rounded bg-zinc-800 pl-2 text-xs text-zinc-200"
-            >
-              <span className="break-all">{name}</span>
-              <button
-                type="button"
-                aria-label={`Remove from collection ${name}`}
-                onClick={() =>
-                  void removeRecordingsFromCollection([recordingId], id)
-                }
-                className="shrink-0 rounded p-1.5 text-zinc-400 hover:bg-zinc-700 hover:text-white"
-              >
-                <X size={12} aria-hidden="true" />
-              </button>
-            </li>
+              name={name}
+              mixed={counts.get(id) !== recordingIds.length}
+              removeLabel={`Remove from collection ${name}`}
+              onRemove={() =>
+                void removeRecordingsFromCollection(recordingIds, id)
+              }
+            />
           ))}
         </ul>
       )}

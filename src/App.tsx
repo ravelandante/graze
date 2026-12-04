@@ -37,7 +37,6 @@ export default function App() {
   const columnFilters = useStore((s) => s.columnFilters);
   const searchQuery = useStore((s) => s.searchQuery);
   const deferredSearchQuery = useDeferredValue(searchQuery);
-  const selectedRecordingId = useStore((s) => s.selectedRecordingId);
   const status = useStore((s) => s.status);
   const loadAll = useStore((s) => s.loadAll);
   const reconcileLibrary = useStore((s) => s.reconcileLibrary);
@@ -285,16 +284,10 @@ export default function App() {
             className="flex flex-col overflow-hidden"
           >
             <main className="flex-1 flex flex-col overflow-hidden">
-              {selectedRecordingId ? (
-                <RecordingDetail
-                  key={selectedRecordingId}
-                  tagInputRef={tagInputRef}
-                />
-              ) : (
-                <div className="flex-1 flex items-center justify-center text-zinc-600 text-sm">
-                  Select a recording
-                </div>
-              )}
+              <RecordingDetail
+                visibleRecordings={visibleRecordings}
+                tagInputRef={tagInputRef}
+              />
             </main>
           </Panel>
         </Group>

@@ -5,7 +5,7 @@ Milestone in progress. Part of the [redesign](../redesign.md#catalogue).
 - [x] [Rebuild the detail panel](#rebuild-the-detail-panel)
 - [x] [Add tags](#add-tags)
 - [x] [Show collection membership as chips](#show-collection-membership-as-chips)
-- [ ] [Edit multiple recordings at once](#edit-multiple-recordings-at-once)
+- [x] [Edit multiple recordings at once](#edit-multiple-recordings-at-once)
 - [ ] [Write metadata into files natively](#write-metadata-into-files-natively)
 - [ ] [Simplify search and filters](#simplify-search-and-filters)
 
@@ -43,9 +43,9 @@ The detail panel shows the recording's collections as removable chips with an ad
 
 ## Edit multiple recordings at once
 
-With several recordings selected, the panel shows shared values and marks differing values as Mixed. Editing a text field sets it on every selected recording. Tags and collections are added or removed and never replace the existing set. The waveform shows the last-clicked recording, and trim applies to one recording at a time.
+With several recordings selected, the panel shows shared values and marks differing values as Mixed. Saving an edited field sets it on each selected recording visible in the current view. Tag and collection chips show Mixed when only some selected recordings have that membership. Adding or removing a chip changes only that membership. The waveform follows the last-clicked recording in the selection, and trim applies to one recording at a time.
 
-**Verification.** Set Location and add a tag across a selection whose recordings have different tags, and confirm that each keeps its other tags.
+**Verification.** In Chromium with a SQLite fixture, set Location, cleared a mixed Mic value, and retried a partial save. Added and removed tags and collections across a mixed selection, checked that unrelated memberships persisted after reopening SQLite, and confirmed that a search-hidden recording was excluded from the edit. Verified that trimming with two recordings selected changed only the active recording. The Rust tag test covers atomic batch updates.
 
 ## Write metadata into files natively
 

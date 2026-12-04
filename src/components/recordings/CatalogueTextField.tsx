@@ -8,6 +8,7 @@ export function CatalogueTextField({
   label,
   value,
   options,
+  placeholder,
   disabled,
   inputRef,
   onChange,
@@ -16,6 +17,7 @@ export function CatalogueTextField({
   label: string;
   value: string;
   options: string[];
+  placeholder?: string;
   disabled?: boolean;
   inputRef?: Ref<HTMLInputElement>;
   onChange: (value: string) => void;
@@ -82,6 +84,7 @@ export function CatalogueTextField({
         autoComplete="off"
         autoCorrect="off"
         value={value}
+        placeholder={placeholder}
         disabled={disabled}
         onFocus={() => setSuggestions("all")}
         onClick={() => setSuggestions((current) => current ?? "all")}

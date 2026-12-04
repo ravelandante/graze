@@ -14,17 +14,18 @@ export const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (
   status: null,
   isSettingsOpen: false,
 
-  setSelectedRecordingId: (id) => {
+  setSelectedRecordingId: (id, selection) => {
     const { selectedIds, selectedRecordingId } = get();
     set({
       selectedRecordingId: id,
       ...(selectedRecordingId === id ? {} : { verifiedPeakId: null }),
-      ...(selectedIds.size <= 1
-        ? { selectedIds: id !== null ? new Set([id]) : new Set<number>() }
-        : {}),
+      ...(selection
+        ? { selectedIds: selection }
+        : selectedIds.size <= 1
+          ? { selectedIds: id !== null ? new Set([id]) : new Set<number>() }
+          : {}),
     });
   },
-  setSelectedIds: (ids) => set({ selectedIds: ids }),
   setScope: (scope) => set({ scope }),
   setFilterCollectionIds: (ids) => set({ filterCollectionIds: ids }),
   setColumnFilters: (filters) => set({ columnFilters: filters }),
