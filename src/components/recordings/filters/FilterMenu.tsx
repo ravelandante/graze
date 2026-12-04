@@ -165,7 +165,7 @@ export function FilterMenu() {
           <div className="fixed inset-0 z-20" onClick={handleClose} />
           <div
             role="menu"
-            className={`${MENU_PANEL} absolute left-0 top-full mt-1 z-50 min-w-52`}
+            className={`${MENU_PANEL} absolute left-0 top-full mt-1 z-50 max-h-[60vh] min-w-52 overflow-y-auto`}
           >
             {view.kind === "root" && (
               <FilterRootView

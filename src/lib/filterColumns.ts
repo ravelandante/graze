@@ -1,16 +1,14 @@
 import type { Recording, RecordingColumn } from "@types";
+import { PERSPECTIVE_OPTIONS } from "./catalogue";
 
 export type FilterType = "text" | "number" | "duration" | "date" | "select";
 
 export type FilterOperator =
   // text + select
   | "contains"
-  | "does_not_contain"
   | "is"
-  | "is_not"
   // number
   | "eq"
-  | "neq"
   | "gt"
   | "lt"
   | "gte"
@@ -35,15 +33,11 @@ export interface OperatorDef {
 export const OPERATORS_BY_TYPE: Record<FilterType, OperatorDef[]> = {
   text: [
     { id: "contains", label: "contains" },
-    { id: "does_not_contain", label: "does not contain" },
     { id: "is", label: "is" },
-    { id: "is_not", label: "is not" },
     { id: "is_empty", label: "is empty", unary: true },
-    { id: "is_not_empty", label: "is not empty", unary: true },
   ],
   number: [
     { id: "eq", label: "=" },
-    { id: "neq", label: "≠" },
     { id: "gt", label: ">" },
     { id: "lt", label: "<" },
     { id: "gte", label: "≥" },
@@ -53,7 +47,6 @@ export const OPERATORS_BY_TYPE: Record<FilterType, OperatorDef[]> = {
   ],
   duration: [
     { id: "eq", label: "=" },
-    { id: "neq", label: "≠" },
     { id: "gt", label: ">" },
     { id: "lt", label: "<" },
     { id: "gte", label: "≥" },
@@ -72,7 +65,6 @@ export const OPERATORS_BY_TYPE: Record<FilterType, OperatorDef[]> = {
   ],
   select: [
     { id: "is", label: "is" },
-    { id: "is_not", label: "is not" },
     { id: "is_empty", label: "is empty", unary: true },
   ],
 };
@@ -93,6 +85,15 @@ export interface FilterColumnConfig {
 export const FILTER_COLUMNS: FilterColumnConfig[] = [
   { id: "title", label: "Title", type: "text", tableColumn: true },
   { id: "tags", label: "Tags", type: "text", tableColumn: false },
+  { id: "location", label: "Location", type: "text", tableColumn: false },
+  { id: "mic", label: "Mic", type: "text", tableColumn: false },
+  {
+    id: "perspective",
+    label: "Perspective",
+    type: "select",
+    options: PERSPECTIVE_OPTIONS,
+    tableColumn: false,
+  },
   { id: "fileName", label: "Filename", type: "text", tableColumn: true },
   { id: "originator", label: "Device", type: "text", tableColumn: true },
   {
@@ -117,12 +118,13 @@ export const FILTER_COLUMNS: FilterColumnConfig[] = [
   { id: "recordedAt", label: "Recorded At", type: "date", tableColumn: true },
   { id: "importedAt", label: "Imported At", type: "date", tableColumn: true },
   {
-    id: "status",
-    label: "Status",
+    id: "presence",
+    label: "Presence",
     type: "select",
     options: [
       { value: "present", label: "Present" },
       { value: "missing", label: "Missing" },
+      { value: "offline", label: "Offline" },
     ],
     tableColumn: false,
   },
@@ -232,18 +234,12 @@ export function matchesFilter(r: Recording, f: ColumnFilter): boolean {
     // text + select
     case "contains":
       return matchesText((value) => value.toLowerCase().includes(term));
-    case "does_not_contain":
-      return !matchesText((value) => value.toLowerCase().includes(term));
     case "is":
       return matchesText((value) => value.toLowerCase() === term);
-    case "is_not":
-      return !matchesText((value) => value.toLowerCase() === term);
 
     // number + duration
     case "eq":
       return target === null || (!isEmpty && Number(raw) === target);
-    case "neq":
-      return target === null || isEmpty || Number(raw) !== target;
     case "gt":
       return target === null || (!isEmpty && Number(raw) > target);
     case "lt":

@@ -17,6 +17,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useStore } from "./store";
 import { registerWatcherListener } from "./lib/watcher";
 import { isFilterActive, matchesFilter } from "./lib/filterColumns";
+import { matchesCatalogueSearch } from "./lib/catalogue";
 import { shortcutsBlocked } from "./lib/shortcuts";
 import { CollectionSidebar } from "@components/collections/CollectionSidebar";
 import { RecordingList } from "@components/recordings/RecordingList";
@@ -103,9 +104,12 @@ export default function App() {
   });
   const [isDetailCollapsed, setIsDetailCollapsed] = useState(false);
 
+  const searchTerm = deferredSearchQuery.trim().toLowerCase();
   const visibleRecordings = useMemo(() => {
-    const q = deferredSearchQuery.toLowerCase();
     const activeFilters = columnFilters.filter(isFilterActive);
+    const collectionMembers = Array.from(filterCollectionIds, (id) =>
+      memberships.get(id),
+    );
     return recordings.filter((r) => {
       if (scope.kind === "collection") {
         if (r.status !== "library" || !memberships.get(scope.id)?.has(r.id))
@@ -113,23 +117,15 @@ export default function App() {
       } else if (r.status !== scope.kind) {
         return false;
       }
-      if (filterCollectionIds.size > 0) {
-        const inAny = [...filterCollectionIds].some((cid) =>
-          memberships.get(cid)?.has(r.id),
-        );
-        if (!inAny) return false;
-      }
+      if (
+        collectionMembers.length > 0 &&
+        !collectionMembers.some((members) => members?.has(r.id))
+      )
+        return false;
       for (const f of activeFilters) {
         if (!matchesFilter(r, f)) return false;
       }
-      if (!q) return true;
-      return (
-        r.fileName?.toLowerCase().includes(q) ||
-        r.title?.toLowerCase().includes(q) ||
-        r.notes?.toLowerCase().includes(q) ||
-        r.tags.some((tag) => tag.toLowerCase().includes(q)) ||
-        r.originator?.toLowerCase().includes(q)
-      );
+      return !searchTerm || matchesCatalogueSearch(r, searchTerm);
     });
   }, [
     recordings,
@@ -137,7 +133,7 @@ export default function App() {
     scope,
     filterCollectionIds,
     columnFilters,
-    deferredSearchQuery,
+    searchTerm,
   ]);
 
   const {
@@ -248,7 +244,7 @@ export default function App() {
           >
             <RecordingList
               visibleRecordings={visibleRecordings}
-              hasSearchQuery={deferredSearchQuery.length > 0}
+              hasSearchQuery={searchTerm.length > 0}
               onDisplayedIdsChange={handleDisplayedIdsChange}
             />
           </Panel>

@@ -96,7 +96,7 @@ Carried over from the [audit roadmap](roadmap.md#issues):
 
 ### Catalogue
 
-- **Status.** In progress. [Track document](roadmap/catalogue.md)
+- **Status.** Complete. [Track document](roadmap/catalogue.md)
 - **Scope.** The new detail panel with tags and collection chips, multi-edit, a native embedded-metadata writer that replaces the FFmpeg remux, and the simplified search and filters.
 
 ### Missing files and relinking

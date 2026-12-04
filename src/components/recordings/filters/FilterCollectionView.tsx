@@ -23,6 +23,7 @@ export function FilterCollectionView({
         collections.map((c) => (
           <button
             key={c.id}
+            aria-pressed={selectedIds.has(c.id)}
             onClick={(e) => {
               e.stopPropagation();
               onToggle(c.id);

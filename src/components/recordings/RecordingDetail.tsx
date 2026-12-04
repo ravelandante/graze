@@ -1,6 +1,7 @@
 import { type FormEvent, type Ref, useId, useMemo, useState } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useStore } from "@store";
+import { PERSPECTIVE_OPTIONS } from "@lib/catalogue";
 import type { Recording, RecordingDetails } from "@types";
 import { CatalogueTextField } from "./CatalogueTextField";
 import { RecordingCollections } from "./RecordingCollections";
@@ -10,7 +11,6 @@ const fieldClass =
   "w-full bg-zinc-800 text-sm text-white px-3 py-2 rounded focus:outline-none focus:ring-1 focus:ring-zinc-500";
 const labelClass = "block text-xs text-zinc-400 mb-1";
 const metadataGrid = "grid w-full grid-cols-[max-content_minmax(0,1fr)]";
-const perspectives = ["close", "medium", "distant", "interior", "exterior"];
 
 function suggestions(recordings: Recording[], field: "location" | "mic") {
   const values = recordings
@@ -240,9 +240,9 @@ function RecordingEditor({
                 Mixed
               </option>
               <option value="">None</option>
-              {perspectives.map((option) => (
-                <option key={option} value={option}>
-                  {option[0].toUpperCase() + option.slice(1)}
+              {PERSPECTIVE_OPTIONS.map(({ value, label }) => (
+                <option key={value} value={value}>
+                  {label}
                 </option>
               ))}
             </select>

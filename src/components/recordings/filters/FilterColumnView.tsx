@@ -41,6 +41,7 @@ export function FilterColumnView({
       <MenuSeparator />
       <div className="px-2.5 py-1 flex flex-col gap-1.5">
         <select
+          aria-label={`${col.label} operator`}
           value={filter.operator}
           onChange={(e) => setOperator(e.target.value as FilterOperator)}
           className="w-full bg-zinc-900 border border-zinc-700 rounded text-sm text-zinc-200 px-1.5 py-1 focus:outline-none focus:ring-1 focus:ring-zinc-500"
@@ -58,6 +59,7 @@ export function FilterColumnView({
               {col.options?.map((opt) => (
                 <button
                   key={opt.value}
+                  aria-pressed={filter.value === opt.value}
                   onClick={() => setValue(opt.value)}
                   className="w-full text-left px-1.5 py-1 text-sm text-zinc-200 hover:bg-zinc-700 rounded flex items-center justify-between gap-2"
                 >
@@ -74,6 +76,7 @@ export function FilterColumnView({
             </div>
           ) : col.type === "duration" ? (
             <input
+              aria-label={`${col.label} value`}
               autoFocus
               type="text"
               inputMode="numeric"
@@ -84,6 +87,7 @@ export function FilterColumnView({
             />
           ) : (
             <input
+              aria-label={`${col.label} value`}
               autoFocus
               autoCorrect="off"
               type={

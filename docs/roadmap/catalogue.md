@@ -1,13 +1,13 @@
 # Catalogue
 
-Milestone in progress. Part of the [redesign](../redesign.md#catalogue).
+Milestone complete. Part of the [redesign](../redesign.md#catalogue).
 
 - [x] [Rebuild the detail panel](#rebuild-the-detail-panel)
 - [x] [Add tags](#add-tags)
 - [x] [Show collection membership as chips](#show-collection-membership-as-chips)
 - [x] [Edit multiple recordings at once](#edit-multiple-recordings-at-once)
 - [x] [Write metadata into files natively](#write-metadata-into-files-natively)
-- [ ] [Simplify search and filters](#simplify-search-and-filters)
+- [x] [Simplify search and filters](#simplify-search-and-filters)
 
 ## Rebuild the detail panel
 
@@ -65,4 +65,4 @@ Every catalogue field is embedded in the file. Collections stay in the database 
 - Filter chips gain Tags, Location, Mic, Perspective, and Collection.
 - Text filters offer `contains`, `is`, and `is empty`. Numbers and dates keep their comparisons except `≠`. `does not contain` and `is not` are removed.
 
-**Verification.** Search finds each text field. Filters combine with every scope.
+**Verification.** In Chromium with a SQLite fixture, searched all six fields and combined search, Location, and Collection filters across Inbox, Library, Rejected, and collection scopes. Checked the offered operators, empty values, file presence, and menu scrolling in a short window.
