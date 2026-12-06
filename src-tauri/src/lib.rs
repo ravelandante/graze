@@ -161,6 +161,7 @@ pub fn run() {
             library::create_library_folder,
             library::trash_recordings,
             ingest::validate_import_destination,
+            ingest::preview_import,
             ingest::import_recordings,
             organise::preview_organise_template,
             organise::moves::preview_organise_moves,

@@ -73,7 +73,7 @@ pub async fn commit_trim(
     .map_err(|error| error.to_string())?
 }
 
-fn replace_recording(
+pub(crate) fn replace_recording(
     requested: &Path,
     source: &Path,
     staged: &Path,

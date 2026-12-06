@@ -7,7 +7,7 @@ Milestone in progress. Part of the [redesign](../redesign.md#ingest).
 Copying files into a library folder in Finder always works. Ingest adds duplicate protection, which Finder cannot provide when a card is dumped twice before it is wiped.
 
 - [x] [Copy new recordings from a source](#copy-new-recordings-from-a-source)
-- [ ] [Skip recordings that were already ingested](#skip-recordings-that-were-already-ingested)
+- [x] [Skip recordings that were already ingested](#skip-recordings-that-were-already-ingested)
 - [ ] [Offer to eject the card](#offer-to-eject-the-card)
 
 ## Copy new recordings from a source
@@ -20,9 +20,9 @@ Files from subfolders share the same destination. Matching filenames get numbere
 
 ## Skip recordings that were already ingested
 
-Before copying, compare each source file with library recordings, including rejected ones, using the relinking fingerprint. Show how many files are new and how many are skipped.
+The Import dialog shows the number of new recordings and duplicates before copying. It compares the relinking fingerprint against recordings across the library, including rejected recordings, and skips repeated files within the selected folder. Graze keeps each recording’s original fingerprint alongside its current one so a trim preserves duplicate detection. For existing catalogue rows, the upgrade starts with the fingerprint available at the time of upgrade.
 
-**Verification.** Ingest the same card twice and confirm that the second run copies nothing. A file that was trimmed after the first ingest is still detected as already ingested.
+**Verification.** The Rust integration test imports a nested source folder, rejects one recording, commits a trim to another, and verifies that importing the same folder again copies nothing. It also checks that a stale preview must be refreshed.
 
 ## Offer to eject the card
 

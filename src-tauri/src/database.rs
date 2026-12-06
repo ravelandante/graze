@@ -8,7 +8,7 @@ use tauri_plugin_sql::{DbInstances, DbPool};
 
 // The redesign started a new file so the pre-redesign graze.db is never read or altered.
 const DATABASE_FILE: &str = "library.db";
-const SCHEMA_VERSION: i64 = 6;
+const SCHEMA_VERSION: i64 = 7;
 
 #[tauri::command]
 pub async fn prepare_database(app: tauri::AppHandle) -> Result<String, String> {
@@ -78,7 +78,11 @@ async fn upsert_recording_metadata(
     let mut transaction = pool.begin_with("BEGIN IMMEDIATE").await?;
     if !audio_hashes.is_empty() {
         sqlx::query(
-            "UPDATE recordings SET audio_hash = hashes.value ->> '$.audioHash'
+            "UPDATE recordings SET audio_hash = hashes.value ->> '$.audioHash',
+                 original_audio_hash = COALESCE(original_audio_hash, hashes.value ->> '$.audioHash'),
+                 original_file_size_bytes = CASE WHEN original_audio_hash IS NULL THEN file_size_bytes ELSE original_file_size_bytes END,
+                 original_duration_seconds = CASE WHEN original_audio_hash IS NULL THEN duration_seconds ELSE original_duration_seconds END,
+                 original_time_reference = CASE WHEN original_audio_hash IS NULL THEN time_reference ELSE original_time_reference END
              FROM json_each(?) AS hashes
              WHERE file_path = hashes.value ->> '$.filePath'
                AND file_version = hashes.value ->> '$.fileVersion'",
@@ -110,7 +114,8 @@ async fn upsert_recording_metadata(
         r#"INSERT INTO recordings
       (library_folder_id, file_path, file_name, original_file_name, title, artist, notes, originator, originator_reference,
        time_reference, bwf_description, recorded_at, duration_seconds, sample_rate,
-       bit_depth, channels, format, file_size_bytes, file_version, audio_hash, loudness_lufs)
+       bit_depth, channels, format, file_size_bytes, file_version, audio_hash, loudness_lufs,
+       original_file_size_bytes, original_duration_seconds, original_time_reference, original_audio_hash)
      SELECT
        f.id,
        value ->> '$.filePath', value ->> '$.fileName', value ->> '$.fileName', value ->> '$.title',
@@ -119,7 +124,8 @@ async fn upsert_recording_metadata(
        value ->> '$.bwfDescription', value ->> '$.recordedAt', value ->> '$.durationSeconds',
        value ->> '$.sampleRate', value ->> '$.bitDepth', value ->> '$.channels',
        value ->> '$.format', value ->> '$.fileSizeBytes', value ->> '$.fileVersion',
-       value ->> '$.audioHash', value ->> '$.loudnessLufs'
+       value ->> '$.audioHash', value ->> '$.loudnessLufs',
+       value ->> '$.fileSizeBytes', value ->> '$.durationSeconds', value ->> '$.timeReference', value ->> '$.audioHash'
      FROM json_each(?1)
      -- Library folders never overlap, so each path joins at most one folder.
      JOIN library_folders f
@@ -144,6 +150,10 @@ async fn upsert_recording_metadata(
        file_size_bytes = excluded.file_size_bytes,
        file_version = excluded.file_version,
        audio_hash = excluded.audio_hash,
+       original_file_size_bytes = CASE WHEN original_audio_hash IS NULL THEN excluded.file_size_bytes ELSE original_file_size_bytes END,
+       original_duration_seconds = CASE WHEN original_audio_hash IS NULL THEN excluded.duration_seconds ELSE original_duration_seconds END,
+       original_time_reference = CASE WHEN original_audio_hash IS NULL THEN excluded.time_reference ELSE original_time_reference END,
+       original_audio_hash = COALESCE(original_audio_hash, excluded.audio_hash),
        presence = 'present',
        loudness_lufs = COALESCE(
          excluded.loudness_lufs,
@@ -323,6 +333,22 @@ pub(crate) async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error
             )
             .await?;
     }
+    if matches!(version, 1..=6) {
+        transaction
+            .execute(
+                "ALTER TABLE recordings ADD COLUMN original_file_size_bytes INTEGER;
+                 ALTER TABLE recordings ADD COLUMN original_duration_seconds REAL;
+                 ALTER TABLE recordings ADD COLUMN original_time_reference INTEGER;
+                 ALTER TABLE recordings ADD COLUMN original_audio_hash TEXT;
+                 UPDATE recordings SET original_file_size_bytes = file_size_bytes,
+                    original_duration_seconds = duration_seconds, original_time_reference = time_reference,
+                    original_audio_hash = audio_hash WHERE audio_hash IS NOT NULL;
+                 CREATE INDEX recordings_original_fingerprint
+                    ON recordings (original_file_size_bytes, original_duration_seconds, original_time_reference)
+                    WHERE original_audio_hash IS NOT NULL",
+            )
+            .await?;
+    }
     if version != SCHEMA_VERSION {
         sqlx::query(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))
             .execute(&mut *transaction)
@@ -375,6 +401,10 @@ async fn create_schema(connection: &mut SqliteConnection) -> Result<(), sqlx::Er
             file_size_bytes INTEGER,
             file_version TEXT,
             audio_hash TEXT,
+            original_file_size_bytes INTEGER,
+            original_duration_seconds REAL,
+            original_time_reference INTEGER,
+            original_audio_hash TEXT,
             peaks TEXT,
             peaks_version TEXT,
             loudness_lufs REAL,
@@ -382,6 +412,9 @@ async fn create_schema(connection: &mut SqliteConnection) -> Result<(), sqlx::Er
         );
         CREATE INDEX recordings_library_folder ON recordings (library_folder_id);
         CREATE INDEX recordings_fingerprint ON recordings (file_size_bytes, duration_seconds, time_reference);
+        CREATE INDEX recordings_original_fingerprint
+            ON recordings (original_file_size_bytes, original_duration_seconds, original_time_reference)
+            WHERE original_audio_hash IS NOT NULL;
         CREATE TABLE collections (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             name TEXT NOT NULL,
@@ -535,6 +568,11 @@ mod tests {
                  DROP INDEX recordings_fingerprint;
                  ALTER TABLE recordings DROP COLUMN audio_hash;
                  ALTER TABLE recordings DROP COLUMN original_file_name;
+                 DROP INDEX recordings_original_fingerprint;
+                 ALTER TABLE recordings DROP COLUMN original_file_size_bytes;
+                 ALTER TABLE recordings DROP COLUMN original_duration_seconds;
+                 ALTER TABLE recordings DROP COLUMN original_time_reference;
+                 ALTER TABLE recordings DROP COLUMN original_audio_hash;
                  PRAGMA user_version = 1;
                  INSERT INTO library_folders (path) VALUES ('/library');
                  INSERT INTO recordings (library_folder_id, file_path, file_name)
@@ -573,6 +611,11 @@ mod tests {
                  DROP INDEX recordings_fingerprint;
                  ALTER TABLE recordings DROP COLUMN audio_hash;
                  ALTER TABLE recordings DROP COLUMN original_file_name;
+                 DROP INDEX recordings_original_fingerprint;
+                 ALTER TABLE recordings DROP COLUMN original_file_size_bytes;
+                 ALTER TABLE recordings DROP COLUMN original_duration_seconds;
+                 ALTER TABLE recordings DROP COLUMN original_time_reference;
+                 ALTER TABLE recordings DROP COLUMN original_audio_hash;
                  PRAGMA user_version = 2;
                  INSERT INTO library_folders (path) VALUES ('/library');
                  INSERT INTO recordings (library_folder_id, file_path, file_name, status, mic)
@@ -763,14 +806,22 @@ mod tests {
     }
 
     fn write_sample(path: &Path, sample: i16) {
-        let mut wav = b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x02\0\0\0".to_vec();
-        wav.extend(sample.to_le_bytes());
+        write_samples(path, &[sample]);
+    }
+
+    fn write_samples(path: &Path, samples: &[i16]) {
+        let data_size = (samples.len() * 2) as u32;
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((36 + data_size).to_le_bytes());
+        wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data");
+        wav.extend(data_size.to_le_bytes());
+        wav.extend(samples.iter().flat_map(|sample| sample.to_le_bytes()));
         std::fs::write(path, wav).unwrap();
     }
 
     #[test]
-    fn imports_nested_recordings_as_new_inbox_rows() {
-        use crate::scan;
+    fn imports_nested_recordings_and_skips_rejected_and_trimmed_sources() {
+        use crate::{file_version, ingest, scan, trim_commit};
         use std::fs;
 
         let temp = tempfile::tempdir().unwrap();
@@ -783,9 +834,10 @@ mod tests {
         let old = library.join(&relative).join("take.wav");
         let first = source.join("take.wav");
         let second = nested.join("take.wav");
-        write_sample(&old, 810);
+        write_sample(&old, 900);
         write_sample(&first, 810);
-        write_sample(&second, 130);
+        write_samples(&second, &[130, 55]);
+        fs::copy(&first, source.join("z-copy.wav")).unwrap();
         let first_before = fs::read(&first).unwrap();
         let second_before = fs::read(&second).unwrap();
         fs::write(source.join("notes.txt"), b"Keep on the card").unwrap();
@@ -810,9 +862,18 @@ mod tests {
                 .await
                 .unwrap();
 
-            let reserved = ["take.wav".to_owned()].into();
-            let paths =
-                crate::ingest::copy_recordings(&source, &library, &relative, &reserved).unwrap();
+            let plan = ingest::plan_import(&pool, source.clone(), relative.clone())
+                .await
+                .unwrap();
+            assert_eq!((plan.preview.new_count, plan.preview.skipped_count), (2, 1));
+            let paths = ingest::apply_reviewed_import(
+                &pool,
+                source.clone(),
+                relative.clone(),
+                &plan.preview.revision,
+            )
+            .await
+            .unwrap();
             let outputs =
                 ["take (2).wav", "take (3).wav"].map(|name| library.join(&relative).join(name));
             assert_eq!(paths, outputs);
@@ -821,7 +882,7 @@ mod tests {
             assert_eq!(fs::read(&second).unwrap(), second_before);
             assert_eq!(fs::read(&first).unwrap(), first_before);
             assert_eq!(fs::read_dir(library.join(&relative)).unwrap().count(), 2);
-            assert_eq!(fs::read_dir(&source).unwrap().count(), 3);
+            assert_eq!(fs::read_dir(&source).unwrap().count(), 4);
             assert_eq!(fs::read_dir(&nested).unwrap().count(), 1);
             assert_eq!(
                 fs::read(source.join("notes.txt")).unwrap(),
@@ -861,6 +922,74 @@ mod tests {
                     ("inbox".into(), "present".into()),
                     ("inbox".into(), "present".into()),
                 ]
+            );
+
+            let stale = ingest::apply_reviewed_import(
+                &pool,
+                source.clone(),
+                relative.clone(),
+                &plan.preview.revision,
+            )
+            .await
+            .unwrap_err();
+            assert!(stale.contains("Refresh the preview"));
+            let repeated = ingest::plan_import(&pool, source.clone(), relative.clone())
+                .await
+                .unwrap();
+            assert_eq!(
+                (repeated.preview.new_count, repeated.preview.skipped_count),
+                (0, 3)
+            );
+
+            let staged = temp.path().join("cut.wav");
+            write_sample(&staged, 55);
+            let saved = trim_commit::replace_recording(
+                &outputs[0],
+                &outputs[0].canonicalize().unwrap(),
+                &staged,
+                &file_version::for_path(&outputs[0]).unwrap(),
+                1,
+                1,
+                Some(&library.join("Originals")),
+            )
+            .unwrap();
+            upsert_recording_metadata(
+                &pool,
+                &[serde_json::to_value(saved).unwrap()],
+                &[],
+                std::path::MAIN_SEPARATOR_STR,
+                "2:",
+                true,
+            )
+            .await
+            .unwrap();
+            sqlx::query("UPDATE recordings SET status = 'rejected' WHERE file_path = ?")
+                .bind(outputs[1].to_str().unwrap())
+                .execute(&pool)
+                .await
+                .unwrap();
+            let after_trim = ingest::plan_import(&pool, source.clone(), relative.clone())
+                .await
+                .unwrap();
+            assert_eq!(
+                (
+                    after_trim.preview.new_count,
+                    after_trim.preview.skipped_count
+                ),
+                (0, 3)
+            );
+            let copied = ingest::apply_reviewed_import(
+                &pool,
+                source,
+                relative,
+                &after_trim.preview.revision,
+            )
+            .await
+            .unwrap();
+            assert!(copied.is_empty());
+            assert_eq!(
+                fs::read_dir(outputs[0].parent().unwrap()).unwrap().count(),
+                2
             );
         });
     }

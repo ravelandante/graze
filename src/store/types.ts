@@ -45,7 +45,11 @@ export interface LibrarySlice {
 
   loadAll: () => Promise<void>;
   reconcileLibrary: () => Promise<void>;
-  importRecordings: (source: string) => Promise<void>;
+  importRecordings: (
+    source: string,
+    template: string,
+    revision: string,
+  ) => Promise<void>;
   checkLibraryFolders: () => Promise<void>;
   addLibraryFolder: (path: string, isDefault?: boolean) => Promise<void>;
   setUpLibrary: (paths: string[], defaultPath: string) => Promise<void>;

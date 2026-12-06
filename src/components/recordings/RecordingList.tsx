@@ -4,6 +4,7 @@ import { ColumnVisibilityMenu } from "./ColumnVisibilityMenu";
 import { FilterMenu } from "./filters/FilterMenu";
 import type { Recording, RecordingColumnVisibility } from "@types";
 import { RecordingTableView } from "./RecordingTableView";
+import { ImportDialog } from "./ImportDialog";
 import { EmptyRejectedButton } from "./EmptyRejectedButton";
 import { OrganiseFilesButton } from "./OrganiseFilesButton";
 import { loadSetting, saveSetting } from "@lib/settings";
@@ -34,9 +35,9 @@ export function RecordingList({
   const hasInboxRecordings = useStore((s) =>
     s.recordings.some(({ status }) => status === "inbox"),
   );
-  const importRecordings = useStore((s) => s.importRecordings);
   const setStatus = useStore((s) => s.setStatus);
-  const [isImporting, setIsImporting] = useState(false);
+  const [isPickingSource, setIsPickingSource] = useState(false);
+  const [importSource, setImportSource] = useState<string>();
   const isLibrary = useStore((s) => s.scope.kind === "library");
   const missingCount = useStore((s) =>
     s.scope.kind === "library"
@@ -64,28 +65,28 @@ export function RecordingList({
   }
 
   async function handleImport() {
-    setIsImporting(true);
+    setIsPickingSource(true);
     try {
       const source = await open({
         directory: true,
         title: "Import recordings",
       });
-      if (typeof source === "string") await importRecordings(source);
+      if (typeof source === "string") setImportSource(source);
     } catch (error) {
       setStatus(`Could not open the import folder picker. ${String(error)}`);
     } finally {
-      setIsImporting(false);
+      setIsPickingSource(false);
     }
   }
 
   const importAction = (
     <button
       type="button"
-      disabled={isImporting}
+      disabled={isPickingSource || Boolean(importSource)}
       onClick={() => void handleImport()}
       className="rounded bg-zinc-800 px-2 py-1 text-xs text-zinc-300 enabled:hover:bg-zinc-700 enabled:hover:text-white disabled:opacity-50"
     >
-      {isImporting ? "Importing…" : "Import…"}
+      Import…
     </button>
   );
 
@@ -136,6 +137,12 @@ export function RecordingList({
         onColumnVisibilityChange={handleColumnVisibilityChange}
         onDisplayedIdsChange={onDisplayedIdsChange}
       />
+      {importSource && (
+        <ImportDialog
+          source={importSource}
+          onClose={() => setImportSource(undefined)}
+        />
+      )}
     </div>
   );
 }

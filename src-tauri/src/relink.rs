@@ -50,6 +50,10 @@ pub(crate) async fn relink_recordings(
             "UPDATE recordings
              SET library_folder_id = folder.id, file_path = ?1, file_name = ?2,
                  file_version = ?3, audio_hash = ?4, presence = 'present',
+                 original_file_size_bytes = CASE WHEN original_audio_hash IS NULL THEN file_size_bytes ELSE original_file_size_bytes END,
+                 original_duration_seconds = CASE WHEN original_audio_hash IS NULL THEN duration_seconds ELSE original_duration_seconds END,
+                 original_time_reference = CASE WHEN original_audio_hash IS NULL THEN time_reference ELSE original_time_reference END,
+                 original_audio_hash = COALESCE(original_audio_hash, ?4),
                  peaks = NULL, peaks_version = NULL
              FROM library_folders AS folder
              WHERE recordings.id = ?5

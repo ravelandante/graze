@@ -29,11 +29,7 @@ import {
   type RecordingInsert,
 } from "@lib/db";
 import { normalizeFile, trimFile } from "@lib/audio";
-import {
-  loadImportDestination,
-  loadOrganiseTemplate,
-  loadSetting,
-} from "@lib/settings";
+import { loadOrganiseTemplate, loadSetting } from "@lib/settings";
 import type { OrganiseResult, OrganiseTarget } from "@lib/organise";
 import {
   TRASH_NAME,
@@ -603,18 +599,15 @@ export const createLibrarySlice: StateCreator<
       });
     }),
 
-  importRecordings: (source) =>
+  importRecordings: (source, template, revision) =>
     reconcile(store, async () => {
-      let copied: string[] = [];
+      const copied = await invoke<string[]>("import_recordings", {
+        source,
+        template,
+        revision,
+      });
+      if (!copied.length) return;
       try {
-        copied = await invoke<string[]>("import_recordings", {
-          source,
-          template: loadImportDestination(),
-        });
-        if (!copied.length) {
-          flashStatus(store, "No WAV or MP3 files found in that folder.");
-          return;
-        }
         await scanRecordings(store, copied, [], { allowRelink: false });
         const imported = new Set(
           get()
@@ -636,9 +629,7 @@ export const createLibrarySlice: StateCreator<
       } catch (error) {
         flashStatus(
           store,
-          copied.length
-            ? `Files copied. Could not refresh the Inbox. ${String(error)}`
-            : `Could not import recordings. ${String(error)}`,
+          `Files copied. Could not refresh the Inbox. ${String(error)}`,
         );
       }
     }),
