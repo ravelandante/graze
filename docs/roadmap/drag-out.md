@@ -1,8 +1,8 @@
 # Drag-out
 
-Milestone in progress. Part of the [redesign](../redesign.md#drag-out).
+Milestone complete. Part of the [redesign](../redesign.md#drag-out).
 
-- [ ] [Drag recordings into other apps](#drag-recordings-into-other-apps)
+- [x] [Drag recordings into other apps](#drag-recordings-into-other-apps)
 
 ## Drag recordings into other apps
 
