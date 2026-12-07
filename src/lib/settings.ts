@@ -1,7 +1,11 @@
+import { LEVEL_MATCH_TARGET } from "./levelMatch";
+
 type SettingMap = {
   isAutoplay: boolean;
   isInboxAutoplay: boolean;
   isLooping: boolean;
+  isLevelMatching: boolean;
+  levelMatchTarget: number;
   waveformHeight: number;
   tableColumnVisibility: Record<string, boolean>;
   playbarMode: "waveform" | "spectrogram";
@@ -18,6 +22,14 @@ export function loadImportDestination(): string {
 
 export function loadOrganiseTemplate(): string {
   return loadSetting("organiseTemplate", "{year}/{date} {location} – {title}");
+}
+
+export function loadLevelMatchTarget(): number {
+  const { default: fallback, min, max } = LEVEL_MATCH_TARGET;
+  const stored = loadSetting("levelMatchTarget", fallback);
+  return Number.isFinite(stored) && stored >= min && stored <= max
+    ? stored
+    : fallback;
 }
 
 export function loadTrimFadeMs(): number {

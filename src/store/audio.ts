@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { StateCreator } from "zustand";
-import { fetchPeaks, savePeaks, type PeakAnalysis } from "@lib/db";
+import { fetchPeaks, samplePeak, savePeaks, type PeakAnalysis } from "@lib/db";
 import type { Recording } from "@types";
 import type { AppState, AudioSlice } from "./types";
 
@@ -182,6 +182,15 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
       await savePeaks(id, version, analysis);
       if (!isCurrent(job)) return;
       set((state) => ({
+        recordings: state.recordings.map((row) =>
+          row.id === id && row.fileVersion === version
+            ? {
+                ...row,
+                loudnessLufs: analysis.loudnessLufs,
+                samplePeak: samplePeak(peaks),
+              }
+            : row,
+        ),
         peakVersions: new Map(state.peakVersions).set(id, version),
         ...(state.selectedRecordingId === id
           ? { peaksCache: cacheWithEviction(state.peaksCache, id, peaks, id) }

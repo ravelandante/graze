@@ -1,4 +1,5 @@
 import type { StateCreator } from "zustand";
+import { loadLevelMatchTarget, saveSetting } from "@lib/settings";
 import type { AppState, UiSlice } from "./types";
 
 export const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (
@@ -13,6 +14,7 @@ export const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (
   searchQuery: "",
   status: null,
   isSettingsOpen: false,
+  levelMatchTarget: loadLevelMatchTarget(),
 
   setSelectedRecordingId: (id, selection) => {
     const { selectedIds, selectedRecordingId } = get();
@@ -34,4 +36,8 @@ export const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (
   setSearchQuery: (q) => set({ searchQuery: q }),
   setStatus: (s) => set({ status: s }),
   setSettingsOpen: (open) => set({ isSettingsOpen: open }),
+  setLevelMatchTarget: (lufs) => {
+    saveSetting("levelMatchTarget", lufs);
+    set({ levelMatchTarget: lufs });
+  },
 });

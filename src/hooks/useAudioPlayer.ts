@@ -1,5 +1,10 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
+import {
+  createLevelChain,
+  levelMatchGainDb,
+  type LevelChain,
+} from "@lib/levelMatch";
 import { loadSetting, saveSetting } from "@lib/settings";
 import { useStore } from "@store";
 
@@ -15,7 +20,10 @@ export function useAudioPlayer() {
   const fileVersion = selected?.fileVersion;
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  audioRef.current ??= new Audio();
+  audioRef.current ??= Object.assign(new Audio(), {
+    // Web Audio receives silence from a cross-origin element unless it is fetched with CORS.
+    crossOrigin: "anonymous",
+  });
   const audio = audioRef.current;
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLooping, setIsLooping] = useState(() =>
@@ -30,6 +38,18 @@ export function useAudioPlayer() {
     loadSetting("isInboxAutoplay", true),
   );
   const isAutoplay = isInbox ? isInboxAutoplay : isLibraryAutoplay;
+  const [isLevelMatching, setIsLevelMatching] = useState(() =>
+    loadSetting("isLevelMatching", true),
+  );
+  const levelMatchTarget = useStore((state) => state.levelMatchTarget);
+  const levelGainDb = selected
+    ? levelMatchGainDb(selected, levelMatchTarget)
+    : null;
+  // Until a recording is measured it plays at unity gain, still through the limiter.
+  const playbackGainDb = isLevelMatching ? (levelGainDb ?? 0) : null;
+  const playbackGain = useRef(playbackGainDb);
+  const level = useRef<LevelChain | null>(null);
+  const levelContext = useRef<Promise<AudioContext | null> | null>(null);
 
   const queue = useRef<number[]>([]);
   const autoplay = useRef(isAutoplay);
@@ -47,11 +67,46 @@ export function useAudioPlayer() {
     queue.current = ids;
   }, []);
 
+  useLayoutEffect(() => {
+    playbackGain.current = playbackGainDb;
+    level.current?.setGain(playbackGainDb);
+  }, [playbackGainDb]);
+
+  // An element routed into a suspended context is silent, so routing waits until the
+  // context runs. Until then, or if it never does, playback stays at the true level.
+  const connectLevelChain = useCallback(() => {
+    levelContext.current ??= (async () => {
+      try {
+        const context = new AudioContext();
+        await context.resume();
+        if (context.state !== "running") {
+          void context.close();
+          return null;
+        }
+        const chain = await createLevelChain(context, playbackGain.current);
+        context.createMediaElementSource(audio).connect(chain.input);
+        chain.setGain(playbackGain.current);
+        level.current = chain;
+        return context;
+      } catch (error) {
+        console.warn("Could not route playback for level matching:", error);
+        return null;
+      }
+    })().then((context) => {
+      if (!context) levelContext.current = null;
+      return context;
+    });
+    void levelContext.current.then((context) =>
+      context?.resume().catch(() => undefined),
+    );
+  }, [audio]);
+
   const startPlayback = useCallback(() => {
     if (!audio.getAttribute("src")) return;
+    connectLevelChain();
     // Changing tracks or stopping can interrupt a pending play request.
     void audio.play().catch(() => undefined);
-  }, [audio]);
+  }, [audio, connectLevelChain]);
 
   const playNext = useCallback(() => {
     const { selectedRecordingId, setSelectedRecordingId } = useStore.getState();
@@ -133,6 +188,11 @@ export function useAudioPlayer() {
     saveSetting("isLooping", !isLooping);
   }
 
+  function toggleLevelMatch() {
+    setIsLevelMatching(!isLevelMatching);
+    saveSetting("isLevelMatching", !isLevelMatching);
+  }
+
   function toggleAutoplay() {
     if (isInbox) {
       setIsInboxAutoplay(!isInboxAutoplay);
@@ -148,11 +208,15 @@ export function useAudioPlayer() {
     isPlaying,
     isLooping,
     isAutoplay,
+    isLevelMatching,
+    levelGainDb,
+    playbackGainDb,
     togglePlay,
     stop,
     playNext,
     toggleLoop,
     toggleAutoplay,
+    toggleLevelMatch,
     setPlaybackQueue,
     audioEl: audio,
   };

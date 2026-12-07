@@ -32,6 +32,9 @@ export interface Recording {
   fileSizeBytes: number | null;
   fileVersion: string | null;
   audioHash: string | null;
+  // Measured with the peaks, so null until they are computed for this file version.
+  loudnessLufs: number | null;
+  samplePeak: number | null;
   importedAt: string;
   status: RecordingStatus;
   catalogueDirty: boolean;

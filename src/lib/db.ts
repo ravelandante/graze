@@ -42,7 +42,11 @@ const RECORDINGS_SELECT = `
       file_size_bytes       as fileSizeBytes,
       file_version          as fileVersion,
       audio_hash            as audioHash,
-      imported_at           as importedAt
+      imported_at           as importedAt,
+      CASE WHEN peaks_version = '${PEAK_FORMAT_PREFIX}' || file_version
+        THEN loudness_lufs END AS loudnessLufs,
+      CASE WHEN peaks_version = '${PEAK_FORMAT_PREFIX}' || file_version
+        THEN sample_peak END AS samplePeak
     FROM recordings
 `;
 const RECORDINGS_ORDER = "ORDER BY imported_at DESC, id";
@@ -90,6 +94,8 @@ export type RecordingInsert = Omit<
   | "tags"
   | "importedAt"
   | "catalogueDirty"
+  | "loudnessLufs"
+  | "samplePeak"
 > & {
   catalogue?: Pick<
     Recording,
@@ -146,7 +152,8 @@ export async function markCatalogueWritten(
     `UPDATE recordings
      SET catalogue_dirty = 0, file_version = ?1, file_size_bytes = ?2,
          peaks_version = CASE WHEN peaks_version = ?3 || file_version THEN ?3 || ?1 END,
-         loudness_lufs = CASE WHEN peaks_version = ?3 || file_version THEN loudness_lufs END
+         loudness_lufs = CASE WHEN peaks_version = ?3 || file_version THEN loudness_lufs END,
+         sample_peak = CASE WHEN peaks_version = ?3 || file_version THEN sample_peak END
      WHERE id = ?4`,
     [stamp.fileVersion, stamp.fileSizeBytes, PEAK_FORMAT_PREFIX, id],
   );
@@ -239,6 +246,10 @@ export type PeakAnalysis = {
   loudnessLufs: number | null;
 };
 
+export function samplePeak(peaks: number[][]): number {
+  return Math.max(0, ...peaks.map((channel) => Math.max(0, ...channel)));
+}
+
 export async function savePeaks(
   id: number,
   version: string,
@@ -246,8 +257,16 @@ export async function savePeaks(
 ): Promise<void> {
   const d = await getDb();
   await d.execute(
-    "UPDATE recordings SET peaks = ?, peaks_version = ?, loudness_lufs = ? WHERE id = ?",
-    [JSON.stringify(peaks), PEAK_FORMAT_PREFIX + version, loudnessLufs, id],
+    `UPDATE recordings
+     SET peaks = ?, peaks_version = ?, loudness_lufs = ?, sample_peak = ?
+     WHERE id = ?`,
+    [
+      JSON.stringify(peaks),
+      PEAK_FORMAT_PREFIX + version,
+      loudnessLufs,
+      samplePeak(peaks),
+      id,
+    ],
   );
 }
 

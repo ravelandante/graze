@@ -18,6 +18,7 @@ export interface UiSlice {
   searchQuery: string;
   status: string | null;
   isSettingsOpen: boolean;
+  levelMatchTarget: number;
 
   setSelectedRecordingId: (id: number | null, selection?: Set<number>) => void;
   setScope: (scope: Scope) => void;
@@ -27,6 +28,7 @@ export interface UiSlice {
   setSearchQuery: (q: string) => void;
   setStatus: (s: string | null) => void;
   setSettingsOpen: (open: boolean) => void;
+  setLevelMatchTarget: (lufs: number) => void;
 }
 
 export interface LibrarySlice {
@@ -87,7 +89,6 @@ export interface LibrarySlice {
     ids: number[],
     updates: Partial<RecordingDetails>,
   ) => Promise<boolean>;
-  normalizeRecording: () => Promise<void>;
   trimmingRecordingId: number | null;
   trimRecording: (
     recording: Recording,

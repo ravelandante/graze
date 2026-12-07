@@ -1,5 +1,6 @@
 import { convertFileSrc, invoke, Resource } from "@tauri-apps/api/core";
 import type { TrimRegion } from "@hooks/useTrim";
+import { createLevelChain, type LevelChain } from "./levelMatch";
 
 export interface AuditionClip {
   currentTime(): number;
@@ -17,12 +18,13 @@ interface ClipEvents {
 function bufferedClip(
   context: AudioContext,
   buffer: AudioBuffer,
+  level: LevelChain,
   span: TrimRegion,
   events: ClipEvents,
 ): AuditionClip {
   const source = context.createBufferSource();
   source.buffer = buffer;
-  source.connect(context.destination);
+  source.connect(level.input);
   source.onended = events.ended;
 
   const duration = Math.min(buffer.duration, span.end - span.start);
@@ -60,6 +62,7 @@ function bufferedClip(
     dispose() {
       source.onended = null;
       source.disconnect();
+      level.dispose();
       try {
         source.stop();
       } catch {
@@ -73,9 +76,12 @@ function streamingClip(
   url: string,
   file: Resource,
   span: TrimRegion,
+  gainDb: number | null,
   events: ClipEvents,
 ): AuditionClip {
   const player = new Audio(url);
+  // Without Web Audio the element can only attenuate, so boosts are skipped.
+  player.volume = Math.min(1, gainDb == null ? 1 : 10 ** (gainDb / 20));
   let loop = false;
   let end = span.end;
   let stopped = false;
@@ -150,6 +156,7 @@ export async function prepareAuditionClip(
   span: TrimRegion,
   context: AudioContext | null,
   channels: number,
+  gainDb: number | null,
   signal: AbortSignal,
   events: ClipEvents,
 ): Promise<AuditionClip> {
@@ -183,15 +190,17 @@ export async function prepareAuditionClip(
             await response.arrayBuffer(),
           );
           signal.throwIfAborted();
-          if (buffer.length > 0)
-            return bufferedClip(context, buffer, span, events);
+          if (buffer.length > 0) {
+            const level = await createLevelChain(context, gainDb);
+            return bufferedClip(context, buffer, level, span, events);
+          }
         }
       } catch {
         signal.throwIfAborted();
       }
     }
 
-    const clip = streamingClip(url, file, span, events);
+    const clip = streamingClip(url, file, span, gainDb, events);
     streaming = true;
     return clip;
   } finally {

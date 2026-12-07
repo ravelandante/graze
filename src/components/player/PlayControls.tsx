@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   CirclePlay,
+  Gauge,
   Pause,
   Play,
   Repeat,
@@ -9,6 +10,7 @@ import {
 } from "lucide-react";
 import type { Recording } from "@types";
 import { formatTime } from "@lib/format";
+import { formatGain } from "@lib/levelMatch";
 import { useAudioTime } from "@hooks/useAudioTime";
 import type { TrimAudition } from "@hooks/useTrimAudition";
 
@@ -19,11 +21,14 @@ interface Props {
   isPlaying: boolean;
   isLooping: boolean;
   isAutoplay: boolean;
+  isLevelMatching: boolean;
+  levelGainDb: number | null;
   onTogglePlay: () => void;
   onStop: () => void;
   onNext: () => void;
   onToggleLoop: () => void;
   onToggleAutoplay: () => void;
+  onToggleLevelMatch: () => void;
 }
 
 export function PlayControls({
@@ -33,11 +38,14 @@ export function PlayControls({
   isPlaying,
   isLooping,
   isAutoplay,
+  isLevelMatching,
+  levelGainDb,
   onTogglePlay,
   onStop,
   onNext,
   onToggleLoop,
   onToggleAutoplay,
+  onToggleLevelMatch,
 }: Props) {
   const recordingTime = useAudioTime(audioEl);
   const [auditionTime, setAuditionTime] = useState(0);
@@ -110,7 +118,7 @@ export function PlayControls({
         </button>
       </div>
 
-      {/* Autoplay + Loop */}
+      {/* Autoplay + Loop + Level match */}
       <div className="flex-1 flex justify-end gap-1">
         <button
           onClick={onToggleAutoplay}
@@ -127,6 +135,25 @@ export function PlayControls({
           title="Loop (L)"
         >
           <Repeat size={16} strokeWidth={1.5} />
+        </button>
+        <button
+          onClick={onToggleLevelMatch}
+          className={`p-1.5 rounded ${isLevelMatching ? "text-white" : "text-zinc-600 hover:text-zinc-400"}`}
+          aria-pressed={isLevelMatching}
+          aria-label="Level match"
+          title={
+            !isLevelMatching
+              ? "Level match (off: true level)"
+              : levelGainDb != null
+                ? `Level match (${formatGain(levelGainDb)})`
+                : !recording
+                  ? "Level match"
+                  : recording.samplePeak != null
+                    ? "Level match (too short or quiet to measure)"
+                    : "Level match (measuring…)"
+          }
+        >
+          <Gauge size={16} strokeWidth={1.5} />
         </button>
       </div>
     </div>

@@ -65,50 +65,6 @@ function exportCodec(input: AudioStream, format: "wav" | "mp3") {
   return { encoder: "pcm_s16le", codec: "pcm_s16le", depth: 16 };
 }
 
-const LOUDNESS_TARGET = "loudnorm=I=-23:TP=-2:LRA=7";
-
-async function measureLoudness(path: string) {
-  const analysis = await ffmpeg([
-    "-i",
-    path,
-    "-map",
-    "0:a:0",
-    "-af",
-    `${LOUDNESS_TARGET}:print_format=json`,
-    "-f",
-    "null",
-    "-",
-  ]);
-  const match = analysis.stderr.match(/\{[^{}]*"input_i"[^{}]*\}/);
-  return match ? (JSON.parse(match[0]) as Record<string, string>) : null;
-}
-
-function normalizationFilter(stats: Record<string, string> | null) {
-  if (!stats) return LOUDNESS_TARGET;
-
-  const measurements = [
-    { option: "measured_I", value: Number(stats.input_i), min: -99, max: 0 },
-    { option: "measured_TP", value: Number(stats.input_tp), min: -99, max: 99 },
-    { option: "measured_LRA", value: Number(stats.input_lra), min: 0, max: 99 },
-    {
-      option: "measured_thresh",
-      value: Number(stats.input_thresh),
-      min: -99,
-      max: 0,
-    },
-  ];
-  if (
-    !measurements.every(({ value, min, max }) => value >= min && value <= max)
-  ) {
-    return LOUDNESS_TARGET;
-  }
-  return [
-    LOUDNESS_TARGET,
-    ...measurements.map(({ option, value }) => `${option}=${value}`),
-    "linear=true",
-  ].join(":");
-}
-
 async function encodeExport<T>(
   inputPath: string,
   input: AudioStream,
@@ -162,31 +118,14 @@ async function encodeExport<T>(
     }
     return await publish(token, staged);
   } catch (error) {
-    await invoke("finish_audio_export", {
+    await invoke("discard_audio_export", {
       filePath: inputPath,
       token,
-      kind: null,
     }).catch((cleanupError) =>
       console.warn("Could not remove staged export:", cleanupError),
     );
     throw error;
   }
-}
-
-export async function normalizeFile(inputPath: string): Promise<string> {
-  const input = await probeAudio(inputPath);
-  const analysis = await measureLoudness(inputPath);
-  return encodeExport(
-    inputPath,
-    input,
-    normalizationFilter(analysis),
-    (token) =>
-      invoke<string>("finish_audio_export", {
-        filePath: inputPath,
-        token,
-        kind: "normalized",
-      }),
-  );
 }
 
 function streamFrames(stream: AudioStream) {

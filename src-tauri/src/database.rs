@@ -8,7 +8,7 @@ use tauri_plugin_sql::{DbInstances, DbPool};
 
 // The redesign started a new file so the pre-redesign graze.db is never read or altered.
 const DATABASE_FILE: &str = "library.db";
-const SCHEMA_VERSION: i64 = 7;
+const SCHEMA_VERSION: i64 = 8;
 
 #[tauri::command]
 pub async fn prepare_database(app: tauri::AppHandle) -> Result<String, String> {
@@ -156,6 +156,7 @@ async fn upsert_recording_metadata(
        original_audio_hash = COALESCE(original_audio_hash, excluded.audio_hash),
        presence = 'present',
        loudness_lufs = CASE WHEN peaks_version = ?3 || excluded.file_version THEN loudness_lufs END,
+       sample_peak = CASE WHEN peaks_version = ?3 || excluded.file_version THEN sample_peak END,
        peaks = CASE WHEN peaks_version = ?3 || excluded.file_version THEN peaks END,
        peaks_version = CASE WHEN peaks_version = ?3 || excluded.file_version THEN peaks_version END"#,
     )
@@ -349,6 +350,11 @@ pub(crate) async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error
             )
             .await?;
     }
+    if matches!(version, 1..=7) {
+        transaction
+            .execute("ALTER TABLE recordings ADD COLUMN sample_peak REAL")
+            .await?;
+    }
     if version != SCHEMA_VERSION {
         sqlx::query(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))
             .execute(&mut *transaction)
@@ -433,6 +439,7 @@ async fn create_schema(connection: &mut SqliteConnection) -> Result<(), sqlx::Er
             peaks TEXT,
             peaks_version TEXT,
             loudness_lufs REAL,
+            sample_peak REAL,
             imported_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
         CREATE INDEX recordings_library_folder ON recordings (library_folder_id);
@@ -598,6 +605,7 @@ mod tests {
                  ALTER TABLE recordings DROP COLUMN original_duration_seconds;
                  ALTER TABLE recordings DROP COLUMN original_time_reference;
                  ALTER TABLE recordings DROP COLUMN original_audio_hash;
+                 ALTER TABLE recordings DROP COLUMN sample_peak;
                  PRAGMA user_version = 1;
                  INSERT INTO library_folders (path) VALUES ('/library');
                  INSERT INTO recordings (library_folder_id, file_path, file_name)
@@ -641,6 +649,7 @@ mod tests {
                  ALTER TABLE recordings DROP COLUMN original_duration_seconds;
                  ALTER TABLE recordings DROP COLUMN original_time_reference;
                  ALTER TABLE recordings DROP COLUMN original_audio_hash;
+                 ALTER TABLE recordings DROP COLUMN sample_peak;
                  PRAGMA user_version = 2;
                  INSERT INTO library_folders (path) VALUES ('/library');
                  INSERT INTO recordings (library_folder_id, file_path, file_name, status, mic)
@@ -1184,6 +1193,7 @@ mod tests {
                  ALTER TABLE recordings DROP COLUMN original_duration_seconds;
                  ALTER TABLE recordings DROP COLUMN original_time_reference;
                  ALTER TABLE recordings DROP COLUMN original_audio_hash;
+                 ALTER TABLE recordings DROP COLUMN sample_peak;
                  PRAGMA user_version = 6;
                  INSERT INTO library_folders (path) VALUES ('/library');
                  INSERT INTO recordings (library_folder_id, file_path, file_name)

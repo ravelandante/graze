@@ -12,7 +12,6 @@ import { Waveform } from "./Waveform";
 import { Spectrogram } from "./Spectrogram";
 import { PlayControls } from "./PlayControls";
 import { TrimStrip } from "./TrimStrip";
-import { NormalizeTab } from "./NormalizeTab";
 import type { TrimRegion, useTrim } from "@hooks/useTrim";
 import type { useTrimAudition } from "@hooks/useTrimAudition";
 import type { Recording } from "@types";
@@ -29,11 +28,14 @@ interface Props {
   isPlaying: boolean;
   isLooping: boolean;
   isAutoplay: boolean;
+  isLevelMatching: boolean;
+  levelGainDb: number | null;
   onTogglePlay: () => void;
   onStop: () => void;
   onNext: () => void;
   onToggleLoop: () => void;
   onToggleAutoplay: () => void;
+  onToggleLevelMatch: () => void;
 }
 
 const COMPACT_HEIGHT = 32;
@@ -49,11 +51,14 @@ export function Playbar({
   isPlaying,
   isLooping,
   isAutoplay,
+  isLevelMatching,
+  levelGainDb,
   onTogglePlay,
   onStop,
   onNext,
   onToggleLoop,
   onToggleAutoplay,
+  onToggleLevelMatch,
 }: Props) {
   const peaks = useStore((s) =>
     s.selectedRecordingId != null && s.selectedRecordingId === s.verifiedPeakId
@@ -74,7 +79,6 @@ export function Playbar({
       void loadPeaks(selectedId);
     }
   }, [selectedId, recordingPresence, recording?.fileVersion, loadPeaks]);
-  const normalizeRecording = useStore((s) => s.normalizeRecording);
   const [isExpandedChoice, setExpanded] = useState(false);
   const scope = useStore((s) => s.scope.kind);
   const isInbox = scope === "inbox";
@@ -184,9 +188,6 @@ export function Playbar({
 
       {/* Tabs above playbar */}
       <div className="absolute bottom-full right-2 flex items-end gap-1">
-        {expanded && recordingPresence === "present" && (
-          <NormalizeTab onNormalize={normalizeRecording} />
-        )}
         <button
           onClick={(e) => {
             e.stopPropagation();
@@ -381,11 +382,14 @@ export function Playbar({
         isPlaying={isPlaying || trimAudition.audition !== null}
         isLooping={isLooping}
         isAutoplay={isAutoplay}
+        isLevelMatching={isLevelMatching}
+        levelGainDb={levelGainDb}
         onTogglePlay={onTogglePlay}
         onStop={onStop}
         onNext={onNext}
         onToggleLoop={onToggleLoop}
         onToggleAutoplay={onToggleAutoplay}
+        onToggleLevelMatch={onToggleLevelMatch}
       />
     </div>
   );

@@ -160,11 +160,15 @@ export default function App() {
     isPlaying,
     isLooping,
     isAutoplay,
+    isLevelMatching,
+    levelGainDb,
+    playbackGainDb,
     togglePlay,
     stop,
     playNext,
     toggleLoop,
     toggleAutoplay,
+    toggleLevelMatch,
     setPlaybackQueue,
     audioEl,
   } = useAudioPlayer();
@@ -176,6 +180,7 @@ export default function App() {
     trim.recordingKey,
     trim.region,
     isLooping,
+    playbackGainDb,
   );
   const stopAudition = audition.stop;
   const trimmingRecordingId = useStore((s) => s.trimmingRecordingId);
@@ -327,6 +332,8 @@ export default function App() {
         isPlaying={isPlaying}
         isLooping={isLooping}
         isAutoplay={isAutoplay}
+        isLevelMatching={isLevelMatching}
+        levelGainDb={levelGainDb}
         onTogglePlay={toggleTransport}
         onStop={() => {
           stopAudition();
@@ -335,6 +342,7 @@ export default function App() {
         onNext={playNext}
         onToggleLoop={toggleLoop}
         onToggleAutoplay={toggleAutoplay}
+        onToggleLevelMatch={toggleLevelMatch}
       />
     </div>
   );

@@ -28,7 +28,7 @@ import {
   type RecordingHash,
   type RecordingInsert,
 } from "@lib/db";
-import { normalizeFile, trimFile } from "@lib/audio";
+import { trimFile } from "@lib/audio";
 import { loadOrganiseTemplate, loadSetting } from "@lib/settings";
 import type { OrganiseResult, OrganiseTarget } from "@lib/organise";
 import {
@@ -500,45 +500,6 @@ async function writePendingCatalogue(store: StoreApi<AppState>) {
       `Catalogue saved in Graze. Could not write metadata to ${failures.length} file(s). ${failures[0]}`,
     );
   }
-}
-
-async function normalizeRecording(store: StoreApi<AppState>) {
-  const { selectedRecordingId, recordings } = store.getState();
-  const recording = recordings.find((row) => row.id === selectedRecordingId);
-  if (!recording) return;
-
-  store.setState({ status: "Normalizing…" });
-  let status: string;
-  let path: string | undefined;
-  try {
-    const output = await normalizeFile(recording.filePath);
-    path = output;
-    await reconcile(store, async () => {
-      const known = store
-        .getState()
-        .recordings.filter((row) => row.filePath === output);
-      await scanRecordings(store, [output], known);
-      if (
-        !store
-          .getState()
-          .recordings.some(
-            (row) => row.filePath === output && row.presence === "present",
-          )
-      ) {
-        throw new Error("Could not read the exported recording");
-      }
-    });
-    const name = path.split(sep()).pop();
-    status = `Normalized → ${name}`;
-  } catch (error) {
-    status = path
-      ? `Saved ${path}. Import failed: ${String(error)}`
-      : `Normalize failed: ${String(error)}`;
-  }
-  store.setState({ status });
-  setTimeout(() => {
-    if (store.getState().status === status) store.setState({ status: null });
-  }, 4000);
 }
 
 export const createLibrarySlice: StateCreator<
@@ -1115,8 +1076,6 @@ export const createLibrarySlice: StateCreator<
       }
       return true;
     }),
-
-  normalizeRecording: () => normalizeRecording(store),
 
   trimRecording: async (recording, start, end) => {
     if (get().trimmingRecordingId !== null) return false;

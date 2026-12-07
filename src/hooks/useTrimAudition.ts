@@ -22,6 +22,7 @@ interface Session {
   span: TrimRegion;
   filePath: string;
   channels: number;
+  gainDb: number | null;
   context: AudioContext | null;
   time: number;
   clip?: AuditionClip;
@@ -34,6 +35,7 @@ export function useTrimAudition(
   recordingKey: string | null,
   region: TrimRegion | null,
   isLooping: boolean,
+  gainDb: number | null,
 ) {
   const active = useRef<Session | null>(null);
   const loopPreference = useRef(isLooping);
@@ -72,6 +74,7 @@ export function useTrimAudition(
           span,
           session.context,
           session.channels,
+          session.gainDb,
           request.signal,
           {
             ended() {
@@ -127,6 +130,7 @@ export function useTrimAudition(
         span,
         filePath,
         channels,
+        gainDb,
         context,
         time: span.start,
       };
@@ -137,7 +141,7 @@ export function useTrimAudition(
       });
       void load(session, span);
     },
-    [audio, channels, filePath, load, stop],
+    [audio, channels, filePath, gainDb, load, stop],
   );
 
   const toggle = useCallback(() => {

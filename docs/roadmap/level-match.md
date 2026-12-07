@@ -15,6 +15,8 @@ The Rust peak generator also measures integrated EBU R128 loudness during the sa
 
 ## Add the Level match toggle
 
-A Level match toggle next to Loop, on by default, sets playback gain so each recording reaches a common target. The target is set in Settings → Playback. Gain is capped at +12 dB and limited so boosted peaks do not clip. Hovering the toggle shows the current gain.
+A Level match toggle next to Loop, on by default, sets playback gain so each recording reaches a common target. The target is set in Settings → Playback, −23 LUFS by default and adjustable from −30 to −14. Gain is capped at +12 dB and limited so boosted peaks do not clip. Hovering the toggle shows the current gain. Normalize, which wrote a sibling file, is removed.
 
-**Verification.** Quiet and loud fixtures play at similar levels. A near-silent fixture stops at the cap. A boosted fixture does not clip. Turning the toggle off plays the file at its true level.
+Playback runs through Web Audio: gain, a `DynamicsCompressorNode` limiter at −1 dBFS, a gain that cancels the compressor's built-in makeup gain, and a shaper that holds single-sample clicks under full scale. Gain is also capped so the sample peak, stored with the loudness, drives the limiter by at most 6 dB, so a lone click does not hold back a quiet ambience but is not flattened either. A recording without a measurement plays at unity gain through the limiter. With the toggle off, the limiter is bypassed and the file plays at its true level. Trim auditions use the same gain.
+
+**Verification.** In headless Chromium, a −20 dBFS sine plays at exactly −20, +12, and −6 dB of gain. A full-scale sine boosted by 5 dB peaks at −0.6 dBFS. A single-sample click boosted to +5 dBFS peaks at −0.2 dBFS. With the toggle off, a −0.5 dBFS sine plays unchanged. Still to check in the app: quiet and loud fixtures play at similar levels, a near-silent fixture stops at the cap, and turning the toggle off plays the file at its true level.
