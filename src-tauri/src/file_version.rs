@@ -64,7 +64,8 @@ mod tests {
         assert_eq!(for_path(&path).as_deref(), Some(original.as_str()));
         assert_eq!(
             crate::decode::versioned(path.to_str().unwrap(), &original, crate::compute_peaks_sync)
-                .unwrap(),
+                .unwrap()
+                .map(|analysis| analysis.peaks),
             Some(vec![vec![0.0]])
         );
         fs::rename(replacement, &path).unwrap();
@@ -72,12 +73,14 @@ mod tests {
         assert_ne!(current, original);
         assert_eq!(
             crate::decode::versioned(path.to_str().unwrap(), &original, crate::compute_peaks_sync)
-                .unwrap(),
+                .unwrap()
+                .map(|analysis| analysis.peaks),
             None
         );
         assert_eq!(
             crate::decode::versioned(path.to_str().unwrap(), &current, crate::compute_peaks_sync)
-                .unwrap(),
+                .unwrap()
+                .map(|analysis| analysis.peaks),
             Some(vec![vec![0.5]])
         );
     }

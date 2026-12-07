@@ -20,11 +20,16 @@ pub use metadata::RecordingMeta;
 
 const NUM_PEAKS: usize = 2000;
 
+#[derive(Debug, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PeakAnalysis {
+    peaks: Vec<Vec<f32>>,
+    /// Integrated EBU R128 loudness. `None` when the file is too short or quiet to gate.
+    loudness_lufs: Option<f64>,
+}
+
 #[tauri::command]
-async fn compute_peaks(
-    file_path: String,
-    version: String,
-) -> Result<Option<Vec<Vec<f32>>>, String> {
+async fn compute_peaks(file_path: String, version: String) -> Result<Option<PeakAnalysis>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         decode::versioned(&file_path, &version, compute_peaks_sync)
     })
@@ -32,16 +37,33 @@ async fn compute_peaks(
     .map_err(|e| e.to_string())?
 }
 
-fn compute_peaks_sync(file_path: &str, file: std::fs::File) -> Result<Vec<Vec<f32>>, String> {
-    let mut waveform = None;
+fn compute_peaks_sync(file_path: &str, file: std::fs::File) -> Result<PeakAnalysis, String> {
+    let mut analysis = None;
     decode::for_each_packet(file_path, file, |info, samples| {
-        let waveform =
-            waveform.get_or_insert_with(|| PeakBuckets::new(info.channels, info.frame_count));
+        let (waveform, loudness) = analysis.get_or_insert_with(|| {
+            (
+                PeakBuckets::new(info.channels, info.frame_count),
+                ebur128::EbuR128::new(info.channels as u32, info.sample_rate, ebur128::Mode::I)
+                    .map_err(|error| error.to_string()),
+            )
+        });
         for frame in samples.chunks_exact(info.channels) {
             waveform.push_frame(frame);
         }
+        if let Ok(meter) = loudness {
+            if let Err(error) = meter.add_frames_f32(samples) {
+                *loudness = Err(error.to_string());
+            }
+        }
     })?;
-    Ok(waveform.unwrap().finish())
+    let (waveform, loudness) = analysis.unwrap();
+    Ok(PeakAnalysis {
+        peaks: waveform.finish(),
+        loudness_lufs: loudness?
+            .loudness_global()
+            .ok()
+            .filter(|lufs| lufs.is_finite()),
+    })
 }
 
 struct PeakBuckets {
@@ -118,10 +140,50 @@ mod peak_tests {
         file.write_all(&i16::MAX.to_le_bytes()).unwrap();
         file.rewind().unwrap();
 
-        let peaks = compute_peaks_sync("tail.wav", file).unwrap();
+        let peaks = compute_peaks_sync("tail.wav", file).unwrap().peaks;
         assert_eq!(peaks[0].len(), NUM_PEAKS);
         assert!(peaks[0][..NUM_PEAKS - 1].iter().all(|&peak| peak == 0.0));
         assert!(peaks[0][NUM_PEAKS - 1] > 0.99);
+    }
+
+    fn mono_wav(samples: impl ExactSizeIterator<Item = i16>) -> std::fs::File {
+        use std::io::{Seek, Write};
+
+        let mut file = tempfile::tempfile().unwrap();
+        let data_size = samples.len() as u32 * 2;
+        file.write_all(b"RIFF").unwrap();
+        file.write_all(&(36 + data_size).to_le_bytes()).unwrap();
+        file.write_all(b"WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\xbb\0\0\0\x77\x01\0\x02\0\x10\0data")
+            .unwrap();
+        file.write_all(&data_size.to_le_bytes()).unwrap();
+        for sample in samples {
+            file.write_all(&sample.to_le_bytes()).unwrap();
+        }
+        file.rewind().unwrap();
+        file
+    }
+
+    #[test]
+    fn measures_integrated_loudness_of_a_reference_tone() {
+        // BS.1770 calibrates a 1 kHz sine at -20 dBFS peak in one front channel to -23.0 LUFS
+        // (K-weighting adds about +0.7 dB at 1 kHz, and a mono sine's mean square is -3 dB).
+        let amplitude = 10_f64.powf(-20.0 / 20.0) * f64::from(i16::MAX);
+        let tone = (0..48_000 * 5).map(|i| {
+            (amplitude * (2.0 * std::f64::consts::PI * 1_000.0 * f64::from(i) / 48_000.0).sin())
+                .round() as i16
+        });
+        let lufs = compute_peaks_sync("tone.wav", mono_wav(tone))
+            .unwrap()
+            .loudness_lufs
+            .unwrap();
+        assert!((lufs - -23.0).abs() < 0.1, "{lufs}");
+    }
+
+    #[test]
+    fn reports_no_loudness_for_silence() {
+        let silence = std::iter::repeat_n(0, 48_000 * 2);
+        let analysis = compute_peaks_sync("silence.wav", mono_wav(silence)).unwrap();
+        assert_eq!(analysis.loudness_lufs, None);
     }
 
     #[test]

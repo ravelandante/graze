@@ -39,6 +39,7 @@ quick-xml = "0.39.4"
 id3 = "1.17.3"
 sha2 = "0.10"
 unicode-normalization = "0.1"
+ebur128 = "0.1.11"
 
 [target.'cfg(any(target_vendor = "apple", target_os = "linux"))'.dependencies]
 rustix = { version = "1", features = ["fs"] }

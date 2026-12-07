@@ -1,17 +1,17 @@
 # Level match
 
-Milestone not started. Part of the [redesign](../redesign.md#level-match).
+Milestone in progress. Part of the [redesign](../redesign.md#level-match).
 
 Level match replaces Normalize. Files are never modified, because the true level of a field recording is information worth keeping.
 
-- [ ] [Compute loudness in the peak pass](#compute-loudness-in-the-peak-pass)
+- [x] [Compute loudness in the peak pass](#compute-loudness-in-the-peak-pass)
 - [ ] [Add the Level match toggle](#add-the-level-match-toggle)
 
 ## Compute loudness in the peak pass
 
-The Rust peak generator also computes integrated loudness during the same decode. The value is stored with the peaks, keyed by file version, so that a committed trim recomputes it.
+The Rust peak generator also measures integrated EBU R128 loudness during the same decode, using the `ebur128` crate. `loudness_lufs` is saved and cleared together with the peaks, so it is valid only while `peaks_version` matches the file version, and a committed trim recomputes it. Files that are silent or too short to gate store no loudness. The FFmpeg measurement that trim commits used to run is gone.
 
-**Verification.** Compare the stored loudness with FFmpeg's `ebur128` on representative fixtures. A file version change recomputes it.
+**Verification.** Rust tests measure a 1 kHz sine at −20 dBFS as −23.0 LUFS and silence as no loudness. On five WAV and three MP3 recordings, the stored values matched FFmpeg's `ebur128` to within 0.05 LU for WAV and 0.2 LU for MP3, where the decoders differ slightly.
 
 ## Add the Level match toggle
 

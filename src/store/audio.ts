@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { StateCreator } from "zustand";
-import { fetchPeaks, savePeaks } from "@lib/db";
+import { fetchPeaks, savePeaks, type PeakAnalysis } from "@lib/db";
 import type { Recording } from "@types";
 import type { AppState, AudioSlice } from "./types";
 
@@ -168,17 +168,18 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
     const { id, filePath } = recording;
     let changed = false;
     try {
-      const peaks = await invoke<number[][] | null>("compute_peaks", {
+      const analysis = await invoke<PeakAnalysis | null>("compute_peaks", {
         filePath,
         version,
       });
       if (!canCompute(job)) return;
-      if (peaks === null) {
+      if (analysis === null) {
         changed = true;
         return;
       }
+      const { peaks } = analysis;
       if (!hasUsablePeaks(peaks)) throw new Error("No waveform peaks returned");
-      await savePeaks(id, version, peaks);
+      await savePeaks(id, version, analysis);
       if (!isCurrent(job)) return;
       set((state) => ({
         peakVersions: new Map(state.peakVersions).set(id, version),

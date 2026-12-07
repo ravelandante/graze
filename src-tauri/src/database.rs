@@ -114,7 +114,7 @@ async fn upsert_recording_metadata(
         r#"INSERT INTO recordings
       (library_folder_id, file_path, file_name, original_file_name, title, artist, notes, originator, originator_reference,
        time_reference, bwf_description, recorded_at, duration_seconds, sample_rate,
-       bit_depth, channels, format, file_size_bytes, file_version, audio_hash, loudness_lufs,
+       bit_depth, channels, format, file_size_bytes, file_version, audio_hash,
        original_file_size_bytes, original_duration_seconds, original_time_reference, original_audio_hash)
      SELECT
        f.id,
@@ -124,7 +124,7 @@ async fn upsert_recording_metadata(
        value ->> '$.bwfDescription', value ->> '$.recordedAt', value ->> '$.durationSeconds',
        value ->> '$.sampleRate', value ->> '$.bitDepth', value ->> '$.channels',
        value ->> '$.format', value ->> '$.fileSizeBytes', value ->> '$.fileVersion',
-       value ->> '$.audioHash', value ->> '$.loudnessLufs',
+       value ->> '$.audioHash',
        value ->> '$.fileSizeBytes', value ->> '$.durationSeconds', value ->> '$.timeReference', value ->> '$.audioHash'
      FROM json_each(?1)
      -- Library folders never overlap, so each path joins at most one folder.
@@ -155,10 +155,7 @@ async fn upsert_recording_metadata(
        original_time_reference = CASE WHEN original_audio_hash IS NULL THEN excluded.time_reference ELSE original_time_reference END,
        original_audio_hash = COALESCE(original_audio_hash, excluded.audio_hash),
        presence = 'present',
-       loudness_lufs = COALESCE(
-         excluded.loudness_lufs,
-         CASE WHEN recordings.file_version = excluded.file_version THEN recordings.loudness_lufs END
-       ),
+       loudness_lufs = CASE WHEN peaks_version = ?3 || excluded.file_version THEN loudness_lufs END,
        peaks = CASE WHEN peaks_version = ?3 || excluded.file_version THEN peaks END,
        peaks_version = CASE WHEN peaks_version = ?3 || excluded.file_version THEN peaks_version END"#,
     )

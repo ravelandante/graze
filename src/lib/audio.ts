@@ -247,23 +247,15 @@ export async function trimFile(
     inputPath,
     input,
     filters.join(","),
-    async (token, staged) => {
-      const stats = await measureLoudness(staged);
-      if (!stats) throw new Error("Could not measure the trimmed audio");
-      const loudness = Number(stats.input_i);
-      const saved = await invoke<RecordingInsert>("commit_trim", {
+    (token) =>
+      invoke<RecordingInsert>("commit_trim", {
         filePath: inputPath,
         token,
         version,
         startFrame: start,
         frames,
         originalsRoot,
-      });
-      return {
-        ...saved,
-        loudnessLufs: Number.isFinite(loudness) ? loudness : null,
-      };
-    },
+      }),
     expectedFrames,
   );
 }

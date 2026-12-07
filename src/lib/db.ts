@@ -10,7 +10,7 @@ import type {
 } from "@types";
 
 let dbReady: Promise<Database> | undefined;
-export const PEAK_FORMAT_PREFIX = "2:";
+export const PEAK_FORMAT_PREFIX = "3:";
 
 function getDb(): Promise<Database> {
   return (dbReady ??= invoke<string>("prepare_database")
@@ -95,7 +95,6 @@ export type RecordingInsert = Omit<
     Recording,
     "tags" | "location" | "mic" | "perspective"
   > | null;
-  loudnessLufs?: number | null;
 };
 
 export type RecordingHash = {
@@ -145,17 +144,11 @@ export async function markCatalogueWritten(
   const d = await getDb();
   await d.execute(
     `UPDATE recordings
-     SET catalogue_dirty = 0, file_version = ?, file_size_bytes = ?,
-         peaks_version = CASE WHEN peaks_version = ? || file_version THEN ? || ? ELSE NULL END
-     WHERE id = ?`,
-    [
-      stamp.fileVersion,
-      stamp.fileSizeBytes,
-      PEAK_FORMAT_PREFIX,
-      PEAK_FORMAT_PREFIX,
-      stamp.fileVersion,
-      id,
-    ],
+     SET catalogue_dirty = 0, file_version = ?1, file_size_bytes = ?2,
+         peaks_version = CASE WHEN peaks_version = ?3 || file_version THEN ?3 || ?1 END,
+         loudness_lufs = CASE WHEN peaks_version = ?3 || file_version THEN loudness_lufs END
+     WHERE id = ?4`,
+    [stamp.fileVersion, stamp.fileSizeBytes, PEAK_FORMAT_PREFIX, id],
   );
 }
 
@@ -241,15 +234,20 @@ export async function fetchPeaks(
   }
 }
 
+export type PeakAnalysis = {
+  peaks: number[][];
+  loudnessLufs: number | null;
+};
+
 export async function savePeaks(
   id: number,
   version: string,
-  peaks: number[][],
+  { peaks, loudnessLufs }: PeakAnalysis,
 ): Promise<void> {
   const d = await getDb();
   await d.execute(
-    "UPDATE recordings SET peaks = ?, peaks_version = ? WHERE id = ?",
-    [JSON.stringify(peaks), PEAK_FORMAT_PREFIX + version, id],
+    "UPDATE recordings SET peaks = ?, peaks_version = ?, loudness_lufs = ? WHERE id = ?",
+    [JSON.stringify(peaks), PEAK_FORMAT_PREFIX + version, loudnessLufs, id],
   );
 }
 
