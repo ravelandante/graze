@@ -285,6 +285,9 @@ pub(crate) async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error
     let version: i64 = sqlx::query_scalar("PRAGMA user_version")
         .fetch_one(&mut *transaction)
         .await?;
+    if (1..SCHEMA_VERSION).contains(&version) {
+        back_up(path, version).await?;
+    }
 
     match version {
         0 => create_schema(&mut transaction).await?,
@@ -355,6 +358,31 @@ pub(crate) async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error
             .await?;
     }
     transaction.commit().await?;
+    Ok(())
+}
+
+// A second connection can still read while the migration holds the write lock, so the copy is
+// exactly the pre-migration state. It goes through a partial file so an interrupted copy never
+// replaces a good backup.
+async fn back_up(
+    path: &Path,
+    version: i64,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let backup = path.with_file_name(format!("{stem}-v{version}-backup.db"));
+    let partial = path.with_file_name(format!("{stem}-v{version}-backup.db.partial"));
+    match std::fs::remove_file(&partial) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
+        _ => {}
+    }
+    let partial_path = partial.to_str().ok_or("Backup path is not valid UTF-8")?;
+    let mut connection = SqliteConnectOptions::new().filename(path).connect().await?;
+    sqlx::query("VACUUM INTO ?")
+        .bind(partial_path)
+        .execute(&mut connection)
+        .await?;
+    connection.close().await?;
+    std::fs::rename(&partial, &backup)?;
     Ok(())
 }
 
@@ -1141,6 +1169,52 @@ mod tests {
                 .await
                 .unwrap();
             assert!(fresh_id > 3);
+        });
+    }
+
+    #[test]
+    fn backs_up_the_pre_migration_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_FILE);
+        let backup = dir.path().join("library-v6-backup.db");
+        block_on(async {
+            migrate(&path).await.unwrap();
+            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+            let mut connection = open(&path).await;
+            sqlx::raw_sql(
+                "DROP INDEX recordings_original_fingerprint;
+                 ALTER TABLE recordings DROP COLUMN original_file_size_bytes;
+                 ALTER TABLE recordings DROP COLUMN original_duration_seconds;
+                 ALTER TABLE recordings DROP COLUMN original_time_reference;
+                 ALTER TABLE recordings DROP COLUMN original_audio_hash;
+                 PRAGMA user_version = 6;
+                 INSERT INTO library_folders (path) VALUES ('/library');
+                 INSERT INTO recordings (library_folder_id, file_path, file_name)
+                 VALUES (1, '/library/a.wav', 'a.wav');",
+            )
+            .execute(&mut connection)
+            .await
+            .unwrap();
+            std::fs::write(dir.path().join("library-v6-backup.db.partial"), "stale").unwrap();
+
+            migrate(&path).await.unwrap();
+            assert_eq!(version(&mut connection).await, SCHEMA_VERSION);
+            assert!(!dir.path().join("library-v6-backup.db.partial").exists());
+            let mut copy = open(&backup).await;
+            assert_eq!(version(&mut copy).await, 6);
+            let paths: Vec<String> = sqlx::query_scalar("SELECT file_path FROM recordings")
+                .fetch_all(&mut copy)
+                .await
+                .unwrap();
+            assert_eq!(paths, ["/library/a.wav"]);
+            let has_original_columns: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pragma_table_info('recordings')
+                 WHERE name = 'original_audio_hash')",
+            )
+            .fetch_one(&mut copy)
+            .await
+            .unwrap();
+            assert!(!has_original_columns);
         });
     }
 
