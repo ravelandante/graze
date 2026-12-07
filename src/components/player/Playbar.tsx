@@ -1,12 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import {
-  AudioWaveform,
-  ChevronDown,
-  ChevronUp,
-  Layers,
-  Minus,
-  Equal,
-} from "lucide-react";
+import { AudioWaveform, ChevronDown, ChevronUp, Layers } from "lucide-react";
 import { loadSetting, saveSetting } from "@lib/settings";
 import { Waveform } from "./Waveform";
 import { Spectrogram } from "./Spectrogram";
@@ -86,7 +79,6 @@ export function Playbar({
   const [playbarMode, setPlaybarMode] = useState<"waveform" | "spectrogram">(
     () => loadSetting("playbarMode", "waveform"),
   );
-  const [stereo, setStereo] = useState(true);
   // The spectrogram mounts the first time it is shown for a recording, then
   // stays mounted so switching back to it is instant.
   const [keptSpectrogram, setKeptSpectrogram] = useState<string | null>(null);
@@ -97,7 +89,6 @@ export function Playbar({
   ) {
     setKeptSpectrogram(recording.filePath);
   }
-  const isStereo = (recording?.channels ?? 1) > 1;
   const [waveformHeight, setWaveformHeight] = useState(() =>
     loadSetting("waveformHeight", 128),
   );
@@ -191,27 +182,6 @@ export function Playbar({
         <button
           onClick={(e) => {
             e.stopPropagation();
-            setStereo((v) => !v);
-          }}
-          disabled={!isStereo}
-          className="bg-zinc-900 border border-b-0 border-zinc-800 rounded-t px-2 py-0.5 flex items-center text-zinc-600 hover:text-zinc-400 disabled:opacity-30 disabled:cursor-not-allowed"
-          title={
-            !isStereo
-              ? "Mono recording"
-              : stereo
-                ? "Switch to mono"
-                : "Switch to stereo"
-          }
-        >
-          {stereo && isStereo ? (
-            <Equal size={12} strokeWidth={1.5} />
-          ) : (
-            <Minus size={12} strokeWidth={1.5} />
-          )}
-        </button>
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
             const next =
               playbarMode === "waveform" ? "spectrogram" : "waveform";
             setPlaybarMode(next);
@@ -302,9 +272,7 @@ export function Playbar({
                     onSetTrimRegion={trim.setRegion}
                     onEditPoint={editTrimPoint}
                     nudgeStepRef={nudgeStepRef}
-                    channelCount={
-                      stereo && isStereo ? (recording.channels ?? 1) : 1
-                    }
+                    channelCount={recording.channels ?? 1}
                   />
                 </div>
               ) : peakError ? (
