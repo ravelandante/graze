@@ -1,0 +1,48 @@
+# Map
+
+Milestone not started. Part of the [improvements](../improvements.md#map).
+
+Each location value is a place that is pinned once, and recordings can override the pin with their own point. The map is a MapLibre globe that flattens as it zooms in, and it works offline.
+
+- [ ] [Store coordinates for locations and recordings](#store-coordinates-for-locations-and-recordings)
+- [ ] [Bundle a gazetteer](#bundle-a-gazetteer)
+- [ ] [Bundle an offline basemap](#bundle-an-offline-basemap)
+- [ ] [Add the Map view](#add-the-map-view)
+- [ ] [Show the pin in the detail panel](#show-the-pin-in-the-detail-panel)
+- [ ] [Fetch detailed tiles on request](#fetch-detailed-tiles-on-request)
+
+## Store coordinates for locations and recordings
+
+A table maps location values to coordinates, and recordings gain optional coordinates that override their location's. Renaming a location in multi-edit keeps its pin.
+
+**Verification.** Pinning "Gqeberha" places every recording with that location. A recording with its own point keeps it when the location pin moves.
+
+## Bundle a gazetteer
+
+A place-name list, such as GeoNames cities with its attribution, is bundled and searched in Rust to suggest coordinates when a location is first pinned.
+
+**Verification.** "Gqeberha" suggests the city. A name with no match suggests nothing, and an ambiguous name offers several choices.
+
+## Bundle an offline basemap
+
+A low-detail world basemap, about zoom 0–6, ships as one PMTiles file read through MapLibre without a network connection, with its attribution shown. The installer size increase is measured.
+
+**Verification.** With networking disabled, the globe and map show coastlines, countries, and major cities.
+
+## Add the Map view
+
+**Map** in the sidebar replaces the table with the globe. Library recordings appear as pins clustered when zoomed out. Selecting a pin or cluster lists its recordings over the map for audition, and **Show in Library** applies a location filter that can be saved as a dynamic collection. Pinning mode places or moves a location's or a recording's pin, starting from the gazetteer's suggestion.
+
+**Verification.** Pins match the recordings' locations. Auditioning from the list plays through the playbar. **Show in Library** lists the same recordings as the cluster.
+
+## Show the pin in the detail panel
+
+The detail panel shows a small map of the selected recording's pin, with **Set location on map** opening the Map view in pinning mode.
+
+**Verification.** Selecting recordings updates the pin. A recording without coordinates shows the action without a map.
+
+## Fetch detailed tiles on request
+
+A setting, off by default, layers detailed tiles from a keyless online source such as OpenFreeMap over the bundled basemap when connected.
+
+**Verification.** With the setting off, Graze makes no map requests. With it on, streets appear at high zoom, and going offline falls back to the bundled basemap.

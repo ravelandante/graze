@@ -17,6 +17,21 @@ The [redesign plan](../redesign.md) describes the product model, cuts, parked id
 | [Drag-out](drag-out.md) | Complete |
 | [Spectrogram](spectrogram.md) | Complete |
 
+## Improvements
+
+The [improvements plan](../improvements.md) describes the decisions, parked ideas, and each milestone's scope. Drag-out from the redesign comes after Dynamic collections.
+
+| Milestone | Progress |
+| --- | --- |
+| [Windows bring-up](windows-bring-up.md) | Not started |
+| [Waveform loading](waveform-loading.md) | Not started |
+| [Native playback](native-playback.md) | Not started |
+| [Dynamic collections](dynamic-collections.md) | Not started |
+| [Windows](windows.md) | Not started |
+| [Map](map.md) | Not started |
+| [Drift](drift.md) | Not started |
+| [Playback extras](playback-extras.md) | Not started |
+
 ## Audit
 
 The [audit roadmap](../roadmap.md) describes each finding and its verification criteria.
