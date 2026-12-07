@@ -116,7 +116,7 @@ Carried over from the [audit roadmap](roadmap.md#issues):
 
 ### Level match
 
-- **Status.** In progress. [Track document](roadmap/level-match.md)
+- **Status.** Complete. [Track document](roadmap/level-match.md)
 - **Scope.** Integrated loudness computed in the peak pass and a playback gain toggle with a cap and a limiter.
 
 ### Drag-out
