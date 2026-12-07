@@ -121,5 +121,5 @@ Carried over from the [audit roadmap](roadmap.md#issues):
 
 ### Drag-out
 
-- **Status.** Not started. [Track document](roadmap/drag-out.md)
+- **Status.** In progress. [Track document](roadmap/drag-out.md)
 - **Scope.** Drag recordings from the table into other apps as files.

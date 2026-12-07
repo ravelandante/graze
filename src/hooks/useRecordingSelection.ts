@@ -1,17 +1,37 @@
+import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import { useEffect, useState } from "react";
 import { useStore } from "@store";
 
-export const RECORDING_DRAG_TYPE = "application/graze-recordings";
+// Native file drags reach the window as plain paths, so the recordings being dragged
+// are kept here for drops onto collections. Missing and offline recordings have no
+// file to drag but still join the collection.
+let activeDrag: { ids: number[]; paths: string[] } | null = null;
 
-function createDragGhost(count: number): HTMLElement {
-  const el = document.createElement("div");
-  el.style.cssText =
-    "position:fixed;top:-100px;left:-100px;background:#3f3f46;color:#e4e4e7;" +
-    "border:1px solid #52525b;border-radius:6px;padding:3px 10px;" +
-    "font-size:12px;font-family:system-ui,sans-serif;white-space:nowrap;pointer-events:none;";
-  el.textContent = `${count} recording${count !== 1 ? "s" : ""}`;
-  document.body.appendChild(el);
-  return el;
+export function draggedRecordingIds(paths: string[]): number[] | null {
+  if (!activeDrag || paths.length !== activeDrag.paths.length) return null;
+  const dragged = new Set(activeDrag.paths);
+  return paths.every((path) => dragged.has(path)) ? activeDrag.ids : null;
+}
+
+function dragImage(count: number): string {
+  const label = `${count} recording${count !== 1 ? "s" : ""}`;
+  const canvas = document.createElement("canvas");
+  const context = canvas.getContext("2d")!;
+  const font = "12px system-ui, sans-serif";
+  context.font = font;
+  canvas.width = Math.ceil(context.measureText(label).width) + 22;
+  canvas.height = 22;
+  context.font = font;
+  context.fillStyle = "#3f3f46";
+  context.strokeStyle = "#52525b";
+  context.beginPath();
+  context.roundRect(0.5, 0.5, canvas.width - 1, canvas.height - 1, 6);
+  context.fill();
+  context.stroke();
+  context.fillStyle = "#e4e4e7";
+  context.textBaseline = "middle";
+  context.fillText(label, 11, canvas.height / 2);
+  return canvas.toDataURL("image/png");
 }
 
 export function useRecordingSelection(displayedIds: number[]) {
@@ -66,18 +86,28 @@ export function useRecordingSelection(displayedIds: number[]) {
     return {
       draggable: true,
       onDragStart(e: React.DragEvent) {
+        // Webview drags cannot leave the window, so a native file drag replaces it.
+        e.preventDefault();
         // Drag the whole selection if this recording is part of it, else just this one
-        const dragIds = selectedIds.has(recordingId)
-          ? selectedIds
-          : new Set([recordingId]);
-        e.dataTransfer.setData(
-          RECORDING_DRAG_TYPE,
-          JSON.stringify([...dragIds]),
+        const ids = selectedIds.has(recordingId)
+          ? [...selectedIds]
+          : [recordingId];
+        const byId = new Map(
+          useStore.getState().recordings.map((row) => [row.id, row]),
         );
-        e.dataTransfer.effectAllowed = "copy";
-        const ghost = createDragGhost(dragIds.size);
-        e.dataTransfer.setDragImage(ghost, 10, 10);
-        setTimeout(() => ghost.remove(), 0);
+        const paths = ids.flatMap((id) => {
+          const recording = byId.get(id);
+          return recording?.presence === "present" ? [recording.filePath] : [];
+        });
+        if (paths.length === 0) return;
+        activeDrag = { ids, paths };
+        startDrag({
+          item: paths,
+          icon: dragImage(paths.length),
+          mode: "copy",
+        }).catch((error: unknown) => {
+          console.error("Could not start dragging recordings:", error);
+        });
       },
     };
   }
