@@ -1,6 +1,6 @@
 # Waveform loading
 
-Milestone not started. Part of the [improvements](../improvements.md#waveforms).
+Milestone in progress. Part of the [improvements](../improvements.md#waveforms).
 
 Selecting a recording runs five steps in sequence before its waveform shows:
 
@@ -12,7 +12,7 @@ Selecting a recording runs five steps in sequence before its waveform shows:
 
 This milestone removes steps from that path and draws the waveform on a canvas that stays mounted.
 
-- [ ] [Store peaks as binary](#store-peaks-as-binary)
+- [x] [Store peaks as binary](#store-peaks-as-binary)
 - [ ] [Draw stored peaks before checking the file](#draw-stored-peaks-before-checking-the-file)
 - [ ] [Preload neighbouring peaks](#preload-neighbouring-peaks)
 - [ ] [Draw the waveform on a canvas](#draw-the-waveform-on-a-canvas)

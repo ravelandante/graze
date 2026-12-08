@@ -10,7 +10,8 @@ import type {
 } from "@types";
 
 let dbReady: Promise<Database> | undefined;
-export const PEAK_FORMAT_PREFIX = "3:";
+// Must match the format that convert_json_peaks in database.rs migrates to.
+export const PEAK_FORMAT_PREFIX = "4:";
 
 function getDb(): Promise<Database> {
   return (dbReady ??= invoke<string>("prepare_database")
@@ -224,51 +225,32 @@ export async function fetchPeakVersions(): Promise<Map<number, string>> {
   );
 }
 
+// Peaks arrive as stored: a little-endian u32 channel count, then each
+// channel's f32 peaks in turn. Float32Array reads in platform byte order,
+// which is little-endian on every platform Graze runs on.
 export async function fetchPeaks(
   id: number,
   version: string,
 ): Promise<number[][] | null> {
-  const d = await getDb();
-  const rows = await d.select<{ peaks: string }[]>(
-    "SELECT peaks FROM recordings WHERE id = ? AND peaks_version = ? AND peaks IS NOT NULL",
-    [id, PEAK_FORMAT_PREFIX + version],
+  await getDb();
+  const buffer = await invoke<ArrayBuffer>("read_peaks", {
+    id,
+    peaksVersion: PEAK_FORMAT_PREFIX + version,
+  });
+  if (buffer.byteLength < 4 || buffer.byteLength % 4 !== 0) return null;
+  const channels = new DataView(buffer).getUint32(0, true);
+  const values = new Float32Array(buffer, 4);
+  if (channels === 0 || values.length % channels !== 0) return null;
+  const length = values.length / channels;
+  return Array.from({ length: channels }, (_, channel) =>
+    Array.from(values.subarray(channel * length, (channel + 1) * length)),
   );
-  if (rows.length === 0) return null;
-  try {
-    return JSON.parse(rows[0].peaks) as number[][];
-  } catch {
-    return null; // malformed peaks JSON — treat as absent so it gets recomputed
-  }
 }
 
-export type PeakAnalysis = {
-  peaks: number[][];
+export type PeakSummary = {
   loudnessLufs: number | null;
+  samplePeak: number;
 };
-
-export function samplePeak(peaks: number[][]): number {
-  return Math.max(0, ...peaks.map((channel) => Math.max(0, ...channel)));
-}
-
-export async function savePeaks(
-  id: number,
-  version: string,
-  { peaks, loudnessLufs }: PeakAnalysis,
-): Promise<void> {
-  const d = await getDb();
-  await d.execute(
-    `UPDATE recordings
-     SET peaks = ?, peaks_version = ?, loudness_lufs = ?, sample_peak = ?
-     WHERE id = ?`,
-    [
-      JSON.stringify(peaks),
-      PEAK_FORMAT_PREFIX + version,
-      loudnessLufs,
-      samplePeak(peaks),
-      id,
-    ],
-  );
-}
 
 export async function setRecordingsPresenceByPath(
   paths: string[],

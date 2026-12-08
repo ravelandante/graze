@@ -24,7 +24,7 @@ The [improvements plan](../improvements.md) describes the decisions, parked idea
 | Milestone | Progress |
 | --- | --- |
 | [Windows bring-up](windows-bring-up.md) | Not started |
-| [Waveform loading](waveform-loading.md) | Not started |
+| [Waveform loading](waveform-loading.md) | In progress (1 of 4) |
 | [Native playback](native-playback.md) | Not started |
 | [Dynamic collections](dynamic-collections.md) | Not started |
 | [Windows](windows.md) | Not started |

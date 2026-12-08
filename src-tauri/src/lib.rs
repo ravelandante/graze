@@ -8,6 +8,7 @@ mod ixml;
 mod library;
 mod metadata;
 mod organise;
+mod peaks;
 mod relink;
 mod scan;
 mod spectrogram;
@@ -20,21 +21,42 @@ pub use metadata::RecordingMeta;
 
 const NUM_PEAKS: usize = 2000;
 
-#[derive(Debug, PartialEq, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, PartialEq)]
 struct PeakAnalysis {
     peaks: Vec<Vec<f32>>,
     /// Integrated EBU R128 loudness. `None` when the file is too short or quiet to gate.
     loudness_lufs: Option<f64>,
 }
 
+/// Stores the peaks with the recording and returns their summary, or `None`
+/// when the file changed during computation.
 #[tauri::command]
-async fn compute_peaks(file_path: String, version: String) -> Result<Option<PeakAnalysis>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+async fn compute_peaks(
+    instances: tauri::State<'_, tauri_plugin_sql::DbInstances>,
+    id: i64,
+    file_path: String,
+    version: String,
+    peak_format_prefix: String,
+) -> Result<Option<peaks::PeakSummary>, String> {
+    let peaks_version = format!("{peak_format_prefix}{version}");
+    let analysis = tauri::async_runtime::spawn_blocking(move || {
         decode::versioned(&file_path, &version, compute_peaks_sync)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())??;
+    let Some(analysis) = analysis else {
+        return Ok(None);
+    };
+    let pool = database::library_pool(&instances).await?;
+    peaks::save(
+        &pool,
+        id,
+        &peaks_version,
+        &analysis.peaks,
+        analysis.loudness_lufs,
+    )
+    .await
+    .map(Some)
 }
 
 fn compute_peaks_sync(file_path: &str, file: std::fs::File) -> Result<PeakAnalysis, String> {
@@ -233,6 +255,7 @@ pub fn run() {
             organise::moves::automatically_organise_recordings,
             audio_export::discard_audio_export,
             compute_peaks,
+            peaks::read_peaks,
             waveform_detail::compute_waveform_detail,
             spectrogram::compute_spectrogram,
             trim_preview::prepare_trim_preview,

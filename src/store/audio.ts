@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { StateCreator } from "zustand";
-import { fetchPeaks, samplePeak, savePeaks, type PeakAnalysis } from "@lib/db";
+import { fetchPeaks, PEAK_FORMAT_PREFIX, type PeakSummary } from "@lib/db";
 import type { Recording } from "@types";
 import type { AppState, AudioSlice } from "./types";
 
@@ -168,31 +168,32 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
     const { id, filePath } = recording;
     let changed = false;
     try {
-      const analysis = await invoke<PeakAnalysis | null>("compute_peaks", {
+      const summary = await invoke<PeakSummary | null>("compute_peaks", {
+        id,
         filePath,
         version,
+        peakFormatPrefix: PEAK_FORMAT_PREFIX,
       });
       if (!canCompute(job)) return;
-      if (analysis === null) {
+      if (summary === null) {
         changed = true;
         return;
       }
-      const { peaks } = analysis;
-      if (!hasUsablePeaks(peaks)) throw new Error("No waveform peaks returned");
-      await savePeaks(id, version, analysis);
+      // The peaks are stored by now, so only the selection reads them back.
+      const selected = get().selectedRecordingId === id;
+      const peaks = selected ? await fetchPeaks(id, version) : null;
       if (!isCurrent(job)) return;
+      if (selected && !hasUsablePeaks(peaks)) {
+        throw new Error("No waveform peaks returned");
+      }
       set((state) => ({
         recordings: state.recordings.map((row) =>
           row.id === id && row.fileVersion === version
-            ? {
-                ...row,
-                loudnessLufs: analysis.loudnessLufs,
-                samplePeak: samplePeak(peaks),
-              }
+            ? { ...row, ...summary }
             : row,
         ),
         peakVersions: new Map(state.peakVersions).set(id, version),
-        ...(state.selectedRecordingId === id
+        ...(state.selectedRecordingId === id && hasUsablePeaks(peaks)
           ? { peaksCache: cacheWithEviction(state.peaksCache, id, peaks, id) }
           : {}),
       }));

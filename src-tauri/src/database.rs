@@ -1,3 +1,4 @@
+use crate::peaks;
 use crate::relink::relink_recordings;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection, Executor, SqliteConnection, SqlitePool};
@@ -8,7 +9,7 @@ use tauri_plugin_sql::{DbInstances, DbPool};
 
 // The redesign started a new file so the pre-redesign graze.db is never read or altered.
 const DATABASE_FILE: &str = "library.db";
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 
 #[tauri::command]
 pub async fn prepare_database(app: tauri::AppHandle) -> Result<String, String> {
@@ -355,12 +356,56 @@ pub(crate) async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error
             .execute("ALTER TABLE recordings ADD COLUMN sample_peak REAL")
             .await?;
     }
+    if matches!(version, 1..=8) {
+        convert_json_peaks(&mut transaction).await?;
+    }
     if version != SCHEMA_VERSION {
         sqlx::query(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))
             .execute(&mut *transaction)
             .await?;
     }
     transaction.commit().await?;
+    Ok(())
+}
+
+// Peaks in format 3 were JSON text and become blobs in format 4, which must match
+// PEAK_FORMAT_PREFIX in src/lib/db.ts. Older formats were never read again, so they
+// are dropped along with any JSON that does not parse, to be recomputed.
+async fn convert_json_peaks(connection: &mut SqliteConnection) -> Result<(), sqlx::Error> {
+    let mut after = 0;
+    loop {
+        // Batched so a large library's JSON is never all in memory at once.
+        let rows: Vec<(i64, String, String)> = sqlx::query_as(
+            "SELECT id, peaks, peaks_version FROM recordings
+             WHERE id > ? AND substr(peaks_version, 1, 2) = '3:' AND typeof(peaks) = 'text'
+             ORDER BY id LIMIT 200",
+        )
+        .bind(after)
+        .fetch_all(&mut *connection)
+        .await?;
+        let Some(&(last, ..)) = rows.last() else {
+            break;
+        };
+        after = last;
+        for (id, json, version) in rows {
+            let peaks = serde_json::from_str::<Vec<Vec<f32>>>(&json)
+                .ok()
+                .filter(|peaks| peaks::is_usable(peaks));
+            let Some(peaks) = peaks else { continue };
+            sqlx::query("UPDATE recordings SET peaks = ?, peaks_version = ? WHERE id = ?")
+                .bind(peaks::encode(&peaks))
+                .bind(format!("4:{}", &version[2..]))
+                .bind(id)
+                .execute(&mut *connection)
+                .await?;
+        }
+    }
+    connection
+        .execute(
+            "UPDATE recordings SET peaks = NULL, peaks_version = NULL
+             WHERE peaks_version IS NOT NULL AND substr(peaks_version, 1, 2) <> '4:'",
+        )
+        .await?;
     Ok(())
 }
 
@@ -436,7 +481,7 @@ async fn create_schema(connection: &mut SqliteConnection) -> Result<(), sqlx::Er
             original_duration_seconds REAL,
             original_time_reference INTEGER,
             original_audio_hash TEXT,
-            peaks TEXT,
+            peaks BLOB,
             peaks_version TEXT,
             loudness_lufs REAL,
             sample_peak REAL,
@@ -627,6 +672,44 @@ mod tests {
             assert_eq!(
                 row,
                 ("inbox".into(), "present".into(), None, "a.wav".into())
+            );
+        });
+    }
+
+    #[test]
+    fn converts_json_peaks_to_blobs() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_FILE);
+        block_on(async {
+            migrate(&path).await.unwrap();
+            let mut connection = open(&path).await;
+            sqlx::raw_sql(
+                r#"PRAGMA user_version = 8;
+                 INSERT INTO library_folders (path) VALUES ('/library');
+                 INSERT INTO recordings (library_folder_id, file_path, file_name, peaks, peaks_version)
+                 VALUES (1, '/library/a.wav', 'a.wav', '[[0.5,1.0],[0.25,0.0]]', '3:a'),
+                        (1, '/library/b.wav', 'b.wav', '[[0.5', '3:b'),
+                        (1, '/library/c.wav', 'c.wav', '[[0.5]]', '2:c');"#,
+            )
+            .execute(&mut connection)
+            .await
+            .unwrap();
+            migrate(&path).await.unwrap();
+            let rows: Vec<(Option<Vec<u8>>, Option<String>)> =
+                sqlx::query_as("SELECT peaks, peaks_version FROM recordings ORDER BY id")
+                    .fetch_all(&mut connection)
+                    .await
+                    .unwrap();
+            assert_eq!(
+                rows,
+                [
+                    (
+                        Some(peaks::encode(&[vec![0.5, 1.0], vec![0.25, 0.0]])),
+                        Some("4:a".into())
+                    ),
+                    (None, None),
+                    (None, None),
+                ]
             );
         });
     }
