@@ -22,7 +22,7 @@ Stored peaks are drawn as soon as a recording is selected, and the file version 
 
 ### Windows
 
-Graze ships on Windows as well as macOS. Testing uses a Windows VM. There is no CI on every push, because the GitHub Actions budget would not cover it. A manually triggered workflow builds the macOS and Windows releases.
+Graze ships on Windows as well as macOS. Testing uses a separate Windows PC. There is no CI on every push, because the GitHub Actions budget would not cover it. A manually triggered workflow builds the macOS and Windows releases.
 
 ### Dynamic collections
 
@@ -69,7 +69,7 @@ Output device selection, varispeed and pitch preview, and audible scrubbing, bui
 ### Windows bring-up
 
 - **Status.** Not started. [Track document](roadmap/windows-bring-up.md)
-- **Scope.** Run a build in a Windows VM, widen the asset protocol scope beyond `$HOME` and `/Volumes`, and record what breaks.
+- **Scope.** Run a build on a Windows PC, widen the asset protocol scope beyond `$HOME` and `/Volumes`, and record what breaks.
 
 ### Waveform loading
 
@@ -93,7 +93,7 @@ Carried over from the [redesign](redesign.md#drag-out). [Track document](roadmap
 ### Windows
 
 - **Status.** Not started. [Track document](roadmap/windows.md)
-- **Scope.** Fix the bring-up findings, verify Graze in the VM, and add a manual release workflow for macOS and Windows.
+- **Scope.** Fix the bring-up findings, verify Graze on the Windows PC, and add a manual release workflow for macOS and Windows.
 
 ### Map
 

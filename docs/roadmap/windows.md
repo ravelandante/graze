@@ -2,21 +2,21 @@
 
 Milestone not started. Part of the [improvements](../improvements.md#windows).
 
-Graze ships on Windows alongside macOS. Testing uses a Windows VM; there is no CI on every push. [Windows bring-up](windows-bring-up.md) adds its findings here as steps.
+Graze ships on Windows alongside macOS. Testing uses a separate Windows PC; there is no CI on every push. [Windows bring-up](windows-bring-up.md) adds its findings here as steps.
 
 - [ ] [Fix the bring-up findings](#fix-the-bring-up-findings)
-- [ ] [Verify Graze in the VM](#verify-graze-in-the-vm)
+- [ ] [Verify Graze on the Windows PC](#verify-graze-on-the-windows-pc)
 - [ ] [Build releases on demand](#build-releases-on-demand)
 
 ## Fix the bring-up findings
 
 To be broken into steps from the bring-up's list.
 
-## Verify Graze in the VM
+## Verify Graze on the Windows PC
 
-Run the verification of each completed milestone in the Windows VM, including native playback through WASAPI and Drag-out into Explorer and a DAW.
+Run the verification of each completed milestone on the Windows PC, including native playback through WASAPI and Drag-out into Explorer and a DAW.
 
-**Verification.** Every check passes in the VM, or the exceptions are listed here with reasons.
+**Verification.** Every check passes on the Windows PC, or the exceptions are listed here with reasons.
 
 ## Build releases on demand
 
