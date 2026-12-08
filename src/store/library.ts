@@ -8,6 +8,7 @@ import {
   renameCollection as dbRenameCollection,
   fetchCollections,
   fetchMemberships,
+  allowLibraryFolders,
   fetchLibraryFolders,
   insertLibraryFolder,
   fetchFolderRecordingIds,
@@ -520,6 +521,7 @@ export const createLibrarySlice: StateCreator<
 
   loadAll: () =>
     reconcile(store, async () => {
+      await allowLibraryFolders();
       const [
         recordings,
         collections,
@@ -642,6 +644,7 @@ export const createLibrarySlice: StateCreator<
         await invoke("unwatch_folder", { path: folderPath });
         throw error;
       }
+      await allowLibraryFolders();
       set({ libraryFolders: [...get().libraryFolders, folder] });
       const known = get().recordings.filter(({ filePath }) =>
         isWithinPaths(filePath, roots, separator),

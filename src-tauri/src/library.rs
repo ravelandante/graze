@@ -1,7 +1,10 @@
+use crate::database::library_pool;
 use crate::scan::is_in_library;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Component, Path, PathBuf};
+use tauri::Manager;
+use tauri_plugin_sql::DbInstances;
 use unicode_normalization::UnicodeNormalization;
 
 pub(crate) fn path_key(path: &Path) -> String {
@@ -56,6 +59,30 @@ pub(crate) fn remove_created_folders(created: Vec<PathBuf>) {
 #[tauri::command]
 pub async fn create_library_folder(path: String) -> Result<(), String> {
     std::fs::create_dir_all(&path).map_err(|e| e.to_string())
+}
+
+// The asset protocol scope follows the library folders rather than a fixed
+// list of roots, so a library on any Windows drive plays while files outside
+// every library stay unreachable. Paths come from the database, not the
+// caller. Tauri's scope cannot revoke a path, so a removed folder stays
+// allowed until the app restarts.
+#[tauri::command]
+pub async fn allow_library_folders(
+    app: tauri::AppHandle,
+    instances: tauri::State<'_, DbInstances>,
+) -> Result<(), String> {
+    let pool = library_pool(&instances).await?;
+    let folders: Vec<String> = sqlx::query_scalar("SELECT path FROM library_folders")
+        .fetch_all(&pool)
+        .await
+        .map_err(|e| e.to_string())?;
+    let scope = app.asset_protocol_scope();
+    for folder in folders {
+        scope
+            .allow_directory(&folder, true)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 #[derive(serde::Serialize)]

@@ -221,6 +221,7 @@ pub fn run() {
             database::prepare_database,
             database::set_recordings_tag,
             database::upsert_recordings,
+            library::allow_library_folders,
             library::create_library_folder,
             library::trash_recordings,
             ingest::validate_import_destination,

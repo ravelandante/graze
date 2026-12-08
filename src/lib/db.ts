@@ -323,6 +323,11 @@ export async function fetchLibraryFolders(): Promise<LibraryFolder[]> {
   return rows.map((row) => ({ ...row, isDefault: row.isDefault === 1 }));
 }
 
+export async function allowLibraryFolders(): Promise<void> {
+  await getDb();
+  await invoke("allow_library_folders");
+}
+
 export async function insertLibraryFolder(
   path: string,
   isDefault: boolean,
