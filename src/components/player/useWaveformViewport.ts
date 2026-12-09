@@ -3,12 +3,19 @@ import type { TrimRegion } from "@hooks/useTrim";
 
 type PinchEvent = Event & { clientX: number; scale: number };
 
+// The waveform stays mounted across recordings, so a zoom belongs to the
+// recording it was made on and is dropped when `source` changes.
 export function useWaveformViewport(
   ref: RefObject<HTMLDivElement | null>,
+  source: string,
   duration: number,
   enabled: boolean,
 ) {
-  const [viewport, setViewport] = useState<TrimRegion | null>(null);
+  const [zoom, setZoom] = useState<{
+    source: string;
+    viewport: TrimRegion;
+  } | null>(null);
+  const viewport = zoom?.source === source ? zoom.viewport : null;
 
   useEffect(() => {
     const element = ref.current;
@@ -16,6 +23,17 @@ export function useWaveformViewport(
       return;
     const target = element;
     let pinchScale = 1;
+
+    function setViewport(
+      update: (current: TrimRegion | null) => TrimRegion | null,
+    ) {
+      setZoom((zoom) => {
+        const current = zoom?.source === source ? zoom.viewport : null;
+        const next = update(current);
+        if (next === current) return zoom;
+        return next && { source, viewport: next };
+      });
+    }
 
     function zoom(factor: number, clientX: number) {
       const bounds = target.getBoundingClientRect();
@@ -94,7 +112,7 @@ export function useWaveformViewport(
       element.removeEventListener("gesturestart", beginPinch);
       element.removeEventListener("gesturechange", pinch);
     };
-  }, [ref, duration, enabled]);
+  }, [ref, source, duration, enabled]);
 
   return enabled ? viewport : null;
 }

@@ -1,6 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { TrimRegion } from "@hooks/useTrim";
+import {
+  BAR_PITCH,
+  CURSOR_COLOR,
+  PROGRESS_COLOR,
+  WAVE_COLOR,
+  barCount,
+  barMagnitudes,
+  drawBars,
+  prepareCanvas,
+} from "./waveformBars";
 
 interface Props {
   filePath: string;
@@ -31,8 +41,8 @@ export function ZoomedWaveform({
   } | null>(null);
   const { start, end } = viewport;
   const span = end - start;
-  const bars = Math.ceil(width / 3);
-  const columns = Math.min(4096, bars * 3);
+  const bars = barCount(width);
+  const columns = Math.min(4096, bars * BAR_PITCH);
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
@@ -87,48 +97,21 @@ export function ZoomedWaveform({
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (!canvas || !ctx || bars === 0) return;
-    const dpr = window.devicePixelRatio;
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
-    ctx.scale(dpr, dpr);
-
+    if (!canvas || bars === 0) return;
+    const ctx = prepareCanvas(canvas, width, height);
+    if (!ctx) return;
     const ready = detail?.viewport === viewport;
-    const peaks = ready ? detail.peaks : overview;
-    const magnitudes = Array.from({ length: channelCount }, (_, channel) => {
-      const source =
-        channelCount === 1
-          ? peaks.slice(0, 2)
-          : peaks.slice(channel, channel + 1);
-      const reference =
-        channelCount === 1
-          ? overview.slice(0, 2)
-          : overview.slice(channel, channel + 1);
-      let max = 0;
-      for (const samples of reference) {
-        for (const sample of samples) max = Math.max(max, Math.abs(sample));
-      }
-      return Array.from({ length: bars }, (_, bar) => {
-        const from = Math.min(1, (bar * 3) / width);
-        const to = Math.min(1, ((bar + 1) * 3) / width);
-        const first = ready ? from : (start + from * span) / duration;
-        const last = ready ? to : (start + to * span) / duration;
-        let peak = 0;
-        for (const samples of source) {
-          const endIndex = Math.min(
-            samples.length,
-            Math.ceil(last * samples.length),
-          );
-          for (let i = Math.floor(first * samples.length); i < endIndex; i++) {
-            peak = Math.max(peak, Math.abs(samples[i]));
-          }
-        }
-        return Math.min(1, peak / (max || 1));
-      });
-    });
+    const magnitudes = ready
+      ? barMagnitudes(detail.peaks, overview, channelCount, width)
+      : barMagnitudes(
+          overview,
+          overview,
+          channelCount,
+          width,
+          start / duration,
+          end / duration,
+        );
 
-    const lane = height / channelCount;
     let frame = 0;
     let previous = NaN;
     const draw = () => {
@@ -138,16 +121,11 @@ export function ZoomedWaveform({
         previous = progress;
         ctx.fillStyle = "#18181b";
         ctx.fillRect(0, 0, width, height);
-        magnitudes.forEach((channel, row) => {
-          channel.forEach((magnitude, bar) => {
-            const x = bar * 3;
-            const barHeight = Math.max(1, magnitude * lane);
-            ctx.fillStyle = x < progress ? "#e4e4e7" : "#71717a";
-            ctx.fillRect(x, row * lane + (lane - barHeight) / 2, 2, barHeight);
-          });
-        });
+        drawBars(ctx, magnitudes, height, (x) =>
+          x < progress ? PROGRESS_COLOR : WAVE_COLOR,
+        );
         if (progress >= 0 && progress <= width) {
-          ctx.fillStyle = "#a1a1aa";
+          ctx.fillStyle = CURSOR_COLOR;
           ctx.fillRect(Math.min(progress, width - 1), 0, 1, height);
         }
       }

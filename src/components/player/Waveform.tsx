@@ -3,21 +3,32 @@ import {
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type Ref,
 } from "react";
-import WaveSurfer from "wavesurfer.js";
 import type { TrimAudition } from "@hooks/useTrimAudition";
 import type { TrimRegion } from "@hooks/useTrim";
 import { WaveformTrimRegion } from "./WaveformTrimRegion";
 import { createPlaybackClock } from "@lib/playbackClock";
+import type { PlaybackPosition } from "@lib/playbackPosition";
 import { useWaveformViewport } from "./useWaveformViewport";
 import { ZoomedWaveform } from "./ZoomedWaveform";
+import {
+  CURSOR_COLOR,
+  PROGRESS_COLOR,
+  WAVE_COLOR,
+  barMagnitudes,
+  drawBars,
+  prepareCanvas,
+} from "./waveformBars";
 
 interface Props {
   height?: number;
   peaks: number[][];
+  /** Identifies the recording shown, so per-recording state resets when it changes. */
+  sourceKey: string;
   filePath: string;
   fileVersion: string | null;
   duration?: number;
@@ -31,9 +42,31 @@ interface Props {
   nudgeStepRef: Ref<() => number>;
 }
 
+// The recording's metadata gives its duration; the media element's stands in
+// only when the metadata lacked one.
+function useTimelineDuration(audioEl: HTMLAudioElement, duration?: number) {
+  const [mediaDuration, setMediaDuration] = useState(NaN);
+  useEffect(() => {
+    if (duration) return;
+    const update = () =>
+      setMediaDuration(
+        audioEl.currentSrc === audioEl.src ? audioEl.duration : NaN,
+      );
+    update();
+    audioEl.addEventListener("durationchange", update);
+    return () => audioEl.removeEventListener("durationchange", update);
+  }, [audioEl, duration]);
+  return duration || (Number.isFinite(mediaDuration) ? mediaDuration : 0);
+}
+
+function seek(media: HTMLMediaElement, time: number) {
+  media.currentTime = time;
+}
+
 export function Waveform({
   height = 64,
   peaks,
+  sourceKey,
   filePath,
   fileVersion,
   duration,
@@ -47,134 +80,107 @@ export function Waveform({
   nudgeStepRef,
 }: Props) {
   const waveformRef = useRef<HTMLDivElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const wsRef = useRef<WaveSurfer | null>(null);
-  const heightRef = useRef(height);
-  const [status, setStatus] = useState<"loading" | "ready" | "error">(
-    "loading",
+  const waveRef = useRef<HTMLCanvasElement>(null);
+  const progressRef = useRef<HTMLCanvasElement>(null);
+  const cursorRef = useRef<HTMLDivElement>(null);
+  const clockRef = useRef<ReturnType<typeof createPlaybackClock> | null>(null);
+  const drawn = useRef<{ peaks: number[][]; channelCount: number } | null>(
+    null,
   );
-  heightRef.current = height;
+  const [width, setWidth] = useState(0);
+  const timelineDuration = useTimelineDuration(audioEl, duration);
 
-  useEffect(() => {
-    if (!containerRef.current) return;
-    setStatus("loading");
+  useLayoutEffect(() => {
+    const element = waveformRef.current;
+    if (!element) return;
+    const measure = () => setWidth(element.clientWidth);
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    measure();
+    return () => observer.disconnect();
+  }, []);
 
-    // WaveSurfer compares against currentSrc, which can still point at the previous
-    // file during a track change. Wait for the player's source to become current.
-    function renderWaveform() {
-      if (!containerRef.current || wsRef.current) return;
-      const ws = WaveSurfer.create({
-        container: containerRef.current,
-        waveColor: "#71717a",
-        progressColor: "#e4e4e7",
-        cursorColor: "#a1a1aa",
-        barWidth: 2,
-        barGap: 1,
-        height: Math.floor(heightRef.current / channelCount),
-        normalize: true,
-        media: audioEl,
-        peaks,
-        duration,
-        ...(channelCount > 1
-          ? {
-              splitChannels: Array.from({ length: channelCount }, () => ({
-                waveColor: "#71717a",
-                progressColor: "#e4e4e7",
-                cursorColor: "#a1a1aa",
-              })),
-            }
-          : {}),
-      });
-
-      // WaveSurfer draws the playhead from getCurrentTime on every frame.
-      const clock = createPlaybackClock(audioEl);
-      ws.getCurrentTime = clock.currentTime;
-      ws.on("destroy", clock.dispose);
-
-      ws.on("ready", () => {
-        setStatus("ready");
-        // The frame loop draws the position during playback, and seeking the
-        // shared element mid-playback interrupts the audio.
-        if (
-          audioEl.paused &&
-          Number.isFinite(audioEl.duration) &&
-          audioEl.duration > 0 &&
-          audioEl.currentTime > 0
-        ) {
-          ws.seekTo(audioEl.currentTime / audioEl.duration);
-        }
-      });
-      ws.on("error", () =>
-        setStatus((current) => (current === "ready" ? current : "error")),
-      );
-      wsRef.current = ws;
-    }
-
-    function handleError() {
-      if (duration && audioEl.currentSrc === audioEl.src) renderWaveform();
-      else setStatus((current) => (current === "ready" ? current : "error"));
-    }
-    if (audioEl.error) {
-      handleError();
-    } else if (audioEl.readyState >= 1 && audioEl.currentSrc === audioEl.src) {
-      renderWaveform();
-    } else {
-      audioEl.addEventListener("loadedmetadata", renderWaveform, {
-        once: true,
-      });
-    }
-    audioEl.addEventListener("error", handleError);
+  useLayoutEffect(() => {
+    const clock = createPlaybackClock(audioEl);
+    clockRef.current = clock;
     return () => {
-      audioEl.removeEventListener("loadedmetadata", renderWaveform);
-      audioEl.removeEventListener("error", handleError);
-      wsRef.current?.destroy();
-      wsRef.current = null;
+      clock.dispose();
+      clockRef.current = null;
     };
-  }, [channelCount, peaks, duration, audioEl]);
+  }, [audioEl]);
 
-  // Height changes re-render the existing instance instead of rebuilding it;
-  // rAF-throttled so drag-resizing costs at most one redraw per frame.
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      wsRef.current?.setOptions({ height: Math.floor(height / channelCount) });
-    });
+  const position = useMemo<PlaybackPosition>(
+    () => ({
+      currentTime: () =>
+        audition?.currentTime() ?? clockRef.current?.currentTime() ?? 0,
+    }),
+    [audition],
+  );
+
+  // The played and unplayed waveforms are drawn once each; playback only
+  // moves the clip between them. New peaks draw before the next paint, while
+  // resizing redraws at most once per frame.
+  useLayoutEffect(() => {
+    if (width <= 0) return;
+    const draw = () => {
+      const magnitudes = barMagnitudes(peaks, peaks, channelCount, width);
+      for (const [canvas, color] of [
+        [waveRef.current, WAVE_COLOR],
+        [progressRef.current, PROGRESS_COLOR],
+      ] as const) {
+        const ctx = canvas && prepareCanvas(canvas, width, height);
+        if (ctx) drawBars(ctx, magnitudes, height, () => color);
+      }
+      drawn.current = { peaks, channelCount };
+    };
+    if (
+      drawn.current?.peaks !== peaks ||
+      drawn.current.channelCount !== channelCount
+    ) {
+      draw();
+      return;
+    }
+    const frame = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(frame);
-  }, [height, channelCount]);
+  }, [peaks, channelCount, width, height]);
 
-  const trimDuration =
-    status === "ready" ? (wsRef.current?.getDuration() ?? 0) : 0;
+  useLayoutEffect(() => {
+    const progress = progressRef.current;
+    const cursor = cursorRef.current;
+    if (!progress || !cursor || timelineDuration <= 0) return;
+    let frame = 0;
+    let previous = NaN;
+    const draw = () => {
+      const fraction = Math.max(
+        0,
+        Math.min(1, position.currentTime() / timelineDuration),
+      );
+      if (fraction !== previous) {
+        previous = fraction;
+        progress.style.clipPath = `inset(0 ${(1 - fraction) * 100}% 0 0)`;
+        cursor.style.left = `${fraction * 100}%`;
+      }
+      frame = requestAnimationFrame(draw);
+    };
+    draw();
+    return () => cancelAnimationFrame(frame);
+  }, [position, timelineDuration]);
+
   const editable = trimEditable && !audioEl.error;
-  const viewport = useWaveformViewport(waveformRef, trimDuration, editable);
-  const visibleSpan = viewport ? viewport.end - viewport.start : trimDuration;
+  const viewport = useWaveformViewport(
+    waveformRef,
+    sourceKey,
+    timelineDuration,
+    editable,
+  );
+  const visibleSpan = viewport
+    ? viewport.end - viewport.start
+    : timelineDuration;
   const getNudgeStep = useCallback(() => {
     const width = waveformRef.current?.clientWidth || 1;
     return Math.max(1, Math.round((visibleSpan * 1000) / width)) / 1000;
   }, [visibleSpan]);
   useImperativeHandle(nudgeStepRef, () => getNudgeStep, [getNudgeStep]);
-  const currentTime = useCallback(
-    () => audition?.currentTime() ?? wsRef.current?.getCurrentTime() ?? 0,
-    [audition],
-  );
-
-  useLayoutEffect(() => {
-    const container = containerRef.current;
-    if (!container || !audition || trimDuration <= 0) return;
-    let frame = 0;
-    function draw() {
-      if (!container || !audition) return;
-      const progress = Math.min(
-        100,
-        (100 * audition.currentTime()) / trimDuration,
-      );
-      container.style.setProperty("--audition-progress", `${progress}%`);
-      frame = requestAnimationFrame(draw);
-    }
-    draw();
-    return () => {
-      cancelAnimationFrame(frame);
-      container.style.removeProperty("--audition-progress");
-    };
-  }, [audition, trimDuration]);
 
   return (
     <div
@@ -183,44 +189,48 @@ export function Waveform({
       style={{ height }}
       data-waveform-zoomed={viewport ? "" : undefined}
     >
-      {status === "loading" && (
-        <div className="absolute inset-0 animate-pulse rounded bg-zinc-800" />
-      )}
-      {status === "error" && (
-        <p
-          role="status"
-          className="absolute inset-0 grid place-items-center text-xs text-zinc-400"
-        >
-          Waveform unavailable
-        </p>
-      )}
-      <div
-        ref={containerRef}
-        className={viewport ? "invisible w-full" : "w-full"}
-        data-audition={audition ? "" : undefined}
-      />
+      <div className={viewport ? "invisible" : undefined}>
+        <canvas
+          ref={waveRef}
+          className="absolute inset-0 h-full w-full"
+          aria-hidden="true"
+        />
+        <canvas
+          ref={progressRef}
+          className="absolute inset-0 h-full w-full"
+          style={{ clipPath: "inset(0 100% 0 0)" }}
+          aria-hidden="true"
+        />
+        <div
+          ref={cursorRef}
+          className="absolute inset-y-0 w-px"
+          style={{ left: 0, backgroundColor: CURSOR_COLOR }}
+        />
+      </div>
       {viewport && (
         <ZoomedWaveform
+          key={sourceKey}
           filePath={filePath}
           version={fileVersion}
           viewport={viewport}
           overview={peaks}
-          duration={trimDuration}
+          duration={timelineDuration}
           height={height}
           channelCount={channelCount}
-          currentTime={currentTime}
+          currentTime={position.currentTime}
         />
       )}
-      {Number.isFinite(trimDuration) && trimDuration > 0 && (
+      {timelineDuration > 0 && (
         <WaveformTrimRegion
-          duration={trimDuration}
-          viewport={viewport ?? { start: 0, end: trimDuration }}
+          key={sourceKey}
+          duration={timelineDuration}
+          viewport={viewport ?? { start: 0, end: timelineDuration }}
           region={trimRegion}
           editable={editable}
           onSetRegion={onSetTrimRegion}
           onEditPoint={onEditPoint}
           getNudgeStep={getNudgeStep}
-          onSeek={(fraction) => wsRef.current?.seekTo(fraction)}
+          onSeek={(fraction) => seek(audioEl, fraction * timelineDuration)}
         />
       )}
     </div>

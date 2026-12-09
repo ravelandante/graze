@@ -39,19 +39,6 @@ body {
   background: #52525b;
 }
 
-/* WaveSurfer sets the regular playback position with inline styles. */
-[data-audition] *::part(canvases) {
-  clip-path: inset(0 0 0 var(--audition-progress, 0%)) !important;
-}
-
-[data-audition] *::part(progress) {
-  width: var(--audition-progress, 0%) !important;
-}
-
-[data-audition] *::part(cursor) {
-  left: var(--audition-progress, 0%) !important;
-}
-
 [data-playbar]:has(
     :is([data-trim-edge="start"], [data-trim-timestamp="start"]):focus
   )

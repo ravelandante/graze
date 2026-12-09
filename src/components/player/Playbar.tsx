@@ -259,7 +259,7 @@ export function Playbar({
                   }}
                 >
                   <Waveform
-                    key={trim.recordingKey ?? recording.filePath}
+                    sourceKey={trim.recordingKey ?? recording.filePath}
                     height={waveformHeight}
                     peaks={peaks}
                     filePath={recording.filePath}
