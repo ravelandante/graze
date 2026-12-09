@@ -41,6 +41,9 @@ sha2 = "0.10"
 unicode-normalization = "0.1"
 ebur128 = "0.1.11"
 tauri-plugin-drag = "2.1.1"
+cpal = "0.18.2"
+rubato = "5.1.0"
+rtrb = "0.4.1"
 
 [target.'cfg(any(target_vendor = "apple", target_os = "linux"))'.dependencies]
 rustix = { version = "1", features = ["fs"] }

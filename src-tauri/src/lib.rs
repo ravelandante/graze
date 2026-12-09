@@ -9,6 +9,7 @@ mod library;
 mod metadata;
 mod organise;
 mod peaks;
+mod playback;
 mod relink;
 mod scan;
 mod spectrogram;
@@ -239,6 +240,11 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_sql::Builder::default().build())
         .manage(watcher::WatcherState::default())
+        .setup(|app| {
+            use tauri::Manager;
+            app.manage(playback::Playback::start(app.handle().clone()));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             database::prepare_database,
             database::set_recordings_tag,
@@ -256,6 +262,10 @@ pub fn run() {
             audio_export::discard_audio_export,
             compute_peaks,
             peaks::read_peaks,
+            playback::playback_load,
+            playback::playback_play,
+            playback::playback_pause,
+            playback::playback_seek,
             waveform_detail::compute_waveform_detail,
             spectrogram::compute_spectrogram,
             trim_preview::prepare_trim_preview,

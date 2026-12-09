@@ -3,13 +3,67 @@ use std::ops::Range;
 use std::path::Path;
 
 use symphonia::core::audio::SampleBuffer;
-use symphonia::core::codecs::DecoderOptions;
-use symphonia::core::formats::{FormatOptions, SeekMode, SeekTo};
+use symphonia::core::codecs::{Decoder, DecoderOptions};
+use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
 use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
+use symphonia::core::units::TimeBase;
 
 use crate::file_version;
+
+pub struct Track {
+    pub format: Box<dyn FormatReader>,
+    pub decoder: Box<dyn Decoder>,
+    pub track_id: u32,
+    pub frame_count: Option<u64>,
+    pub time_base: Option<TimeBase>,
+}
+
+/// Opens the first audio track. Gapless mode trims encoder delay and padding,
+/// so timestamps start at the first audible frame.
+pub fn open_track(file_path: &str, file: File, enable_gapless: bool) -> Result<Track, String> {
+    let mss = MediaSourceStream::new(Box::new(file), Default::default());
+
+    let mut hint = Hint::new();
+    if let Some(ext) = Path::new(file_path).extension().and_then(|e| e.to_str()) {
+        hint.with_extension(ext);
+    }
+
+    let probed = symphonia::default::get_probe()
+        .format(
+            &hint,
+            mss,
+            &FormatOptions {
+                enable_gapless,
+                ..Default::default()
+            },
+            &MetadataOptions::default(),
+        )
+        .map_err(|e| format!("unsupported format: {e}"))?;
+
+    let format = probed.format;
+
+    let track = format
+        .tracks()
+        .iter()
+        .find(|t| t.codec_params.codec != symphonia::core::codecs::CODEC_TYPE_NULL)
+        .ok_or("no audio track found")?;
+
+    let track_id = track.id;
+    let frame_count = track.codec_params.n_frames;
+    let time_base = track.codec_params.time_base;
+    let decoder = symphonia::default::get_codecs()
+        .make(&track.codec_params, &DecoderOptions::default())
+        .map_err(|e| e.to_string())?;
+    Ok(Track {
+        format,
+        decoder,
+        track_id,
+        frame_count,
+        time_base,
+    })
+}
 
 pub struct StreamInfo {
     pub channels: usize,
@@ -61,39 +115,13 @@ pub fn for_each_packet_in_range(
     range: Option<Range<f64>>,
     mut on_samples: impl FnMut(&StreamInfo, f64, &[f32]),
 ) -> Result<(), String> {
-    let mss = MediaSourceStream::new(Box::new(file), Default::default());
-
-    let mut hint = Hint::new();
-    if let Some(ext) = Path::new(file_path).extension().and_then(|e| e.to_str()) {
-        hint.with_extension(ext);
-    }
-
-    let probed = symphonia::default::get_probe()
-        .format(
-            &hint,
-            mss,
-            &FormatOptions {
-                enable_gapless: range.is_some(),
-                ..Default::default()
-            },
-            &MetadataOptions::default(),
-        )
-        .map_err(|e| format!("unsupported format: {e}"))?;
-
-    let mut format = probed.format;
-
-    let track = format
-        .tracks()
-        .iter()
-        .find(|t| t.codec_params.codec != symphonia::core::codecs::CODEC_TYPE_NULL)
-        .ok_or("no audio track found")?;
-
-    let track_id = track.id;
-    let frame_count = track.codec_params.n_frames;
-    let time_base = track.codec_params.time_base;
-    let mut decoder = symphonia::default::get_codecs()
-        .make(&track.codec_params, &DecoderOptions::default())
-        .map_err(|e| e.to_string())?;
+    let Track {
+        mut format,
+        mut decoder,
+        track_id,
+        frame_count,
+        time_base,
+    } = open_track(file_path, file, range.is_some())?;
 
     if let Some(range) = &range {
         if range.start > 0.0 {
