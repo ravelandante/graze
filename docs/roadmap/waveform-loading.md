@@ -14,7 +14,7 @@ This milestone removes steps from that path and draws the waveform on a canvas t
 
 - [x] [Store peaks as binary](#store-peaks-as-binary)
 - [x] [Draw stored peaks before checking the file](#draw-stored-peaks-before-checking-the-file)
-- [ ] [Preload neighbouring peaks](#preload-neighbouring-peaks)
+- [x] [Preload neighbouring peaks](#preload-neighbouring-peaks)
 - [ ] [Draw the waveform on a canvas](#draw-the-waveform-on-a-canvas)
 
 ## Store peaks as binary

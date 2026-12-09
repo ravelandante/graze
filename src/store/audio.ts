@@ -55,6 +55,7 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
   const pending = new Map<number, PeakJob>();
   const active = new Map<number, PeakJob>();
   const reading = new Set<number>();
+  const preloading = new Set<number>();
   const observed = new Map<
     number,
     { version: string | null; request: number }
@@ -310,6 +311,37 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
       } finally {
         reading.delete(id);
       }
+    },
+
+    // Only stored peaks are read; the file is checked once a recording is
+    // selected, as with any stored peaks.
+    preloadPeaks: async (ids) => {
+      await Promise.all(
+        ids.map(async (id) => {
+          const recording = getRecording(id);
+          const version = get().peakVersions.get(id);
+          if (
+            recording?.presence !== "present" ||
+            !version ||
+            get().peaksCache.has(id) ||
+            reading.has(id) ||
+            preloading.has(id)
+          ) {
+            return;
+          }
+          preloading.add(id);
+          try {
+            await showStoredPeaks(recording, version);
+          } catch (err) {
+            console.warn(
+              `Could not preload waveform for ${recording.fileName}:`,
+              err,
+            );
+          } finally {
+            preloading.delete(id);
+          }
+        }),
+      );
     },
 
     startPeakComputation: async (targets?: Recording[]) => {

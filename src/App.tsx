@@ -19,6 +19,7 @@ import { registerWatcherListener } from "./lib/watcher";
 import { isFilterActive, matchesFilter } from "./lib/filterColumns";
 import { matchesCatalogueSearch } from "./lib/catalogue";
 import { shortcutsBlocked } from "./lib/shortcuts";
+import { neighbourIds } from "./lib/neighbours";
 import { CollectionSidebar } from "@components/collections/CollectionSidebar";
 import { RecordingList } from "@components/recordings/RecordingList";
 import { RecordingDetail } from "@components/recordings/RecordingDetail";
@@ -40,6 +41,8 @@ export default function App() {
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const status = useStore((s) => s.status);
   const loadAll = useStore((s) => s.loadAll);
+  const preloadPeaks = useStore((s) => s.preloadPeaks);
+  const selectedRecordingId = useStore((s) => s.selectedRecordingId);
   const reconcileLibrary = useStore((s) => s.reconcileLibrary);
   const checkLibraryFolders = useStore((s) => s.checkLibraryFolders);
   const reconcileWatchPaths = useStore((s) => s.reconcileWatchPaths);
@@ -211,9 +214,15 @@ export default function App() {
     (ids: number[]) => {
       displayedIds.current = ids;
       setPlaybackQueue(ids);
+      void preloadPeaks(
+        neighbourIds(ids, useStore.getState().selectedRecordingId),
+      );
     },
-    [setPlaybackQueue],
+    [setPlaybackQueue, preloadPeaks],
   );
+  useEffect(() => {
+    void preloadPeaks(neighbourIds(displayedIds.current, selectedRecordingId));
+  }, [selectedRecordingId, preloadPeaks]);
   const setPoint = trim.setPoint;
   const currentAudition = audition.audition;
   const setTrimPoint = useCallback(

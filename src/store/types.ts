@@ -103,6 +103,7 @@ export interface AudioSlice {
   peakErrorId: number | null;
   checkPeakSources: (targets: Recording[]) => Promise<(string | null)[]>;
   loadPeaks: (id: number) => Promise<void>;
+  preloadPeaks: (ids: number[]) => Promise<void>;
   startPeakComputation: (targets?: Recording[]) => Promise<void>;
 }
 
