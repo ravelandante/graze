@@ -73,7 +73,7 @@ Output device selection, varispeed and pitch preview, and audible scrubbing, bui
 
 ### Waveform loading
 
-- **Status.** In progress. [Track document](roadmap/waveform-loading.md)
+- **Status.** Complete. [Track document](roadmap/waveform-loading.md)
 - **Scope.** Binary peaks, drawing stored peaks before the version check, neighbour preloading, and a canvas waveform that replaces WaveSurfer.
 
 ### Native playback
