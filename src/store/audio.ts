@@ -41,6 +41,13 @@ function cacheWithEviction(
   return next;
 }
 
+function withoutPeaks(cache: Map<number, number[][]>, id: number) {
+  if (!cache.has(id)) return cache;
+  const next = new Map(cache);
+  next.delete(id);
+  return next;
+}
+
 export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
   set,
   get,
@@ -82,7 +89,9 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
       if (previous && previous.request > request) return previous.version;
       const version = versions[index];
       observed.set(id, { version, request });
-      if (version !== previous?.version) changed.add(id);
+      // A first observation is not a change: cached peaks drawn before the
+      // file was checked stay until loadPeaks compares their version.
+      if (previous && version !== previous.version) changed.add(id);
       return version;
     });
     if (changed.size > 0) {
@@ -120,7 +129,11 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
       get().selectedRecordingId === recording.id &&
       getRecording(recording.id)?.presence === "present"
     ) {
-      set({ peakErrorId: recording.id });
+      set((state) => ({
+        peakErrorId: recording.id,
+        // Peaks drawn before the error may be stale, and would hide the retry.
+        peaksCache: withoutPeaks(state.peaksCache, recording.id),
+      }));
     }
   }
 
@@ -145,6 +158,30 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
       active.set(id, next);
       void compute(next);
     }
+  }
+
+  // Drawn before the file check finishes. Peaks from a file that has since
+  // changed stay drawn until their replacement is computed.
+  async function showStoredPeaks(recording: Recording, version: string) {
+    const { id, filePath } = recording;
+    const peaks = await fetchPeaks(id, version);
+    const seen = observed.get(id);
+    if (
+      !hasUsablePeaks(peaks) ||
+      getRecording(id)?.filePath !== filePath ||
+      get().peakVersions.get(id) !== version ||
+      (seen && seen.version !== version)
+    ) {
+      return;
+    }
+    set((state) => ({
+      peaksCache: cacheWithEviction(
+        state.peaksCache,
+        id,
+        peaks,
+        state.selectedRecordingId,
+      ),
+    }));
   }
 
   function enqueue(targets: Recording[]) {
@@ -193,9 +230,10 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
             : row,
         ),
         peakVersions: new Map(state.peakVersions).set(id, version),
-        ...(state.selectedRecordingId === id && hasUsablePeaks(peaks)
-          ? { peaksCache: cacheWithEviction(state.peaksCache, id, peaks, id) }
-          : {}),
+        peaksCache:
+          state.selectedRecordingId === id && hasUsablePeaks(peaks)
+            ? cacheWithEviction(state.peaksCache, id, peaks, id)
+            : withoutPeaks(state.peaksCache, id),
       }));
     } catch (err) {
       if (isCurrent(job)) reportPeakError(recording, err);
@@ -216,7 +254,6 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
     peakVersions: new Map<number, string>(),
     peaksCache: new Map<number, number[][]>(),
     peakErrorId: null,
-    verifiedPeakId: null,
     checkPeakSources,
 
     loadPeaks: async (id) => {
@@ -226,14 +263,19 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
       let job: PeakJob | undefined;
       try {
         if (get().peakErrorId === id) set({ peakErrorId: null });
-        const [version] = await checkPeakSources([recording]);
+        const stored = get().peakVersions.get(id);
+        const [[version]] = await Promise.all([
+          checkPeakSources([recording]),
+          stored && !get().peaksCache.has(id)
+            ? showStoredPeaks(recording, stored)
+            : undefined,
+        ]);
         if (!version) throw new Error("Could not read the file version");
         job = { recording, version };
         if (!isCurrent(job)) return;
         const { peaksCache, peakVersions, selectedRecordingId } = get();
-        if (selectedRecordingId === id) set({ verifiedPeakId: id });
         const cached = peaksCache.get(id);
-        if (cached) {
+        if (cached && peakVersions.get(id) === version) {
           set({
             peaksCache: cacheWithEviction(
               peaksCache,

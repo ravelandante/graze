@@ -13,7 +13,7 @@ Selecting a recording runs five steps in sequence before its waveform shows:
 This milestone removes steps from that path and draws the waveform on a canvas that stays mounted.
 
 - [x] [Store peaks as binary](#store-peaks-as-binary)
-- [ ] [Draw stored peaks before checking the file](#draw-stored-peaks-before-checking-the-file)
+- [x] [Draw stored peaks before checking the file](#draw-stored-peaks-before-checking-the-file)
 - [ ] [Preload neighbouring peaks](#preload-neighbouring-peaks)
 - [ ] [Draw the waveform on a canvas](#draw-the-waveform-on-a-canvas)
 

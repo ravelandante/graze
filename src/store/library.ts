@@ -222,7 +222,6 @@ function withoutRecordings(state: AppState, idSet: Set<number>) {
     peakVersions,
     peaksCache,
     peakErrorId,
-    verifiedPeakId,
     selectedIds,
     memberships,
     recordingMemberships,
@@ -253,10 +252,6 @@ function withoutRecordings(state: AppState, idSet: Set<number>) {
     peaksCache: nextPeaksCache,
     peakErrorId:
       peakErrorId !== null && idSet.has(peakErrorId) ? null : peakErrorId,
-    verifiedPeakId:
-      verifiedPeakId !== null && idSet.has(verifiedPeakId)
-        ? null
-        : verifiedPeakId,
     memberships: nextMemberships,
     recordingMemberships: nextRecordingMemberships,
     selectedRecordingId:

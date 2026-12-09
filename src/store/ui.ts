@@ -17,10 +17,9 @@ export const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (
   levelMatchTarget: loadLevelMatchTarget(),
 
   setSelectedRecordingId: (id, selection) => {
-    const { selectedIds, selectedRecordingId } = get();
+    const { selectedIds } = get();
     set({
       selectedRecordingId: id,
-      ...(selectedRecordingId === id ? {} : { verifiedPeakId: null }),
       ...(selection
         ? { selectedIds: selection }
         : selectedIds.size <= 1

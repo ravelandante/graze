@@ -54,8 +54,8 @@ export function Playbar({
   onToggleLevelMatch,
 }: Props) {
   const peaks = useStore((s) =>
-    s.selectedRecordingId != null && s.selectedRecordingId === s.verifiedPeakId
-      ? (s.peaksCache.get(s.selectedRecordingId) ?? undefined)
+    s.selectedRecordingId != null
+      ? s.peaksCache.get(s.selectedRecordingId)
       : undefined,
   );
   const loadPeaks = useStore((s) => s.loadPeaks);
