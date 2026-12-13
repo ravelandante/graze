@@ -3,6 +3,7 @@ mod catalogue;
 mod database;
 mod decode;
 mod file_version;
+mod gazetteer;
 mod ingest;
 mod ixml;
 mod library;
@@ -248,6 +249,7 @@ pub fn run() {
             database::prepare_database,
             database::set_recordings_tag,
             database::upsert_recordings,
+            gazetteer::suggest_places,
             library::allow_library_folders,
             library::create_library_folder,
             library::trash_recordings,

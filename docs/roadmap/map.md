@@ -5,7 +5,7 @@ Milestone in progress. Part of the [improvements](../improvements.md#map).
 Each location value is a place that is pinned once, and recordings can override the pin with their own point. The map is a MapLibre globe that flattens as it zooms in, and it works offline.
 
 - [x] [Store coordinates for locations and recordings](#store-coordinates-for-locations-and-recordings)
-- [ ] [Bundle a gazetteer](#bundle-a-gazetteer)
+- [x] [Bundle a gazetteer](#bundle-a-gazetteer)
 - [ ] [Bundle an offline basemap](#bundle-an-offline-basemap)
 - [ ] [Add the Map view](#add-the-map-view)
 - [ ] [Show the pin in the detail panel](#show-the-pin-in-the-detail-panel)
@@ -19,7 +19,7 @@ A table maps location values to coordinates, and recordings gain optional coordi
 
 ## Bundle a gazetteer
 
-A place-name list, such as GeoNames cities with its attribution, is bundled and searched in Rust to suggest coordinates when a location is first pinned.
+GeoNames `cities5000`, about 70,000 places with at least 5,000 people, is bundled and searched in Rust to suggest coordinates when a location is first pinned. `scripts/build-gazetteer.py` keeps each place's name, its Latin-script alternate names, region, country and coordinates, ordered by population, in a 2.3 MB compressed file embedded in the app. A search ignores case, accents and punctuation, offers exact matches of a name or alternate name, or prefix matches when there are none, and ranks them by population. The attribution required by GeoNames' CC BY 4.0 licence is recorded in `src-tauri/resources/README.md` and is shown in the app alongside the basemap's.
 
 **Verification.** "Gqeberha" suggests the city. A name with no match suggests nothing, and an ambiguous name offers several choices.
 

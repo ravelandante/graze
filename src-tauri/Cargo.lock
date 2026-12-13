@@ -1749,6 +1749,7 @@ dependencies = [
  "chrono",
  "cpal",
  "ebur128",
+ "flate2",
  "id3",
  "notify",
  "quick-xml",
