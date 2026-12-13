@@ -11,6 +11,12 @@ export function recordingPoint(
   return (recording.location && pins.get(recording.location)) || null;
 }
 
+// Six decimals is about 10 cm, so a clicked point is stored without float noise.
+export function roundPoint({ lat, lng }: { lat: number; lng: number }): Point {
+  const round = (value: number) => Math.round(value * 1e6) / 1e6;
+  return { latitude: round(lat), longitude: round(lng) };
+}
+
 export interface Place extends Point {
   name: string;
   region: string;

@@ -1004,9 +1004,12 @@ export const createLibrarySlice: StateCreator<
   pinLocation: async (name, point) => {
     try {
       await setLocationPin(name, point);
-      set(({ locationPins }) => ({
-        locationPins: new Map(locationPins).set(name, point),
-      }));
+      set(({ locationPins }) => {
+        const next = new Map(locationPins);
+        if (point) next.set(name, point);
+        else next.delete(name);
+        return { locationPins: next };
+      });
       return true;
     } catch (error) {
       flashStatus(store, `Could not pin ${name}. ${String(error)}`);

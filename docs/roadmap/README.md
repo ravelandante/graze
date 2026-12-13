@@ -28,7 +28,7 @@ The [improvements plan](../improvements.md) describes the decisions, parked idea
 | [Native playback](native-playback.md) | Complete |
 | [Dynamic collections](dynamic-collections.md) | Not started |
 | [Windows](windows.md) | Not started |
-| [Map](map.md) | In progress (4 of 6) |
+| [Map](map.md) | In progress (5 of 6) |
 | [Drift](drift.md) | Not started |
 | [Playback extras](playback-extras.md) | Not started |
 

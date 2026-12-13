@@ -8,7 +8,7 @@ Each location value is a place that is pinned once, and recordings can override 
 - [x] [Bundle a gazetteer](#bundle-a-gazetteer)
 - [x] [Bundle an offline basemap](#bundle-an-offline-basemap)
 - [x] [Add the Map view](#add-the-map-view)
-- [ ] [Show the pin in the detail panel](#show-the-pin-in-the-detail-panel)
+- [x] [Show the pin in the detail panel](#show-the-pin-in-the-detail-panel)
 - [ ] [Fetch detailed tiles on request](#fetch-detailed-tiles-on-request)
 
 ## Store coordinates for locations and recordings
@@ -33,15 +33,15 @@ Zoom 0–5 of a Protomaps planet build ships as one PMTiles file, embedded in th
 
 **Map** in the sidebar replaces the table with the globe. Library recordings appear as pins clustered when zoomed out. Selecting a pin or cluster lists its recordings over the map for audition, and **Show in Library** applies a location filter that can be saved as a dynamic collection. Pinning mode places or moves a location's or a recording's pin, starting from the gazetteer's suggestion.
 
-**Show in Library** filters by the listed recordings' location values, using "is any of" when there are several, so that the filter can later be saved as a dynamic collection. A recording with its own point but no location value is listed on the map but cannot be found this way. Pinning mode is a panel over the map, opened with **Pin**. Pinning from the detail panel instead may suit the workflow better and is worth revisiting with the next step.
+**Show in Library** filters by the listed recordings' location values, using "is any of" when there are several, so that the filter can later be saved as a dynamic collection. A recording with its own point but no location value is listed on the map but cannot be found this way. Pinning mode is a panel over the map, opened with **Pin**. Pinning is also possible from the detail panel, and the panel stays as the overview of every location and whether it is pinned.
 
 **Verification.** Pins match the recordings' locations. Auditioning from the list plays through the playbar. **Show in Library** lists the same recordings as the cluster, when they all have a location.
 
 ## Show the pin in the detail panel
 
-The detail panel shows a small map of the selected recording's pin, with **Set location on map** opening the Map view in pinning mode.
+The detail panel shows a small map of the selected recordings' pin, and pins from there without opening the Map view. A switch chooses whether the pin belongs to the location, moving every recording with it, or only to the selected recordings. It defaults to the location unless a selected recording already has its own point. Searching the gazetteer, clicking the map or dragging the pin saves straight away. The search starts from the location's name while it has no pin. **Remove pin** clears a location's pin, and **Use location's pin** removes recordings' own points; both are also in the Map view's pinning panel, whose search works the same way. The map stays mounted across selections so that moving through recordings does not reload it, and hides when the selected recordings are at different places.
 
-**Verification.** Selecting recordings updates the pin. A recording without coordinates shows the action without a map.
+**Verification.** Selecting recordings updates the pin. Picking a suggestion for an unpinned location pins every recording with it. Pinning "This recording" moves only that recording, and **Use location's pin** reverts it. A selection at different places says so instead of showing a map.
 
 ## Fetch detailed tiles on request
 

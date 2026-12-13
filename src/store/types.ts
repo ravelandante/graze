@@ -92,7 +92,7 @@ export interface LibrarySlice {
     ids: number[],
     updates: Partial<RecordingDetails>,
   ) => Promise<boolean>;
-  pinLocation: (name: string, point: Point) => Promise<boolean>;
+  pinLocation: (name: string, point: Point | null) => Promise<boolean>;
   setRecordingsPoint: (ids: number[], point: Point | null) => Promise<boolean>;
   trimmingRecordingId: number | null;
   trimRecording: (

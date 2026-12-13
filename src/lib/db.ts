@@ -171,9 +171,13 @@ export async function fetchLocationPins(): Promise<Map<string, Point>> {
 
 export async function setLocationPin(
   name: string,
-  point: Point,
+  point: Point | null,
 ): Promise<void> {
   const d = await getDb();
+  if (!point) {
+    await d.execute("DELETE FROM locations WHERE name = ?", [name]);
+    return;
+  }
   await d.execute(
     `INSERT INTO locations (name, latitude, longitude) VALUES (?1, ?2, ?3)
      ON CONFLICT(name) DO UPDATE SET latitude = ?2, longitude = ?3`,

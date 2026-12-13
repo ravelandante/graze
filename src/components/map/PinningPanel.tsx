@@ -6,22 +6,18 @@ import {
 } from "maplibre-gl";
 import { Check, ChevronLeft, X } from "lucide-react";
 import { useStore } from "@store";
-import { recordingPoint, suggestPlaces, type Place } from "@lib/locations";
+import { recordingPoint, roundPoint, type Place } from "@lib/locations";
 import type { Point } from "@types";
+import { PlaceSearch } from "./PlaceSearch";
 
-type Target =
-  { kind: "location"; name: string } | { kind: "recordings"; ids: number[] };
+type Target = (
+  { kind: "location"; name: string } | { kind: "recordings"; ids: number[] }
+) & {
+  // The place search starts from this, and is empty once there is a pin.
+  query: string;
+};
 
 const PIN = "#fbbf24";
-
-// Six decimals is about 10 cm, so a clicked point is stored without float noise.
-function round(value: number) {
-  return Math.round(value * 1e6) / 1e6;
-}
-
-function toPoint({ lat, lng }: { lat: number; lng: number }): Point {
-  return { latitude: round(lat), longitude: round(lng) };
-}
 
 export function PinningPanel({
   map,
@@ -37,9 +33,7 @@ export function PinningPanel({
   const setRecordingsPoint = useStore((s) => s.setRecordingsPoint);
   const [target, setTarget] = useState<Target | null>(null);
   const [point, setPoint] = useState<Point | null>(null);
-  const [places, setPlaces] = useState<Place[] | null>(null);
   const [query, setQuery] = useState("");
-  const search = useRef(0);
 
   const library = useMemo(
     () => recordings.filter(({ status }) => status === "library"),
@@ -77,35 +71,28 @@ export function PinningPanel({
     flyTo(next);
   }
 
-  function start(next: Target, from: Point | null, name: string | null) {
+  function start(next: Target, from: Point | null) {
     setTarget(next);
     setPoint(from);
-    setPlaces(null);
-    const request = ++search.current;
     if (from) flyTo(from);
-    else if (name)
-      void suggestPlaces(name).then((found) => {
-        // A slower search for an earlier choice must not replace this one's.
-        if (search.current !== request) return;
-        setPlaces(found);
-        if (found.length === 1) pickPlace(found[0]);
-      });
   }
 
   function chooseRecordings() {
     const first = selected[0];
+    const from = recordingPoint(first, locationPins);
     start(
-      { kind: "recordings", ids: selected.map(({ id }) => id) },
-      recordingPoint(first, locationPins),
-      first.location,
+      {
+        kind: "recordings",
+        ids: selected.map(({ id }) => id),
+        query: from ? "" : (first.location ?? ""),
+      },
+      from,
     );
   }
 
   function back() {
-    search.current++;
     setTarget(null);
     setPoint(null);
-    setPlaces(null);
   }
 
   async function save() {
@@ -122,10 +109,15 @@ export function PinningPanel({
     if (await setRecordingsPoint(target.ids, null)) back();
   }
 
+  async function removeLocationPin() {
+    if (target?.kind !== "location") return;
+    if (await pinLocation(target.name, null)) back();
+  }
+
   useEffect(() => {
     if (!target) return;
     const place = (event: MapMouseEvent) =>
-      setPoint(toPoint(event.lngLat.wrap()));
+      setPoint(roundPoint(event.lngLat.wrap()));
     map.on("click", place);
     return () => {
       map.off("click", place);
@@ -144,7 +136,7 @@ export function PinningPanel({
         .setLngLat([point.longitude, point.latitude])
         .addTo(map);
       marker.current.on("dragend", () =>
-        setPoint(toPoint(marker.current!.getLngLat().wrap())),
+        setPoint(roundPoint(marker.current!.getLngLat().wrap())),
       );
     } else {
       marker.current.setLngLat([point.longitude, point.latitude]);
@@ -234,9 +226,8 @@ export function PinningPanel({
                 type="button"
                 onClick={() =>
                   start(
-                    { kind: "location", name },
+                    { kind: "location", name, query: pinned ? "" : name },
                     locationPins.get(name) ?? null,
-                    name,
                   )
                 }
                 className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-zinc-800"
@@ -259,35 +250,26 @@ export function PinningPanel({
         </>
       ) : (
         <>
-          <div className="overflow-y-auto py-1">
-            {places && places.length > 1 && (
-              <p className="px-3 pt-1 pb-0.5 text-xs text-zinc-500">
-                Places with this name
-              </p>
-            )}
-            {places?.map((place) => (
-              <button
-                key={`${place.latitude},${place.longitude}`}
-                type="button"
-                onClick={() => pickPlace(place)}
-                className="flex w-full flex-col px-3 py-1.5 text-left hover:bg-zinc-800"
-              >
-                <span className="truncate text-sm text-zinc-200">
-                  {place.name}
-                </span>
-                <span className="truncate text-xs text-zinc-500">
-                  {[place.region, place.country].filter(Boolean).join(", ")}
-                </span>
-              </button>
-            ))}
-            <p className="px-3 py-1.5 text-xs text-zinc-500">
-              {places?.length === 0 && !point
-                ? "No place with this name was found. "
-                : ""}
+          <div className="flex min-h-0 flex-col gap-1 overflow-y-auto p-2">
+            <PlaceSearch
+              initialQuery={target.query}
+              onPick={pickPlace}
+              pickOnlyMatch
+            />
+            <p className="px-2 py-1 text-xs text-zinc-500">
               Click the map to place the pin, or drag it.
             </p>
           </div>
           <div className="flex items-center gap-2 border-t border-zinc-800 px-3 py-2">
+            {target.kind === "location" && locationPins.has(target.name) && (
+              <button
+                type="button"
+                onClick={() => void removeLocationPin()}
+                className="rounded px-2 py-1 text-xs text-zinc-300 hover:bg-zinc-700"
+              >
+                Remove pin
+              </button>
+            )}
             {hasOwnPoints && (
               <button
                 type="button"
