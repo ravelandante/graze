@@ -109,6 +109,13 @@ impl Track {
         Some((self.seconds_at(start), self.seconds_at(end)))
     }
 
+    /// The recording's length in seconds, once known.
+    pub fn duration(&self) -> Option<f64> {
+        self.length
+            .or(self.source.frame_count)
+            .map(|frames| self.seconds_at(frames))
+    }
+
     /// Maps time along a feed, which runs on through each loop, to the recording.
     pub fn recording_time(&self, seconds: f64) -> f64 {
         match self.span() {
@@ -286,6 +293,7 @@ mod tests {
         let expected: Vec<u32> = (0..10_000).cycle().take(25_000).collect();
         assert_eq!(played, expected);
         assert_eq!(track.span(), Some((0.0, 10_000.0 / RATE)));
+        assert_eq!(track.duration(), Some(10_000.0 / RATE));
         assert!((track.recording_time(25_000.0 / RATE) - 5_000.0 / RATE).abs() < 1e-9);
     }
 

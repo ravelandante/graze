@@ -54,6 +54,7 @@ pub struct PositionReading {
     /// The span playback keeps to, so extrapolation wraps or stops with it.
     span: Option<(f64, f64)>,
     looping: bool,
+    duration: Option<f64>,
 }
 
 type Reply<T> = Sender<Result<T, String>>;
@@ -320,6 +321,7 @@ impl Engine {
                     playing: self.playing,
                     span: track.span(),
                     looping: self.looping,
+                    duration: track.duration(),
                 }
             }
             _ => PositionReading {
@@ -328,6 +330,7 @@ impl Engine {
                 playing: self.playing,
                 span: None,
                 looping: self.looping,
+                duration: None,
             },
         };
         let _ = channel.send(reading);
