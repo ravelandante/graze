@@ -122,10 +122,21 @@ export const playbackPosition: PlaybackPosition = {
 
 // Separate invokes can reach the engine out of order, so each command waits
 // for the one before.
+// With nothing in flight a command goes out at once, since a promise callback
+// would run only after the render React has just scheduled for a selection.
 let queue: Promise<unknown> = Promise.resolve();
+let inFlight = 0;
 function send<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  const result = queue.then(() => invoke<T>(command, args));
-  queue = result.catch(() => undefined);
+  const result =
+    inFlight === 0
+      ? invoke<T>(command, args)
+      : queue.then(() => invoke<T>(command, args));
+  inFlight += 1;
+  queue = result
+    .catch(() => undefined)
+    .then(() => {
+      inFlight -= 1;
+    });
   return result;
 }
 
