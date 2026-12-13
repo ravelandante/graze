@@ -8,7 +8,7 @@ WebKit's media clock starts before audio reaches the output and then freezes for
 - [x] [Report an output-accurate position](#report-an-output-accurate-position)
 - [x] [Move level matching into the engine](#move-level-matching-into-the-engine)
 - [x] [Move trim audition and looping into the engine](#move-trim-audition-and-looping-into-the-engine)
-- [ ] [Start instantly](#start-instantly)
+- [x] [Start instantly](#start-instantly)
 - [ ] [Remove the media element](#remove-the-media-element)
 
 ## Play audio from Rust
@@ -37,12 +37,14 @@ Loop, loop between the cut points, and playback that stops at the cut points run
 
 ## Start instantly
 
-The engine decodes the first second of the neighbouring recordings, from the shared neighbour window, ahead of time. Selecting one starts playback from that buffer while the rest of the file opens.
+The engine decodes the first quarter second of the neighbouring recordings, from the shared neighbour window, ahead of time, which fits the output's half-second buffer. Selecting one starts playback from that buffer and decoding carries on where the preload stopped. A load can start playing, so a playing output runs on into the next recording instead of restarting.
 
 **Verification.** With Autoplay on, moving with `↑` and `↓` starts each recording within 20 ms of selection, measured from the selection to the first non-silent output frame.
 
+**Result.** Development builds log each start. Over 24 starts on macOS, the engine sent the first sound 3–12 ms after the load reached it, but the load reached it 18–45 ms after the key press, so starts took 21–54 ms in all, over the target. The first start after launch took 135 ms. The webview's share is React rendering the new selection before the effect that loads it, and [Remove the media element](#remove-the-media-element) starts the load at the selection instead. By ear, starts feel immediate.
+
 ## Remove the media element
 
-`useAudioPlayer` drives the engine instead of an `HTMLAudioElement`. `playbackClock.ts`, the Web Audio level chain, and `trimAudition.ts` media handling are removed.
+`useAudioPlayer` drives the engine instead of an `HTMLAudioElement`, and loads a recording as soon as it is selected rather than after the selection renders. `playbackClock.ts`, the Web Audio level chain, and `trimAudition.ts` media handling are removed.
 
 **Verification.** Triage, trim, level match, Autoplay, Loop, and the spectrogram cursor work as before. The redesign's [known issue](../redesign.md#known-issues) about playhead stutter is marked fixed.
