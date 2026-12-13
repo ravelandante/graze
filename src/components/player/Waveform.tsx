@@ -188,6 +188,19 @@ export function Waveform({
       className="relative w-full"
       style={{ height }}
       data-waveform-zoomed={viewport ? "" : undefined}
+      // The trim layer handles clicks while it is editable.
+      onClick={
+        editable || timelineDuration <= 0
+          ? undefined
+          : (event) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              const fraction = (event.clientX - rect.left) / rect.width;
+              seek(
+                audioEl,
+                Math.max(0, Math.min(1, fraction)) * timelineDuration,
+              );
+            }
+      }
     >
       <div className={viewport ? "invisible" : undefined}>
         <canvas
