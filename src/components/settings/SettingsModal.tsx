@@ -14,6 +14,7 @@ const SECTIONS = [
   { id: "ingest", label: "Ingest and Organise" },
   { id: "editing", label: "Editing" },
   { id: "playback", label: "Playback" },
+  { id: "map", label: "Map" },
 ] as const;
 
 type SectionId = (typeof SECTIONS)[number]["id"];
@@ -179,6 +180,32 @@ function PlaybackSection() {
   );
 }
 
+function MapSection() {
+  const detailedMaps = useStore((s) => s.detailedMaps);
+  const setDetailedMaps = useStore((s) => s.setDetailedMaps);
+
+  return (
+    <div className="space-y-1">
+      <label className="flex items-center justify-between gap-4 text-sm font-semibold text-white">
+        Detailed maps online
+        <input
+          type="checkbox"
+          checked={detailedMaps}
+          aria-describedby="detailed-maps-description"
+          onChange={({ currentTarget }) =>
+            setDetailedMaps(currentTarget.checked)
+          }
+        />
+      </label>
+      <p id="detailed-maps-description" className="text-xs text-zinc-500">
+        Show towns and streets when zoomed in, using map tiles downloaded from
+        OpenFreeMap. When off, or without a connection, the map uses only the
+        world map built into Graze.
+      </p>
+    </div>
+  );
+}
+
 export function SettingsModal() {
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
   const [section, setSection] = useState<SectionId>("library");
@@ -212,8 +239,10 @@ export function SettingsModal() {
             </div>
           ) : section === "editing" ? (
             <EditingSection />
-          ) : (
+          ) : section === "playback" ? (
             <PlaybackSection />
+          ) : (
+            <MapSection />
           )}
         </div>
       </div>

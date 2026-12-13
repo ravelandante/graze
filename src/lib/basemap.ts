@@ -8,7 +8,7 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { layers, namedFlavor } from "@protomaps/basemaps";
 import { PMTiles, Protocol, type Source } from "pmtiles";
 
-const WORLD = "world";
+export const WORLD = "world";
 
 // Plain text, because a link would navigate the app's own window.
 export const MAP_ATTRIBUTION =

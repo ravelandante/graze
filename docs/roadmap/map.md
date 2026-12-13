@@ -1,6 +1,6 @@
 # Map
 
-Milestone in progress. Part of the [improvements](../improvements.md#map).
+Milestone complete. Part of the [improvements](../improvements.md#map).
 
 Each location value is a place that is pinned once, and recordings can override the pin with their own point. The map is a MapLibre globe that flattens as it zooms in, and it works offline.
 
@@ -9,7 +9,7 @@ Each location value is a place that is pinned once, and recordings can override 
 - [x] [Bundle an offline basemap](#bundle-an-offline-basemap)
 - [x] [Add the Map view](#add-the-map-view)
 - [x] [Show the pin in the detail panel](#show-the-pin-in-the-detail-panel)
-- [ ] [Fetch detailed tiles on request](#fetch-detailed-tiles-on-request)
+- [x] [Fetch detailed tiles on request](#fetch-detailed-tiles-on-request)
 
 ## Store coordinates for locations and recordings
 
@@ -45,6 +45,6 @@ The detail panel shows a small map of the selected recordings' pin, and pins fro
 
 ## Fetch detailed tiles on request
 
-A setting, off by default, layers detailed tiles from a keyless online source such as OpenFreeMap over the bundled basemap when connected.
+**Detailed maps online**, in Settings and off by default, layers OpenFreeMap's tiles over the bundled basemap from zoom 6, in the Map view and the detail panel. OpenFreeMap needs no key. Its tiles use the OpenMapTiles schema rather than Protomaps', so its dark style draws them, with the bundled Noto Sans glyphs and without its sprite, leaving out one-way arrows and small-scale city dots. While they show, the bundled layers other than land stop at zoom 6 so that labels are not drawn twice. When a detailed tile or the source fails, the detailed layers are removed and the bundled basemap draws every zoom again, until the computer comes back online. The attribution credits OpenFreeMap, OpenMapTiles and OpenStreetMap while the setting is on, and starts collapsed so that it does not cover the detail panel's small map.
 
 **Verification.** With the setting off, Graze makes no map requests. With it on, streets appear at high zoom, and going offline falls back to the bundled basemap.

@@ -20,6 +20,7 @@ export interface UiSlice {
   status: string | null;
   isSettingsOpen: boolean;
   levelMatchTarget: number;
+  detailedMaps: boolean;
 
   setSelectedRecordingId: (id: number | null, selection?: Set<number>) => void;
   setScope: (scope: Scope) => void;
@@ -30,6 +31,7 @@ export interface UiSlice {
   setStatus: (s: string | null) => void;
   setSettingsOpen: (open: boolean) => void;
   setLevelMatchTarget: (lufs: number) => void;
+  setDetailedMaps: (on: boolean) => void;
 }
 
 export interface LibrarySlice {
