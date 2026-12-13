@@ -5,6 +5,7 @@ import {
   levelMatchGainDb,
   type LevelChain,
 } from "@lib/levelMatch";
+import { engine, isNativePlayback } from "@lib/nativePlayback";
 import { loadSetting, saveSetting } from "@lib/settings";
 import { useStore } from "@store";
 
@@ -26,6 +27,10 @@ export function useAudioPlayer() {
   });
   const audio = audioRef.current;
   const [isPlaying, setIsPlaying] = useState(false);
+  const isPlayingRef = useRef(false);
+  useLayoutEffect(() => {
+    isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
   const [isLooping, setIsLooping] = useState(() =>
     loadSetting("isLooping", false),
   );
@@ -125,6 +130,16 @@ export function useAudioPlayer() {
   }, [audio, isLooping]);
 
   useLayoutEffect(() => {
+    if (!isNativePlayback) return;
+    const unlisten = engine.onState((event) => {
+      setIsPlaying(event.state === "playing");
+      if (event.state === "error") console.warn(event.message);
+    });
+    return () => void unlisten.then((stop) => stop());
+  }, []);
+
+  useLayoutEffect(() => {
+    if (isNativePlayback) return;
     function handlePause() {
       setIsPlaying(false);
     }
@@ -156,6 +171,25 @@ export function useAudioPlayer() {
     requestedId.current = null;
     previousSource.current = null;
     if (!filePath) return;
+    if (isNativePlayback) {
+      let current = true;
+      if (fileVersion) {
+        void engine
+          .load(filePath, fileVersion)
+          .then((loaded) => {
+            if (loaded && shouldPlay && current) return engine.play();
+          })
+          .catch((error) => console.warn("Could not play:", error));
+      }
+      return () => {
+        current = false;
+        previousSource.current = {
+          id: selectedId,
+          wasPlaying: isPlayingRef.current,
+        };
+        void engine.pause();
+      };
+    }
     const url = convertFileSrc(filePath);
     audio.src = fileVersion
       ? `${url}?version=${encodeURIComponent(fileVersion)}`
@@ -174,11 +208,17 @@ export function useAudioPlayer() {
   }, [audio, filePath, fileVersion, selectedId, startPlayback]);
 
   const togglePlay = useCallback(() => {
-    if (audio.paused) startPlayback();
+    if (isNativePlayback)
+      void (isPlayingRef.current ? engine.pause() : engine.play());
+    else if (audio.paused) startPlayback();
     else audio.pause();
   }, [audio, startPlayback]);
 
   const stop = useCallback(() => {
+    if (isNativePlayback) {
+      void engine.pause().then(() => engine.seek(0));
+      return;
+    }
     audio.pause();
     audio.currentTime = 0;
   }, [audio]);

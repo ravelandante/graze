@@ -5,9 +5,10 @@ mod source;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::file_version;
@@ -15,8 +16,12 @@ use convert::Converter;
 use output::Output;
 use source::Source;
 
-/// How often the end of a playing recording is checked once it is fully decoded.
-const END_POLL: Duration = Duration::from_millis(10);
+/// How often a playing engine with nothing to decode wakes to report its
+/// position and check for the end.
+const POLL: Duration = Duration::from_millis(8);
+/// Readings are sent about once per display frame; the frontend extrapolates
+/// between them.
+const POSITION_INTERVAL: Duration = Duration::from_millis(16);
 
 #[derive(Clone, Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
@@ -25,6 +30,16 @@ enum PlaybackEvent {
     Paused,
     Ended,
     Error { message: String },
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionReading {
+    seconds: f64,
+    /// Milliseconds since the Unix epoch at which `seconds` is heard. `None`
+    /// holds the position, as nothing is on its way to the listener.
+    heard_at: Option<f64>,
+    playing: bool,
 }
 
 type Reply<T> = Sender<Result<T, String>>;
@@ -41,6 +56,7 @@ enum Message {
         seconds: f64,
         reply: Reply<()>,
     },
+    Subscribe(Channel<PositionReading>),
     OutputError(cpal::Error),
 }
 
@@ -56,6 +72,8 @@ impl Playback {
             output: None,
             track: None,
             playing: false,
+            positions: None,
+            last_reading: Instant::now(),
         };
         std::thread::Builder::new()
             .name("playback".into())
@@ -103,6 +121,12 @@ pub async fn playback_load(
         .await
 }
 
+/// Sends position readings to `channel`, replacing any earlier subscriber.
+#[tauri::command]
+pub fn playback_subscribe(playback: tauri::State<'_, Playback>, channel: Channel<PositionReading>) {
+    let _ = playback.0.send(Message::Subscribe(channel));
+}
+
 #[tauri::command]
 pub async fn playback_play(playback: tauri::State<'_, Playback>) -> Result<(), String> {
     playback.request(Message::Play).await
@@ -139,6 +163,8 @@ struct Engine {
     output: Option<Output>,
     track: Option<Track>,
     playing: bool,
+    positions: Option<Channel<PositionReading>>,
+    last_reading: Instant,
 }
 
 impl Engine {
@@ -150,13 +176,14 @@ impl Engine {
                     result => result.ok(),
                 }
             } else if self.playing {
-                match messages.recv_timeout(END_POLL) {
+                match messages.recv_timeout(POLL) {
                     Err(RecvTimeoutError::Timeout) => None,
                     result => result.ok(),
                 }
             } else {
                 messages.recv().ok()
             };
+            let changed = message.is_some();
             match message {
                 Some(Message::Load {
                     path,
@@ -174,11 +201,37 @@ impl Engine {
                 Some(Message::Seek { seconds, reply }) => {
                     let _ = reply.send(self.seek(seconds));
                 }
+                Some(Message::Subscribe(channel)) => self.positions = Some(channel),
                 Some(Message::OutputError(error)) => self.output_error(error),
                 None => {}
             }
-            self.check_ended();
+            let ended = self.check_ended();
+            self.send_position(changed || ended);
         }
+    }
+
+    /// Sends a reading when `now` is set, and otherwise while playing once the
+    /// interval has passed.
+    fn send_position(&mut self, now: bool) {
+        let Some(channel) = &self.positions else {
+            return;
+        };
+        if !(now || self.playing && self.last_reading.elapsed() >= POSITION_INTERVAL) {
+            return;
+        }
+        let position = match (&self.output, &self.track) {
+            (Some(output), Some(_)) => output.position(),
+            _ => output::Position {
+                seconds: 0.0,
+                heard_at_ms: None,
+            },
+        };
+        let _ = channel.send(PositionReading {
+            seconds: position.seconds,
+            heard_at: position.heard_at_ms,
+            playing: self.playing,
+        });
+        self.last_reading = Instant::now();
     }
 
     /// Decodes or writes one packet's worth. Returns whether there is more to do
@@ -230,7 +283,7 @@ impl Engine {
             output.sample_rate,
             output.channels,
         )?;
-        output.restart();
+        output.restart(0.0);
         self.track = Some(Track {
             source,
             converter,
@@ -282,26 +335,29 @@ impl Engine {
         let (Some(output), Some(track)) = (&mut self.output, &mut self.track) else {
             return Err("No recording is loaded".into());
         };
+        let seconds = seconds.max(0.0);
         let in_range = track.source.seek(seconds)?;
         track.converter.reset();
         track.pending.clear();
         track.written = 0;
         track.decoded_all = !in_range;
         track.ended = false;
-        output.restart();
+        output.restart(seconds);
         Ok(())
     }
 
-    fn check_ended(&mut self) {
+    fn check_ended(&mut self) -> bool {
         let (Some(output), Some(track)) = (&self.output, &mut self.track) else {
-            return;
+            return false;
         };
-        if self.playing && output.take_drained() {
-            let _ = output.set_playing(false);
-            track.ended = true;
-            self.playing = false;
-            self.emit(PlaybackEvent::Ended);
+        if !self.playing || !output.take_drained() {
+            return false;
         }
+        let _ = output.set_playing(false);
+        track.ended = true;
+        self.playing = false;
+        self.emit(PlaybackEvent::Ended);
+        true
     }
 
     fn output_error(&mut self, error: cpal::Error) {

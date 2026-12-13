@@ -14,6 +14,7 @@ type SettingMap = {
   importDestination: string;
   organiseTemplate: string;
   autoOrganise: boolean;
+  useNativePlayback: boolean;
 };
 
 export function loadImportDestination(): string {
