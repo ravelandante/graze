@@ -2,6 +2,7 @@ mod convert;
 mod level;
 mod output;
 mod source;
+mod track;
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -16,6 +17,7 @@ use crate::file_version;
 use convert::Converter;
 use output::Output;
 use source::Source;
+use track::{Range, Track};
 
 /// How often a playing engine with nothing to decode wakes to report its
 /// position and check for the end.
@@ -23,6 +25,9 @@ const POLL: Duration = Duration::from_millis(8);
 /// Readings are sent about once per display frame; the frontend extrapolates
 /// between them.
 const POSITION_INTERVAL: Duration = Duration::from_millis(16);
+/// A change of range or loop re-decodes from this far back, so the resampler
+/// has settled by the frame where the new audio takes over.
+const LEAD_IN_SECONDS: f64 = 0.05;
 
 #[derive(Clone, Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
@@ -41,6 +46,9 @@ pub struct PositionReading {
     /// holds the position, as nothing is on its way to the listener.
     heard_at: Option<f64>,
     playing: bool,
+    /// The span playback keeps to, so extrapolation wraps or stops with it.
+    span: Option<(f64, f64)>,
+    looping: bool,
 }
 
 type Reply<T> = Sender<Result<T, String>>;
@@ -59,6 +67,8 @@ enum Message {
     },
     Subscribe(Channel<PositionReading>),
     SetGain(Option<f32>),
+    SetRange(Option<Range>),
+    SetLoop(bool),
     OutputError(cpal::Error),
 }
 
@@ -76,6 +86,7 @@ impl Playback {
             playing: false,
             positions: None,
             gain_db: None,
+            looping: false,
             last_reading: Instant::now(),
         };
         std::thread::Builder::new()
@@ -136,6 +147,19 @@ pub fn playback_set_gain(playback: tauri::State<'_, Playback>, db: Option<f32>) 
     let _ = playback.0.send(Message::SetGain(db));
 }
 
+/// Keeps playback within `range`, or the whole recording for `None`. Loading
+/// a recording clears it.
+#[tauri::command]
+pub fn playback_set_range(playback: tauri::State<'_, Playback>, range: Option<Range>) {
+    let _ = playback.0.send(Message::SetRange(range));
+}
+
+/// Repeats the range, or the whole recording, without a gap.
+#[tauri::command]
+pub fn playback_set_loop(playback: tauri::State<'_, Playback>, looping: bool) {
+    let _ = playback.0.send(Message::SetLoop(looping));
+}
+
 #[tauri::command]
 pub async fn playback_play(playback: tauri::State<'_, Playback>) -> Result<(), String> {
     playback.request(Message::Play).await
@@ -156,16 +180,6 @@ pub async fn playback_seek(
         .await
 }
 
-struct Track {
-    source: Source,
-    converter: Converter,
-    /// Converted samples not yet written to the output.
-    pending: Vec<f32>,
-    written: usize,
-    decoded_all: bool,
-    ended: bool,
-}
-
 struct Engine {
     app: AppHandle,
     messages: Sender<Message>,
@@ -174,6 +188,7 @@ struct Engine {
     playing: bool,
     positions: Option<Channel<PositionReading>>,
     gain_db: Option<f32>,
+    looping: bool,
     last_reading: Instant,
 }
 
@@ -218,6 +233,13 @@ impl Engine {
                         output.set_gain(db);
                     }
                 }
+                Some(Message::SetRange(range)) => {
+                    self.change(|track| track.set_range(range));
+                }
+                Some(Message::SetLoop(looping)) => {
+                    self.looping = looping;
+                    self.change(|track| track.set_looping(looping));
+                }
                 Some(Message::OutputError(error)) => self.output_error(error),
                 None => {}
             }
@@ -235,18 +257,26 @@ impl Engine {
         if !(now || self.playing && self.last_reading.elapsed() >= POSITION_INTERVAL) {
             return;
         }
-        let position = match (&self.output, &self.track) {
-            (Some(output), Some(_)) => output.position(),
-            _ => output::Position {
+        let reading = match (&self.output, &self.track) {
+            (Some(output), Some(track)) => {
+                let position = output.position();
+                PositionReading {
+                    seconds: track.recording_time(position.seconds),
+                    heard_at: position.heard_at_ms,
+                    playing: self.playing,
+                    span: track.span(),
+                    looping: self.looping,
+                }
+            }
+            _ => PositionReading {
                 seconds: 0.0,
-                heard_at_ms: None,
+                heard_at: None,
+                playing: self.playing,
+                span: None,
+                looping: self.looping,
             },
         };
-        let _ = channel.send(PositionReading {
-            seconds: position.seconds,
-            heard_at: position.heard_at_ms,
-            playing: self.playing,
-        });
+        let _ = channel.send(reading);
         self.last_reading = Instant::now();
     }
 
@@ -265,17 +295,7 @@ impl Engine {
             output.finish();
             return false;
         }
-        track.pending.clear();
-        track.written = 0;
-        let result = match track.source.next() {
-            Ok(Some(samples)) => track.converter.push(samples, &mut track.pending),
-            Ok(None) => {
-                track.decoded_all = true;
-                track.converter.finish(&mut track.pending)
-            }
-            Err(message) => Err(message),
-        };
-        match result {
+        match track.decode() {
             Ok(()) => true,
             Err(message) => {
                 self.fail(message);
@@ -292,6 +312,7 @@ impl Engine {
             return Ok(false);
         }
         let source = Source::open(&path.to_string_lossy(), file)?;
+        let looping = self.looping;
         let output = self.output()?;
         let converter = Converter::new(
             source.sample_rate,
@@ -299,15 +320,10 @@ impl Engine {
             output.sample_rate,
             output.channels,
         )?;
-        output.restart(0.0);
-        self.track = Some(Track {
-            source,
-            converter,
-            pending: Vec::new(),
-            written: 0,
-            decoded_all: false,
-            ended: false,
-        });
+        let mut track = Track::new(source, converter, looping);
+        let start = track.seek(0.0)?;
+        output.restart(start, None);
+        self.track = Some(track);
         Ok(true)
     }
 
@@ -326,7 +342,7 @@ impl Engine {
     fn play(&mut self) -> Result<(), String> {
         let track = self.track.as_ref().ok_or("No recording is loaded")?;
         if track.ended {
-            self.seek(0.0)?;
+            self.seek(track.start_seconds())?;
         }
         if let Some(output) = &self.output {
             output.set_playing(true)?;
@@ -353,15 +369,33 @@ impl Engine {
         let (Some(output), Some(track)) = (&mut self.output, &mut self.track) else {
             return Err("No recording is loaded".into());
         };
-        let seconds = seconds.max(0.0);
-        let in_range = track.source.seek(seconds)?;
-        track.converter.reset();
-        track.pending.clear();
-        track.written = 0;
-        track.decoded_all = !in_range;
-        track.ended = false;
-        output.restart(seconds);
+        let start = track.seek(seconds)?;
+        output.restart(start, None);
         Ok(())
+    }
+
+    /// Applies a change of range or loop from the frame the output has reached,
+    /// so that playing audio carries on seamlessly into the new decoding.
+    fn change(&mut self, apply: impl FnOnce(&mut Track)) {
+        let (Some(output), Some(track)) = (&mut self.output, &mut self.track) else {
+            return;
+        };
+        let Some((feed_start, processed)) = output.processed() else {
+            return;
+        };
+        let reached =
+            track.recording_time(feed_start + processed as f64 / f64::from(output.sample_rate));
+        apply(track);
+        let result = (|| {
+            let target = track.seek(reached)?;
+            let from = track.seek((target - LEAD_IN_SECONDS).max(track.start_seconds()))?;
+            let lead_in = ((target - from) * f64::from(output.sample_rate)).round() as u64;
+            output.restart(from, Some((processed, lead_in)));
+            Ok(())
+        })();
+        if let Err(message) = result {
+            self.fail(message);
+        }
     }
 
     fn check_ended(&mut self) -> bool {

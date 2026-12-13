@@ -12,7 +12,7 @@ import type { TrimAudition } from "@hooks/useTrimAudition";
 import type { TrimRegion } from "@hooks/useTrim";
 import { WaveformTrimRegion } from "./WaveformTrimRegion";
 import { createPlaybackClock } from "@lib/playbackClock";
-import { engine, enginePosition, isNativePlayback } from "@lib/nativePlayback";
+import { enginePosition, isNativePlayback, player } from "@lib/nativePlayback";
 import type { PlaybackPosition } from "@lib/playbackPosition";
 import { useWaveformViewport } from "./useWaveformViewport";
 import { ZoomedWaveform } from "./ZoomedWaveform";
@@ -61,7 +61,7 @@ function useTimelineDuration(audioEl: HTMLAudioElement, duration?: number) {
 }
 
 function seek(media: HTMLMediaElement, time: number) {
-  if (isNativePlayback) void engine.seek(time);
+  if (isNativePlayback) void player.seek(time);
   else media.currentTime = time;
 }
 

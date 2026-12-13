@@ -12,6 +12,15 @@ export interface PositionReading {
   /** Epoch milliseconds at which `seconds` is heard; null holds the position. */
   heardAt: number | null;
   playing: boolean;
+  /** The span playback keeps to: it wraps there while looping, and stops otherwise. */
+  span: [number, number] | null;
+  looping: boolean;
+}
+
+export interface PlaybackRange {
+  start: number;
+  end: number;
+  fadeSeconds: number;
 }
 
 export type EngineState =
@@ -28,10 +37,22 @@ export function positionAt(reading: PositionReading, now: number): number {
     MAX_EXTRAPOLATION_MS,
     Math.max(0, now - reading.heardAt),
   );
-  return reading.seconds + elapsed / 1000;
+  const seconds = reading.seconds + elapsed / 1000;
+  if (!reading.span) return seconds;
+  const [start, end] = reading.span;
+  if (seconds < end) return seconds;
+  return reading.looping && end > start
+    ? start + ((seconds - end) % (end - start))
+    : end;
 }
 
-let latest: PositionReading = { seconds: 0, heardAt: null, playing: false };
+let latest: PositionReading = {
+  seconds: 0,
+  heardAt: null,
+  playing: false,
+  span: null,
+  looping: false,
+};
 let subscribed = false;
 
 function subscribe() {
@@ -50,16 +71,53 @@ export const enginePosition: PlaybackPosition = {
   currentTime: () => positionAt(latest, Date.now()),
 };
 
+// Separate invokes can reach the engine out of order, so each command waits
+// for the one before.
+let queue: Promise<unknown> = Promise.resolve();
+function send<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  const result = queue.then(() => invoke<T>(command, args));
+  queue = result.catch(() => undefined);
+  return result;
+}
+
+const transportListeners = new Set<() => void>();
+
+/** Called before the player plays or seeks, which ends a trim audition. */
+export function onTransport(listener: () => void) {
+  transportListeners.add(listener);
+  return () => void transportListeners.delete(listener);
+}
+
+function transport() {
+  for (const listener of transportListeners) listener();
+}
+
 export const engine = {
   load(filePath: string, version: string) {
     subscribe();
-    return invoke<boolean>("playback_load", { filePath, version });
+    return send<boolean>("playback_load", { filePath, version });
   },
-  play: () => invoke<void>("playback_play"),
-  pause: () => invoke<void>("playback_pause"),
-  seek: (seconds: number) => invoke<void>("playback_seek", { seconds }),
+  play: () => send<void>("playback_play"),
+  pause: () => send<void>("playback_pause"),
+  seek: (seconds: number) => send<void>("playback_seek", { seconds }),
   /** Null plays the true level without limiting. */
-  setGain: (db: number | null) => invoke<void>("playback_set_gain", { db }),
+  setGain: (db: number | null) => send<void>("playback_set_gain", { db }),
+  /** Null plays the whole recording. Loading a recording clears the range. */
+  setRange: (range: PlaybackRange | null) =>
+    send<void>("playback_set_range", { range }),
+  setLoop: (looping: boolean) => send<void>("playback_set_loop", { looping }),
   onState: (handler: (state: EngineState) => void) =>
     listen<EngineState>("playback:state", (event) => handler(event.payload)),
+};
+
+/** The player's own transport, as opposed to an audition's. */
+export const player = {
+  play() {
+    transport();
+    return engine.play();
+  },
+  seek(seconds: number) {
+    transport();
+    return engine.seek(seconds);
+  },
 };

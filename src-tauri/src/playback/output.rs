@@ -19,6 +19,22 @@ struct Feed {
     /// its delay at the end.
     processed: u64,
     flushed: usize,
+    /// Frames to discard before playing, because they were already heard.
+    skip: u64,
+    /// Whether the level stage was cleared for this feed, so its first frames are silence.
+    fresh: bool,
+    continues: Option<Continuation>,
+}
+
+/// A feed that picks up where another left off, for a change of range or loop
+/// while audio plays. The callback keeps playing the old feed until the new one
+/// has enough audio, then skips whatever the old feed played in the meantime.
+struct Continuation {
+    from: Arc<FeedState>,
+    /// The old feed's processed frames when the new feed's start was chosen.
+    processed_at: u64,
+    /// Frames before that start, decoded so the resampler is settled by then.
+    lead_in: u64,
 }
 
 #[derive(Default)]
@@ -27,6 +43,9 @@ struct FeedState {
     drained: AtomicBool,
     /// Frames that have left the level stage, which is where playback resumes.
     delivered: AtomicU64,
+    processed: AtomicU64,
+    /// Set when the callback starts playing this feed.
+    taken: AtomicBool,
     heard: Heard,
 }
 
@@ -98,6 +117,9 @@ pub struct Output {
     gain_db: Arc<AtomicU32>,
     next_feed: Arc<Mutex<Option<Feed>>>,
     segment: Option<Segment>,
+    /// The feed a continuing segment takes over from, which is still the one
+    /// heard until the callback switches.
+    handover: Option<(Arc<FeedState>, f64)>,
     /// Holding the producers of replaced feeds keeps their rings from being
     /// freed inside the audio callback when it drops the consumers.
     retired: Vec<Segment>,
@@ -142,15 +164,48 @@ impl Output {
             gain_db,
             next_feed,
             segment: None,
+            handover: None,
             retired: Vec::new(),
             channels: config.channels as usize,
             sample_rate: config.sample_rate,
         })
     }
 
+    /// The feed being heard and the recording time it started at.
+    fn heard_feed(&self) -> Option<(&Arc<FeedState>, f64)> {
+        let segment = self.segment.as_ref()?;
+        match &self.handover {
+            Some((state, start)) if !segment.state.taken.load(Ordering::Acquire) => {
+                Some((state, *start))
+            }
+            _ => Some((&segment.state, segment.start_seconds)),
+        }
+    }
+
+    /// The heard feed's start time and the frames the callback has taken from it.
+    pub fn processed(&self) -> Option<(f64, u64)> {
+        self.heard_feed()
+            .map(|(state, start)| (start, state.processed.load(Ordering::Acquire)))
+    }
+
     /// Drops queued audio, so that what is written next plays straight away.
     /// `start_seconds` is the recording time of the first frame written.
-    pub fn restart(&mut self, start_seconds: f64) {
+    ///
+    /// With `continue_from`, the new feed instead takes over seamlessly once the
+    /// current feed has played that many processed frames plus whatever it plays
+    /// until the switch. Its first `lead_in` frames are discarded.
+    pub fn restart(&mut self, start_seconds: f64, continue_from: Option<(u64, u64)>) {
+        let heard = self
+            .heard_feed()
+            .map(|(state, start)| (state.clone(), start));
+        let continues = continue_from.and_then(|(processed_at, lead_in)| {
+            heard.as_ref().map(|(state, _)| Continuation {
+                from: state.clone(),
+                processed_at,
+                lead_in,
+            })
+        });
+        self.handover = if continues.is_some() { heard } else { None };
         let capacity = (self.sample_rate as f64 * BUFFER_SECONDS) as usize * self.channels;
         let (producer, consumer) = RingBuffer::new(capacity);
         let state = Arc::<FeedState>::default();
@@ -164,6 +219,9 @@ impl Output {
             state: state.clone(),
             processed: 0,
             flushed: 0,
+            skip: 0,
+            fresh: true,
+            continues,
         });
         drop(next_feed);
         self.retired.extend(self.segment.replace(Segment {
@@ -199,7 +257,7 @@ impl Output {
     }
 
     pub fn position(&self) -> Position {
-        let Some(segment) = &self.segment else {
+        let Some((state, start_seconds)) = self.heard_feed() else {
             return Position {
                 seconds: 0.0,
                 heard_at_ms: None,
@@ -207,19 +265,19 @@ impl Output {
         };
         let rate = f64::from(self.sample_rate);
         if self.playing.load(Ordering::Acquire) {
-            if let Some((run, frame, at_ms)) = segment.state.heard.load() {
+            if let Some((run, frame, at_ms)) = state.heard.load() {
                 if run == self.run.load(Ordering::Acquire) {
                     return Position {
-                        seconds: segment.start_seconds + frame as f64 / rate,
+                        seconds: start_seconds + frame as f64 / rate,
                         heard_at_ms: Some(at_ms),
                     };
                 }
             }
         }
         // Playback resumes from the next frame the callback takes.
-        let delivered = segment.state.delivered.load(Ordering::Acquire);
+        let delivered = state.delivered.load(Ordering::Acquire);
         Position {
-            seconds: segment.start_seconds + delivered as f64 / rate,
+            seconds: start_seconds + delivered as f64 / rate,
             heard_at_ms: None,
         }
     }
@@ -285,24 +343,61 @@ impl Render {
     fn fill<T: SizedSample + FromSample<f32>>(&mut self, data: &mut [T], heard_at_ms: f64) {
         let gain_db = f32::from_bits(self.gain_db.load(Ordering::Relaxed));
         self.level.set_gain((!gain_db.is_nan()).then_some(gain_db));
+        let frames = data.len() / self.channels;
         if let Ok(mut next_feed) = self.next_feed.try_lock() {
-            if let Some(feed) = next_feed.take() {
-                self.current = Some(feed);
-                self.level.reset();
+            if let Some(feed) = next_feed.as_mut() {
+                // How far the current feed has played past the continuation point.
+                let advance = feed.continues.as_ref().and_then(|continues| {
+                    let current = self.current.as_ref()?;
+                    Arc::ptr_eq(&continues.from, &current.state)
+                        .then(|| current.processed.saturating_sub(continues.processed_at))
+                });
+                let lead_in = feed.continues.as_ref().map_or(0, |c| c.lead_in);
+                let needed = (lead_in + advance.unwrap_or(0)) as usize + frames;
+                let ready = advance.is_none()
+                    || feed.consumer.slots() / self.channels >= needed
+                    || feed.state.finished.load(Ordering::Acquire);
+                if ready {
+                    let mut feed = next_feed.take().unwrap();
+                    feed.continues = None;
+                    feed.state.taken.store(true, Ordering::Release);
+                    feed.skip = lead_in + advance.unwrap_or(0);
+                    if advance.is_some() {
+                        feed.fresh = false;
+                    } else {
+                        self.level.reset();
+                    }
+                    self.current = Some(feed);
+                }
             }
         }
         let mut written = 0;
         if let (Some(feed), true) = (&mut self.current, self.playing.load(Ordering::Acquire)) {
+            if feed.skip > 0 {
+                let count = (feed.consumer.slots() / self.channels).min(feed.skip as usize);
+                if let Ok(chunk) = feed.consumer.read_chunk(count * self.channels) {
+                    chunk.commit_all();
+                    feed.skip -= count as u64;
+                    feed.processed += count as u64;
+                }
+            }
             let lookahead = self.level.lookahead_frames();
             // The first frames out of a fresh level stage are its empty delay line.
-            let late = lookahead.saturating_sub(feed.processed as usize);
+            let late = if feed.fresh {
+                lookahead.saturating_sub(feed.processed as usize)
+            } else {
+                0
+            };
             feed.state.heard.store(
                 self.run.load(Ordering::Acquire),
                 feed.processed.saturating_sub(lookahead as u64),
                 heard_at_ms + late as f64 * 1000.0 / self.sample_rate,
             );
-            let frames = data.len() / self.channels;
-            let available = (feed.consumer.slots() / self.channels).min(frames);
+            let available = if feed.skip > 0 {
+                0
+            } else {
+                (feed.consumer.slots() / self.channels).min(frames)
+            };
             if let Ok(chunk) = feed.consumer.read_chunk(available * self.channels) {
                 let (first, second) = chunk.as_slices();
                 let mut samples = first.iter().chain(second);
@@ -340,6 +435,9 @@ impl Render {
                     feed.state.drained.store(true, Ordering::Release);
                 }
             }
+            feed.state
+                .processed
+                .store(feed.processed, Ordering::Release);
             feed.state.delivered.store(
                 feed.processed.saturating_sub(lookahead as u64),
                 Ordering::Release,
@@ -393,6 +491,9 @@ mod tests {
             state: state.clone(),
             processed: 0,
             flushed: 0,
+            skip: 0,
+            fresh: true,
+            continues: None,
         })));
         let render = Render::new(
             2,
@@ -493,5 +594,54 @@ mod tests {
         assert_eq!(audible, 200);
         assert!(segment.state.drained.load(Ordering::Acquire));
         assert_eq!(segment.state.delivered.load(Ordering::Acquire), 100);
+    }
+
+    fn ramp(frames: std::ops::Range<u32>) -> Vec<f32> {
+        frames.flat_map(|frame| [frame as f32; 2]).collect()
+    }
+
+    #[test]
+    fn hands_over_to_a_continuing_feed_without_a_jump() {
+        let Harness {
+            mut render,
+            mut segment,
+            ..
+        } = harness();
+        let _ = segment.producer.push_partial_slice(&ramp(0..2_000));
+        let mut data = [0.0_f32; 960];
+        let mut heard: Vec<f32> = Vec::new();
+        render.fill(&mut data, 1_000.0);
+        heard.extend(data.iter().step_by(2));
+
+        // Continue from processed frame 480, decoding 100 frames of lead-in before it.
+        let (mut producer, consumer) = RingBuffer::new(4_800);
+        *render.next_feed.lock().unwrap() = Some(Feed {
+            consumer,
+            state: Arc::default(),
+            processed: 0,
+            flushed: 0,
+            skip: 0,
+            fresh: true,
+            continues: Some(Continuation {
+                from: segment.state.clone(),
+                processed_at: 480,
+                lead_in: 100,
+            }),
+        });
+        // Not ready yet, so the old feed plays on.
+        render.fill(&mut data, 1_010.0);
+        heard.extend(data.iter().step_by(2));
+        let _ = producer.push_partial_slice(&ramp(380..3_000));
+        render.fill(&mut data, 1_020.0);
+        heard.extend(data.iter().step_by(2));
+        render.fill(&mut data, 1_030.0);
+        heard.extend(data.iter().step_by(2));
+
+        let lookahead = LOOKAHEAD as usize;
+        assert!(heard[..lookahead].iter().all(|&s| s == 0.0));
+        let expected: Vec<f32> = (0..(heard.len() - lookahead) as u32)
+            .map(|frame| frame as f32)
+            .collect();
+        assert_eq!(&heard[lookahead..], &expected[..]);
     }
 }

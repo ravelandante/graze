@@ -12,6 +12,8 @@ pub struct Source {
     track: Track,
     pub channels: usize,
     pub sample_rate: u32,
+    /// The length in frames, when the container states it.
+    pub frame_count: Option<u64>,
     buffer: Option<SampleBuffer<f32>>,
     /// A seek lands on the packet that holds the target, so frames before it are dropped.
     start_ts: u64,
@@ -27,6 +29,7 @@ impl Source {
             .map(|channels| channels.count())
             .ok_or("Unknown channel count")?;
         Ok(Self {
+            frame_count: track.frame_count,
             track,
             channels,
             sample_rate,
@@ -35,11 +38,12 @@ impl Source {
         })
     }
 
-    /// Returns false when `seconds` is past the end.
-    pub fn seek(&mut self, seconds: f64) -> Result<bool, String> {
-        let to = SeekTo::Time {
-            time: seconds.max(0.0).into(),
-            track_id: Some(self.track.track_id),
+    /// Returns false when `frame` is past the end.
+    pub fn seek(&mut self, frame: u64) -> Result<bool, String> {
+        // Seeking by timestamp rather than time keeps loop points frame-exact.
+        let to = SeekTo::TimeStamp {
+            ts: frame,
+            track_id: self.track.track_id,
         };
         match self.track.format.seek(SeekMode::Accurate, to) {
             Ok(seeked) => {
@@ -52,8 +56,9 @@ impl Source {
         }
     }
 
-    /// Returns the next interleaved samples, or `None` at the end of the file.
-    pub fn next(&mut self) -> Result<Option<&[f32]>, String> {
+    /// Returns the next interleaved samples and the frame they start at, or
+    /// `None` at the end of the file.
+    pub fn next(&mut self) -> Result<Option<(u64, &[f32])>, String> {
         loop {
             let packet = match self.track.format.next_packet() {
                 Ok(packet) => packet,
@@ -87,18 +92,21 @@ impl Source {
             }
             let buffer = self.buffer.as_mut().unwrap();
             buffer.copy_interleaved_ref(decoded);
-            return Ok(Some(&buffer.samples()[skip * self.channels..]));
+            return Ok(Some((
+                packet.ts() + skip as u64,
+                &buffer.samples()[skip * self.channels..],
+            )));
         }
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use std::io::{Seek, Write};
 
     /// A mono 48 kHz WAV whose samples count up, so each one names its own frame.
-    fn counting_wav(frames: u32) -> File {
+    pub fn counting_wav(frames: u32) -> File {
         let mut file = tempfile::tempfile().unwrap();
         let data_size = frames * 2;
         file.write_all(b"RIFF").unwrap();
@@ -114,13 +122,14 @@ mod tests {
         file
     }
 
-    fn frame_of(sample: f32) -> u32 {
+    pub fn frame_of(sample: f32) -> u32 {
         (sample * 32_768.0).round() as u32
     }
 
     fn remaining_frames(source: &mut Source) -> Vec<u32> {
         let mut frames = Vec::new();
-        while let Some(samples) = source.next().unwrap() {
+        while let Some((first, samples)) = source.next().unwrap() {
+            assert_eq!(u64::from(frame_of(samples[0])), first);
             frames.extend(samples.iter().map(|&sample| frame_of(sample)));
         }
         frames
@@ -138,7 +147,7 @@ mod tests {
     fn seeks_to_the_exact_frame() {
         let mut source = Source::open("count.wav", counting_wav(30_000)).unwrap();
         source.next().unwrap();
-        assert!(source.seek(0.25).unwrap());
+        assert!(source.seek(12_000).unwrap());
         let frames = remaining_frames(&mut source);
         assert_eq!(frames.first(), Some(&12_000));
         assert_eq!(frames.len(), 18_000);
@@ -147,6 +156,6 @@ mod tests {
     #[test]
     fn reports_a_seek_past_the_end() {
         let mut source = Source::open("count.wav", counting_wav(30_000)).unwrap();
-        assert!(!source.seek(2.0).unwrap());
+        assert!(!source.seek(96_000).unwrap());
     }
 }

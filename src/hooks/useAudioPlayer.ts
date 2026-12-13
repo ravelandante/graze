@@ -5,7 +5,7 @@ import {
   levelMatchGainDb,
   type LevelChain,
 } from "@lib/levelMatch";
-import { engine, isNativePlayback } from "@lib/nativePlayback";
+import { engine, isNativePlayback, player } from "@lib/nativePlayback";
 import { loadSetting, saveSetting } from "@lib/settings";
 import { useStore } from "@store";
 
@@ -127,7 +127,8 @@ export function useAudioPlayer() {
   }, []);
 
   useLayoutEffect(() => {
-    audio.loop = isLooping;
+    if (isNativePlayback) void engine.setLoop(isLooping);
+    else audio.loop = isLooping;
   }, [audio, isLooping]);
 
   useLayoutEffect(() => {
@@ -178,7 +179,7 @@ export function useAudioPlayer() {
         void engine
           .load(filePath, fileVersion)
           .then((loaded) => {
-            if (loaded && shouldPlay && current) return engine.play();
+            if (loaded && shouldPlay && current) return player.play();
           })
           .catch((error) => console.warn("Could not play:", error));
       }
@@ -210,14 +211,15 @@ export function useAudioPlayer() {
 
   const togglePlay = useCallback(() => {
     if (isNativePlayback)
-      void (isPlayingRef.current ? engine.pause() : engine.play());
+      void (isPlayingRef.current ? engine.pause() : player.play());
     else if (audio.paused) startPlayback();
     else audio.pause();
   }, [audio, startPlayback]);
 
   const stop = useCallback(() => {
     if (isNativePlayback) {
-      void engine.pause().then(() => engine.seek(0));
+      void engine.pause();
+      void player.seek(0);
       return;
     }
     audio.pause();
