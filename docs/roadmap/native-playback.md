@@ -5,7 +5,7 @@ Milestone in progress. Part of the [improvements](../improvements.md#native-play
 WebKit's media clock starts before audio reaches the output and then freezes for 60–300 ms to resync, and each selection waits for a new `src` to load and an `AudioContext` to resume. `src/lib/playbackClock.ts` hides the clock problem by letting the playhead run ahead and drift back. A Rust engine replaces the media element so that the reported position follows the output and playback starts without a pause.
 
 - [x] [Play audio from Rust](#play-audio-from-rust)
-- [ ] [Report an output-accurate position](#report-an-output-accurate-position)
+- [x] [Report an output-accurate position](#report-an-output-accurate-position)
 - [ ] [Move level matching into the engine](#move-level-matching-into-the-engine)
 - [ ] [Move trim audition and looping into the engine](#move-trim-audition-and-looping-into-the-engine)
 - [ ] [Start instantly](#start-instantly)
