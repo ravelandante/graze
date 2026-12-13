@@ -1,4 +1,5 @@
 mod audio_export;
+mod basemap;
 mod catalogue;
 mod database;
 mod decode;
@@ -246,6 +247,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            basemap::read_basemap,
             database::prepare_database,
             database::set_recordings_tag,
             database::upsert_recordings,

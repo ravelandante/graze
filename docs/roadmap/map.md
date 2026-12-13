@@ -6,7 +6,7 @@ Each location value is a place that is pinned once, and recordings can override 
 
 - [x] [Store coordinates for locations and recordings](#store-coordinates-for-locations-and-recordings)
 - [x] [Bundle a gazetteer](#bundle-a-gazetteer)
-- [ ] [Bundle an offline basemap](#bundle-an-offline-basemap)
+- [x] [Bundle an offline basemap](#bundle-an-offline-basemap)
 - [ ] [Add the Map view](#add-the-map-view)
 - [ ] [Show the pin in the detail panel](#show-the-pin-in-the-detail-panel)
 - [ ] [Fetch detailed tiles on request](#fetch-detailed-tiles-on-request)
@@ -25,7 +25,7 @@ GeoNames `cities5000`, about 70,000 places with at least 5,000 people, is bundle
 
 ## Bundle an offline basemap
 
-A low-detail world basemap, about zoom 0–6, ships as one PMTiles file read through MapLibre without a network connection, with its attribution shown. The installer size increase is measured.
+Zoom 0–5 of a Protomaps planet build ships as one PMTiles file, embedded in the app and read through Rust by MapLibre without a network connection. Zoom 0–5 adds 15 MB to the installer. Zoom 0–6 would have added 45 MB for towns and rivers that still do not allow pinning a precise spot offline. The dark style's fonts and sprite add 2.6 MB, with glyphs for Latin, Greek and Cyrillic; MapLibre draws Chinese, Japanese and Korean with a system font. `scripts/build-basemap.sh` builds the file, which stays out of git so that rebuilds do not grow the repository. The map's attribution credits OpenStreetMap, Natural Earth, Protomaps and GeoNames as plain text, because a link would navigate the app's window.
 
 **Verification.** With networking disabled, the globe and map show coastlines, countries, and major cities.
 
