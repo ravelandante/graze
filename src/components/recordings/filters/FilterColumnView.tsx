@@ -1,5 +1,6 @@
 import { Check } from "lucide-react";
 import {
+  IS_ANY_OF,
   OPERATORS_BY_TYPE,
   getColumnConfig,
   isUnary,
@@ -20,14 +21,20 @@ export function FilterColumnView({
   onChange: (next: ColumnFilter) => void;
 }) {
   const col = getColumnConfig(filter.column)!;
-  const operators = OPERATORS_BY_TYPE[col.type];
+  const isAnyOf = filter.operator === "is_any_of";
+  const operators = isAnyOf
+    ? [...OPERATORS_BY_TYPE[col.type], IS_ANY_OF]
+    : OPERATORS_BY_TYPE[col.type];
   const showValue = !isUnary(filter.operator);
 
   function setOperator(operator: FilterOperator) {
+    const { values, ...single } = filter;
+    // Leaving is any of keeps its first value, which the single input can show.
+    const value = isAnyOf ? (values?.[0] ?? "") : filter.value;
     onChange({
-      ...filter,
+      ...single,
       operator,
-      value: isUnary(operator) ? "" : filter.value,
+      value: isUnary(operator) ? "" : value,
     });
   }
 
@@ -54,7 +61,15 @@ export function FilterColumnView({
         </select>
 
         {showValue &&
-          (col.type === "select" ? (
+          (isAnyOf ? (
+            <ul className="flex flex-col px-1.5 text-sm text-zinc-200">
+              {filter.values?.map((value) => (
+                <li key={value} className="truncate py-0.5">
+                  {value}
+                </li>
+              ))}
+            </ul>
+          ) : col.type === "select" ? (
             <div className="flex flex-col">
               {col.options?.map((opt) => (
                 <button

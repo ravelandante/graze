@@ -240,11 +240,7 @@ export default function App() {
   useEffect(() => {
     preloadNeighbours(displayedIds.current);
   }, [selectedRecordingId, preloadNeighbours]);
-  // The map lists no rows, so keys must not move through the hidden table's.
   const isMap = scope.kind === "map";
-  useEffect(() => {
-    if (isMap) handleDisplayedIdsChange([]);
-  }, [isMap, handleDisplayedIdsChange]);
   const setPoint = trim.setPoint;
   const currentAudition = audition.audition;
   const setTrimPoint = useCallback(
@@ -299,7 +295,7 @@ export default function App() {
           >
             {isMap ? (
               <Suspense>
-                <MapView />
+                <MapView onDisplayedIdsChange={handleDisplayedIdsChange} />
               </Suspense>
             ) : (
               <RecordingList

@@ -7,6 +7,7 @@ export type FilterOperator =
   // text + select
   | "contains"
   | "is"
+  | "is_any_of"
   // number
   | "eq"
   | "gt"
@@ -29,6 +30,9 @@ export interface OperatorDef {
   /** Unary operators take no value. */
   unary?: boolean;
 }
+
+// Only the map applies this, since the menu has no way to enter several values.
+export const IS_ANY_OF: OperatorDef = { id: "is_any_of", label: "is any of" };
 
 export const OPERATORS_BY_TYPE: Record<FilterType, OperatorDef[]> = {
   text: [
@@ -183,6 +187,8 @@ export interface ColumnFilter {
   column: RecordingColumn;
   operator: FilterOperator;
   value: string;
+  // The values for is_any_of, kept apart because any separator could appear in a value.
+  values?: string[];
 }
 
 export function isUnary(op: FilterOperator): boolean {
@@ -201,6 +207,7 @@ export function newFilter(column: RecordingColumn): ColumnFilter {
 /** filter narrows results only when it has a usable value or is unary */
 export function isFilterActive(f: ColumnFilter): boolean {
   if (isUnary(f.operator)) return true;
+  if (f.operator === "is_any_of") return Boolean(f.values?.length);
   if (f.value.trim() === "") return false;
   // An incomplete duration (e.g. "1:") shouldn't filter until it parses.
   if (getColumnConfig(f.column)?.type === "duration") {
@@ -236,6 +243,10 @@ export function matchesFilter(r: Recording, f: ColumnFilter): boolean {
       return matchesText((value) => value.toLowerCase().includes(term));
     case "is":
       return matchesText((value) => value.toLowerCase() === term);
+    case "is_any_of": {
+      const terms = new Set(f.values?.map((value) => value.toLowerCase()));
+      return matchesText((value) => terms.has(value.toLowerCase()));
+    }
 
     // number + duration
     case "eq":
@@ -282,6 +293,8 @@ export function describeFilter(f: ColumnFilter): string {
     f.operator;
 
   if (isUnary(f.operator)) return `${label} ${opLabel}`;
+  if (f.operator === "is_any_of")
+    return `${label} ${IS_ANY_OF.label} ${f.values?.join(", ") ?? "…"}`;
   if (f.value.trim() === "") return `${label} ${opLabel} …`;
 
   let displayValue: string = f.value;
