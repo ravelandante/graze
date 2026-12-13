@@ -74,7 +74,8 @@ export function useAudioPlayer() {
 
   useLayoutEffect(() => {
     playbackGain.current = playbackGainDb;
-    level.current?.setGain(playbackGainDb);
+    if (isNativePlayback) void engine.setGain(playbackGainDb);
+    else level.current?.setGain(playbackGainDb);
   }, [playbackGainDb]);
 
   // An element routed into a suspended context is silent, so routing waits until the

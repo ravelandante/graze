@@ -1,10 +1,12 @@
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 use rtrb::{Consumer, Producer, RingBuffer};
+
+use super::level::Level;
 
 const BUFFER_SECONDS: f64 = 0.5;
 
@@ -13,14 +15,17 @@ const BUFFER_SECONDS: f64 = 0.5;
 struct Feed {
     consumer: Consumer<f32>,
     state: Arc<FeedState>,
-    played: u64,
+    /// Frames passed into the level stage, counting the silence that flushes
+    /// its delay at the end.
+    processed: u64,
+    flushed: usize,
 }
 
 #[derive(Default)]
 struct FeedState {
     finished: AtomicBool,
     drained: AtomicBool,
-    /// Frames the callback has taken from the ring.
+    /// Frames that have left the level stage, which is where playback resumes.
     delivered: AtomicU64,
     heard: Heard,
 }
@@ -89,6 +94,8 @@ pub struct Output {
     playing: Arc<AtomicBool>,
     /// Counts starts, so that readings from before a pause are not taken as current.
     run: Arc<AtomicU64>,
+    /// Level-match gain in dB as `f32` bits; NaN plays the true level.
+    gain_db: Arc<AtomicU32>,
     next_feed: Arc<Mutex<Option<Feed>>>,
     segment: Option<Segment>,
     /// Holding the producers of replaced feeds keeps their rings from being
@@ -110,14 +117,16 @@ impl Output {
         let config: StreamConfig = supported.into();
         let playing = Arc::new(AtomicBool::new(false));
         let run = Arc::new(AtomicU64::new(0));
+        let gain_db = Arc::new(AtomicU32::new(f32::NAN.to_bits()));
         let next_feed = Arc::new(Mutex::new(None));
-        let render = Render {
-            current: None,
-            next_feed: next_feed.clone(),
-            playing: playing.clone(),
-            run: run.clone(),
-            channels: config.channels as usize,
-        };
+        let render = Render::new(
+            config.channels as usize,
+            config.sample_rate,
+            next_feed.clone(),
+            playing.clone(),
+            run.clone(),
+            gain_db.clone(),
+        );
         let stream = match sample_format {
             SampleFormat::F32 => build::<f32>(&device, &config, render, on_error),
             SampleFormat::I16 => build::<i16>(&device, &config, render, on_error),
@@ -130,6 +139,7 @@ impl Output {
             stream,
             playing,
             run,
+            gain_db,
             next_feed,
             segment: None,
             retired: Vec::new(),
@@ -152,7 +162,8 @@ impl Output {
         *next_feed = Some(Feed {
             consumer,
             state: state.clone(),
-            played: 0,
+            processed: 0,
+            flushed: 0,
         });
         drop(next_feed);
         self.retired.extend(self.segment.replace(Segment {
@@ -213,6 +224,12 @@ impl Output {
         }
     }
 
+    /// `None` plays the true level without limiting.
+    pub fn set_gain(&self, db: Option<f32>) {
+        self.gain_db
+            .store(db.unwrap_or(f32::NAN).to_bits(), Ordering::Relaxed);
+    }
+
     /// The stream is paused too, because a running output keeps the system awake.
     pub fn set_playing(&self, playing: bool) -> Result<(), String> {
         if playing {
@@ -233,41 +250,100 @@ struct Render {
     next_feed: Arc<Mutex<Option<Feed>>>,
     playing: Arc<AtomicBool>,
     run: Arc<AtomicU64>,
+    gain_db: Arc<AtomicU32>,
+    level: Level,
     channels: usize,
+    sample_rate: f64,
+    frame_in: Vec<f32>,
+    frame_out: Vec<f32>,
 }
 
 impl Render {
+    fn new(
+        channels: usize,
+        sample_rate: u32,
+        next_feed: Arc<Mutex<Option<Feed>>>,
+        playing: Arc<AtomicBool>,
+        run: Arc<AtomicU64>,
+        gain_db: Arc<AtomicU32>,
+    ) -> Self {
+        Self {
+            current: None,
+            next_feed,
+            playing,
+            run,
+            gain_db,
+            level: Level::new(channels, sample_rate),
+            channels,
+            sample_rate: f64::from(sample_rate),
+            frame_in: vec![0.0; channels],
+            frame_out: vec![0.0; channels],
+        }
+    }
+
     /// `heard_at_ms` is when the start of `data` reaches the listener.
     fn fill<T: SizedSample + FromSample<f32>>(&mut self, data: &mut [T], heard_at_ms: f64) {
+        let gain_db = f32::from_bits(self.gain_db.load(Ordering::Relaxed));
+        self.level.set_gain((!gain_db.is_nan()).then_some(gain_db));
         if let Ok(mut next_feed) = self.next_feed.try_lock() {
             if let Some(feed) = next_feed.take() {
                 self.current = Some(feed);
+                self.level.reset();
             }
         }
         let mut written = 0;
-        if let Some(feed) = &mut self.current {
-            if self.playing.load(Ordering::Acquire) {
-                feed.state
-                    .heard
-                    .store(self.run.load(Ordering::Acquire), feed.played, heard_at_ms);
-                let count = feed.consumer.slots().min(data.len());
-                if let Ok(chunk) = feed.consumer.read_chunk(count) {
-                    let (first, second) = chunk.as_slices();
-                    for (out, &sample) in data.iter_mut().zip(first.iter().chain(second)) {
+        if let (Some(feed), true) = (&mut self.current, self.playing.load(Ordering::Acquire)) {
+            let lookahead = self.level.lookahead_frames();
+            // The first frames out of a fresh level stage are its empty delay line.
+            let late = lookahead.saturating_sub(feed.processed as usize);
+            feed.state.heard.store(
+                self.run.load(Ordering::Acquire),
+                feed.processed.saturating_sub(lookahead as u64),
+                heard_at_ms + late as f64 * 1000.0 / self.sample_rate,
+            );
+            let frames = data.len() / self.channels;
+            let available = (feed.consumer.slots() / self.channels).min(frames);
+            if let Ok(chunk) = feed.consumer.read_chunk(available * self.channels) {
+                let (first, second) = chunk.as_slices();
+                let mut samples = first.iter().chain(second);
+                for out in data[..available * self.channels].chunks_exact_mut(self.channels) {
+                    for slot in &mut self.frame_in {
+                        *slot = *samples.next().unwrap();
+                    }
+                    self.level.process(&self.frame_in, &mut self.frame_out);
+                    for (out, &sample) in out.iter_mut().zip(&self.frame_out) {
                         *out = T::from_sample(sample);
                     }
-                    chunk.commit_all();
-                    written = count;
-                    feed.played += (count / self.channels) as u64;
-                    feed.state.delivered.store(feed.played, Ordering::Release);
                 }
-                if written < data.len()
-                    && feed.state.finished.load(Ordering::Acquire)
-                    && feed.consumer.is_empty()
-                {
+                chunk.commit_all();
+                written = available * self.channels;
+                feed.processed += available as u64;
+            }
+            if written < data.len()
+                && feed.state.finished.load(Ordering::Acquire)
+                && feed.consumer.is_empty()
+            {
+                self.frame_in.fill(0.0);
+                while feed.flushed < lookahead && written < data.len() {
+                    self.level.process(&self.frame_in, &mut self.frame_out);
+                    for (out, &sample) in data[written..written + self.channels]
+                        .iter_mut()
+                        .zip(&self.frame_out)
+                    {
+                        *out = T::from_sample(sample);
+                    }
+                    written += self.channels;
+                    feed.flushed += 1;
+                    feed.processed += 1;
+                }
+                if feed.flushed == lookahead {
                     feed.state.drained.store(true, Ordering::Release);
                 }
             }
+            feed.state.delivered.store(
+                feed.processed.saturating_sub(lookahead as u64),
+                Ordering::Release,
+            );
         }
         data[written..].fill(T::EQUILIBRIUM);
     }
@@ -298,65 +374,124 @@ fn build<T: SizedSample + FromSample<f32>>(
 mod tests {
     use super::*;
 
-    fn render_with_feed(start_seconds: f64) -> (Render, Segment, Arc<AtomicBool>, Arc<AtomicU64>) {
+    const RATE: u32 = 48_000;
+    /// 1.5 ms at 48 kHz.
+    const LOOKAHEAD: u64 = 72;
+
+    struct Harness {
+        render: Render,
+        segment: Segment,
+        playing: Arc<AtomicBool>,
+    }
+
+    fn harness() -> Harness {
         let (producer, consumer) = RingBuffer::new(4_800);
         let state = Arc::<FeedState>::default();
         let playing = Arc::new(AtomicBool::new(true));
-        let run = Arc::new(AtomicU64::new(1));
-        let render = Render {
-            current: Some(Feed {
-                consumer,
-                state: state.clone(),
-                played: 0,
-            }),
-            next_feed: Arc::default(),
-            playing: playing.clone(),
-            run: run.clone(),
-            channels: 2,
-        };
-        let segment = Segment {
-            producer,
-            state,
-            start_seconds,
-        };
-        (render, segment, playing, run)
+        let next_feed = Arc::new(Mutex::new(Some(Feed {
+            consumer,
+            state: state.clone(),
+            processed: 0,
+            flushed: 0,
+        })));
+        let render = Render::new(
+            2,
+            RATE,
+            next_feed,
+            playing.clone(),
+            Arc::new(AtomicU64::new(1)),
+            Arc::new(AtomicU32::new(f32::NAN.to_bits())),
+        );
+        assert_eq!(render.level.lookahead_frames() as u64, LOOKAHEAD);
+        Harness {
+            render,
+            segment: Segment {
+                producer,
+                state,
+                start_seconds: 0.0,
+            },
+            playing,
+        }
     }
 
     #[test]
     fn records_the_frame_heard_at_the_start_of_each_buffer() {
-        let (mut render, mut segment, _, _) = render_with_feed(1.5);
+        let Harness {
+            mut render,
+            mut segment,
+            ..
+        } = harness();
         assert!(segment.state.heard.load().is_none());
         let _ = segment.producer.push_partial_slice(&[0.5; 2_000]);
         let mut data = [0.0_f32; 960];
         render.fill(&mut data, 1_000.0);
-        assert_eq!(segment.state.heard.load(), Some((1, 0, 1_000.0)));
+        // The first frame comes out after the look-ahead delay.
+        assert_eq!(segment.state.heard.load(), Some((1, 0, 1_001.5)));
+        assert!(data[..LOOKAHEAD as usize * 2].iter().all(|&s| s == 0.0));
+        assert_eq!(data[LOOKAHEAD as usize * 2], 0.5);
         render.fill(&mut data, 1_010.0);
-        assert_eq!(segment.state.heard.load(), Some((1, 480, 1_010.0)));
-        assert_eq!(segment.state.delivered.load(Ordering::Acquire), 960);
-        assert_eq!(segment.start_seconds, 1.5);
+        assert_eq!(
+            segment.state.heard.load(),
+            Some((1, 480 - LOOKAHEAD, 1_010.0))
+        );
+        assert_eq!(
+            segment.state.delivered.load(Ordering::Acquire),
+            960 - LOOKAHEAD
+        );
     }
 
     #[test]
     fn holds_while_paused() {
-        let (mut render, mut segment, playing, _) = render_with_feed(0.0);
+        let Harness {
+            mut render,
+            mut segment,
+            playing,
+        } = harness();
         let _ = segment.producer.push_partial_slice(&[0.5; 2_000]);
         let mut data = [0.0_f32; 960];
         render.fill(&mut data, 1_000.0);
         playing.store(false, Ordering::Release);
         render.fill(&mut data, 1_010.0);
-        assert_eq!(segment.state.heard.load(), Some((1, 0, 1_000.0)));
-        assert_eq!(segment.state.delivered.load(Ordering::Acquire), 480);
+        assert_eq!(segment.state.heard.load(), Some((1, 0, 1_001.5)));
+        assert_eq!(
+            segment.state.delivered.load(Ordering::Acquire),
+            480 - LOOKAHEAD
+        );
         assert!(data.iter().all(|&sample| sample == 0.0));
     }
 
     #[test]
     fn keeps_time_through_an_underrun() {
-        let (mut render, mut segment, _, _) = render_with_feed(0.0);
+        let Harness {
+            mut render,
+            mut segment,
+            ..
+        } = harness();
         let _ = segment.producer.push_partial_slice(&[0.5; 400]);
         let mut data = [0.0_f32; 960];
         render.fill(&mut data, 1_000.0);
         render.fill(&mut data, 1_010.0);
-        // Silence fills the gap, so the next buffer still starts at frame 200.
-        assert_eq!(segment.state.heard.load(), Some((1, 200, 1_010.0)));
+        // Silence fills the gap, so the next buffer still starts where the audio stopped.
+        assert_eq!(
+            segment.state.heard.load(),
+            Some((1, 200 - LOOKAHEAD, 1_010.0))
+        );
+    }
+
+    #[test]
+    fn plays_out_the_delay_before_reporting_the_end() {
+        let Harness {
+            mut render,
+            mut segment,
+            ..
+        } = harness();
+        let _ = segment.producer.push_partial_slice(&[0.5; 200]);
+        segment.state.finished.store(true, Ordering::Release);
+        let mut data = [0.0_f32; 960];
+        render.fill(&mut data, 1_000.0);
+        let audible = data.iter().filter(|&&sample| sample == 0.5).count();
+        assert_eq!(audible, 200);
+        assert!(segment.state.drained.load(Ordering::Acquire));
+        assert_eq!(segment.state.delivered.load(Ordering::Acquire), 100);
     }
 }

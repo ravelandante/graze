@@ -58,6 +58,8 @@ export const engine = {
   play: () => invoke<void>("playback_play"),
   pause: () => invoke<void>("playback_pause"),
   seek: (seconds: number) => invoke<void>("playback_seek", { seconds }),
+  /** Null plays the true level without limiting. */
+  setGain: (db: number | null) => invoke<void>("playback_set_gain", { db }),
   onState: (handler: (state: EngineState) => void) =>
     listen<EngineState>("playback:state", (event) => handler(event.payload)),
 };

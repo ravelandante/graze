@@ -1,4 +1,5 @@
 mod convert;
+mod level;
 mod output;
 mod source;
 
@@ -57,6 +58,7 @@ enum Message {
         reply: Reply<()>,
     },
     Subscribe(Channel<PositionReading>),
+    SetGain(Option<f32>),
     OutputError(cpal::Error),
 }
 
@@ -73,6 +75,7 @@ impl Playback {
             track: None,
             playing: false,
             positions: None,
+            gain_db: None,
             last_reading: Instant::now(),
         };
         std::thread::Builder::new()
@@ -127,6 +130,12 @@ pub fn playback_subscribe(playback: tauri::State<'_, Playback>, channel: Channel
     let _ = playback.0.send(Message::Subscribe(channel));
 }
 
+/// Sets the level-match gain in dB. `None` plays the true level without limiting.
+#[tauri::command]
+pub fn playback_set_gain(playback: tauri::State<'_, Playback>, db: Option<f32>) {
+    let _ = playback.0.send(Message::SetGain(db));
+}
+
 #[tauri::command]
 pub async fn playback_play(playback: tauri::State<'_, Playback>) -> Result<(), String> {
     playback.request(Message::Play).await
@@ -164,6 +173,7 @@ struct Engine {
     track: Option<Track>,
     playing: bool,
     positions: Option<Channel<PositionReading>>,
+    gain_db: Option<f32>,
     last_reading: Instant,
 }
 
@@ -202,6 +212,12 @@ impl Engine {
                     let _ = reply.send(self.seek(seconds));
                 }
                 Some(Message::Subscribe(channel)) => self.positions = Some(channel),
+                Some(Message::SetGain(db)) => {
+                    self.gain_db = db;
+                    if let Some(output) = &self.output {
+                        output.set_gain(db);
+                    }
+                }
                 Some(Message::OutputError(error)) => self.output_error(error),
                 None => {}
             }
@@ -298,9 +314,11 @@ impl Engine {
     fn output(&mut self) -> Result<&mut Output, String> {
         if self.output.is_none() {
             let messages = self.messages.clone();
-            self.output = Some(Output::open(move |error| {
+            let output = Output::open(move |error| {
                 let _ = messages.send(Message::OutputError(error));
-            })?);
+            })?;
+            output.set_gain(self.gain_db);
+            self.output = Some(output);
         }
         Ok(self.output.as_mut().unwrap())
     }

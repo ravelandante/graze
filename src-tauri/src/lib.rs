@@ -266,6 +266,7 @@ pub fn run() {
             playback::playback_play,
             playback::playback_pause,
             playback::playback_seek,
+            playback::playback_set_gain,
             playback::playback_subscribe,
             waveform_detail::compute_waveform_detail,
             spectrogram::compute_spectrogram,
