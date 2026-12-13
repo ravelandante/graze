@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { GeoJSONSource, LngLatBounds, type MapMouseEvent } from "maplibre-gl";
-import { X } from "lucide-react";
+import { MapPin, X } from "lucide-react";
 import { useStore } from "@store";
 import { useBasemap } from "@hooks/useBasemap";
 import { formatDuration, type ColumnFilter } from "@lib/filterColumns";
 import { recordingPoint } from "@lib/locations";
 import { shortcutsBlocked } from "@lib/shortcuts";
+import { PinningPanel } from "./PinningPanel";
 
 const SOURCE = "recordings";
 const PIN = "#fbbf24";
@@ -25,6 +26,10 @@ export default function MapView({
   const selectedRow = useRef<HTMLButtonElement>(null);
   const map = useBasemap(container);
   const [listedIds, setListedIds] = useState<Set<number> | null>(null);
+  const [pinning, setPinning] = useState(false);
+  // Read by the click handler, which is registered once per map.
+  const pinningRef = useRef(false);
+  pinningRef.current = pinning;
 
   const { pins, unplaced } = useMemo(() => {
     const pins: GeoJSON.FeatureCollection<GeoJSON.Point> = {
@@ -147,6 +152,8 @@ export default function MapView({
     if (!map) return;
     const canvas = map.getCanvas();
     async function handleClick(event: MapMouseEvent) {
+      // While pinning, a click places the pin instead.
+      if (pinningRef.current) return;
       const features = map!.queryRenderedFeatures(event.point, {
         layers: ["clusters", "pins"],
       });
@@ -231,7 +238,23 @@ export default function MapView({
           map
         </div>
       )}
-      {listed && listed.length > 0 && (
+      {map && !pinning && (
+        <button
+          type="button"
+          onClick={() => {
+            setListedIds(null);
+            setPinning(true);
+          }}
+          className="absolute right-3 top-3 flex items-center gap-1.5 rounded bg-zinc-900/90 px-2 py-1 text-xs text-zinc-200 hover:bg-zinc-800"
+        >
+          <MapPin size={12} strokeWidth={2} />
+          Pin
+        </button>
+      )}
+      {map && pinning && (
+        <PinningPanel map={map} onClose={() => setPinning(false)} />
+      )}
+      {!pinning && listed && listed.length > 0 && (
         <div className="absolute inset-x-3 bottom-3 flex max-h-[50%] flex-col rounded-lg border border-zinc-700 bg-zinc-900/95 shadow-lg">
           <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-2">
             <span className="flex-1 text-xs text-zinc-400">

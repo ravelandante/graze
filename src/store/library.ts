@@ -17,6 +17,8 @@ import {
   relocateLibraryFolder as dbRelocateLibraryFolder,
   fetchPeakVersions,
   fetchLocationPins,
+  setLocationPin,
+  setRecordingsPoint as dbSetRecordingsPoint,
   fetchRecordings,
   fetchRecordingsByPaths,
   insertCollection,
@@ -997,6 +999,45 @@ export const createLibrarySlice: StateCreator<
       } catch (error) {
         flashStatus(store, `Could not forget the recordings. ${String(error)}`);
       }
+    }),
+
+  pinLocation: async (name, point) => {
+    try {
+      await setLocationPin(name, point);
+      set(({ locationPins }) => ({
+        locationPins: new Map(locationPins).set(name, point),
+      }));
+      return true;
+    } catch (error) {
+      flashStatus(store, `Could not pin ${name}. ${String(error)}`);
+      return false;
+    }
+  },
+
+  setRecordingsPoint: (ids, point) =>
+    reconcile(store, async () => {
+      if (ids.length === 0) return false;
+      try {
+        await dbSetRecordingsPoint(ids, point);
+      } catch (error) {
+        flashStatus(store, `Could not save the point. ${String(error)}`);
+        return false;
+      }
+      const targets = new Set(ids);
+      set(({ recordings }) => ({
+        recordings: recordings.map((recording) =>
+          targets.has(recording.id)
+            ? {
+                ...recording,
+                latitude: point?.latitude ?? null,
+                longitude: point?.longitude ?? null,
+                catalogueDirty: true,
+              }
+            : recording,
+        ),
+      }));
+      scheduleCatalogueWrites(store);
+      return true;
     }),
 
   setRecordingsTag: (ids, name, attached) =>

@@ -7,7 +7,7 @@ Each location value is a place that is pinned once, and recordings can override 
 - [x] [Store coordinates for locations and recordings](#store-coordinates-for-locations-and-recordings)
 - [x] [Bundle a gazetteer](#bundle-a-gazetteer)
 - [x] [Bundle an offline basemap](#bundle-an-offline-basemap)
-- [ ] [Add the Map view](#add-the-map-view)
+- [x] [Add the Map view](#add-the-map-view)
 - [ ] [Show the pin in the detail panel](#show-the-pin-in-the-detail-panel)
 - [ ] [Fetch detailed tiles on request](#fetch-detailed-tiles-on-request)
 
@@ -33,7 +33,9 @@ Zoom 0–5 of a Protomaps planet build ships as one PMTiles file, embedded in th
 
 **Map** in the sidebar replaces the table with the globe. Library recordings appear as pins clustered when zoomed out. Selecting a pin or cluster lists its recordings over the map for audition, and **Show in Library** applies a location filter that can be saved as a dynamic collection. Pinning mode places or moves a location's or a recording's pin, starting from the gazetteer's suggestion.
 
-**Verification.** Pins match the recordings' locations. Auditioning from the list plays through the playbar. **Show in Library** lists the same recordings as the cluster.
+**Show in Library** filters by the listed recordings' location values, using "is any of" when there are several, so that the filter can later be saved as a dynamic collection. A recording with its own point but no location value is listed on the map but cannot be found this way. Pinning mode is a panel over the map, opened with **Pin**. Pinning from the detail panel instead may suit the workflow better and is worth revisiting with the next step.
+
+**Verification.** Pins match the recordings' locations. Auditioning from the list plays through the playbar. **Show in Library** lists the same recordings as the cluster, when they all have a location.
 
 ## Show the pin in the detail panel
 
