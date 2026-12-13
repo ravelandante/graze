@@ -17,7 +17,6 @@ interface Props {
   applyingTrim: boolean;
   onApplyTrim: () => void;
   trimAudition: ReturnType<typeof useTrimAudition>;
-  audioEl: HTMLAudioElement;
   isPlaying: boolean;
   isLooping: boolean;
   isAutoplay: boolean;
@@ -40,7 +39,6 @@ export function Playbar({
   applyingTrim,
   onApplyTrim,
   trimAudition,
-  audioEl,
   isPlaying,
   isLooping,
   isAutoplay,
@@ -265,7 +263,6 @@ export function Playbar({
                     filePath={recording.filePath}
                     fileVersion={peakVersion}
                     duration={recording.durationSeconds ?? undefined}
-                    audioEl={audioEl}
                     trimRegion={trim.region}
                     trimEditable={trimEditable}
                     audition={trimAudition.audition}
@@ -306,7 +303,6 @@ export function Playbar({
                   key={recording.filePath}
                   recording={recording}
                   height={displayHeight}
-                  audioEl={audioEl}
                   audition={trimAudition.audition}
                 />
               </div>
@@ -345,7 +341,6 @@ export function Playbar({
 
       <PlayControls
         recording={recording}
-        audioEl={audioEl}
         audition={trimAudition.audition}
         isPlaying={isPlaying || trimAudition.audition !== null}
         isLooping={isLooping}

@@ -2,26 +2,24 @@ import { useEffect, useRef } from "react";
 import type { Recording } from "@types";
 import type { TrimAudition } from "@hooks/useTrimAudition";
 import { useSpectrogram } from "@hooks/useSpectrogram";
-import { createPlaybackClock } from "@lib/playbackClock";
+import { playbackPosition, player, useTimelineDuration } from "@lib/playback";
 import { ROSEUS } from "@lib/roseus";
 import { SPECTROGRAM_BANDS, SPECTROGRAM_COLUMNS } from "@lib/spectrogram";
 
 interface Props {
   recording: Recording;
   height: number;
-  audioEl: HTMLAudioElement;
   audition: TrimAudition | null;
 }
 
-export function Spectrogram({ recording, height, audioEl, audition }: Props) {
+export function Spectrogram({ recording, height, audition }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
-  const audioElRef = useRef(audioEl);
   const { status, data, retry } = useSpectrogram(recording, true);
-
-  useEffect(() => {
-    audioElRef.current = audioEl;
-  }, [audioEl]);
+  const duration = useTimelineDuration(
+    recording.filePath,
+    recording.durationSeconds,
+  );
 
   useEffect(() => {
     const context = canvasRef.current?.getContext("2d");
@@ -45,58 +43,29 @@ export function Spectrogram({ recording, height, audioEl, audition }: Props) {
     context.putImageData(image, 0, 0);
   }, [data]);
 
-  // Moved per frame outside React, and through the same smoothed clock as the
-  // waveform playhead so both views move alike.
+  // Moved per frame outside React, from the same position as the waveform
+  // playhead so both views move alike.
   useEffect(() => {
-    const player = audioEl;
-    const clock = createPlaybackClock(player);
+    const cursor = cursorRef.current;
+    if (!cursor || duration <= 0) return;
     let frame = 0;
-    function draw() {
-      const cursor = cursorRef.current;
-      if (!cursor || !Number.isFinite(audioEl.duration) || !audioEl.duration)
-        return;
-      const time = audition?.currentTime() ?? clock.currentTime();
-      cursor.style.left = `${(time / audioEl.duration) * 100}%`;
-    }
-    function tick() {
-      draw();
-      frame = requestAnimationFrame(tick);
-    }
-    function start() {
-      cancelAnimationFrame(frame);
-      tick();
-    }
-    function stop() {
-      cancelAnimationFrame(frame);
-      draw();
-    }
-    if (audition) {
-      start();
-      return () => {
-        cancelAnimationFrame(frame);
-        clock.dispose();
-      };
-    }
-    const stillEvents = ["seeked", "timeupdate", "durationchange"];
-    player.addEventListener("play", start);
-    for (const event of stillEvents) player.addEventListener(event, draw);
-    player.addEventListener("pause", stop);
-    if (player.paused) draw();
-    else start();
-    return () => {
-      cancelAnimationFrame(frame);
-      player.removeEventListener("play", start);
-      for (const event of stillEvents) player.removeEventListener(event, draw);
-      player.removeEventListener("pause", stop);
-      clock.dispose();
+    let previous = NaN;
+    const draw = () => {
+      const time = audition?.currentTime() ?? playbackPosition.currentTime();
+      if (time !== previous) {
+        previous = time;
+        cursor.style.left = `${(time / duration) * 100}%`;
+      }
+      frame = requestAnimationFrame(draw);
     };
-  }, [audioEl, audition]);
+    draw();
+    return () => cancelAnimationFrame(frame);
+  }, [audition, duration]);
 
   function handleClick(e: React.MouseEvent) {
     const rect = e.currentTarget.getBoundingClientRect();
     const ratio = (e.clientX - rect.left) / rect.width;
-    const el = audioElRef.current;
-    if (el.duration) el.currentTime = ratio * el.duration;
+    if (duration > 0) void player.seek(ratio * duration).catch(() => undefined);
   }
 
   if (recording.presence !== "present") {

@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { getPlaybackState, playbackPosition } from "@lib/playback";
 import type { Recording } from "@types";
 
 export interface TrimRegion {
@@ -6,7 +7,7 @@ export interface TrimRegion {
   end: number;
 }
 
-export function useTrim(audio: HTMLAudioElement, recording: Recording | null) {
+export function useTrim(recording: Recording | null) {
   const source =
     recording?.presence === "present"
       ? JSON.stringify([
@@ -37,14 +38,17 @@ export function useTrim(audio: HTMLAudioElement, recording: Recording | null) {
   const setPoint = useCallback(
     (
       edge: keyof TrimRegion,
-      position = audio.currentTime,
+      position = playbackPosition.currentTime(),
       keepOrder = false,
     ) => {
-      const duration = audio.duration;
+      // The playhead belongs to this recording only once the engine has loaded it.
+      const { loaded, duration: loadedDuration } = getPlaybackState();
+      const duration = recording?.durationSeconds ?? loadedDuration;
       if (
         source === null ||
-        audio.readyState < HTMLMediaElement.HAVE_METADATA ||
-        audio.currentSrc !== audio.src ||
+        loaded?.filePath !== recording?.filePath ||
+        loaded?.version !== recording?.fileVersion ||
+        duration == null ||
         !Number.isFinite(duration) ||
         !Number.isFinite(position) ||
         duration <= 0
@@ -74,7 +78,7 @@ export function useTrim(audio: HTMLAudioElement, recording: Recording | null) {
         };
       });
     },
-    [audio, source],
+    [recording, source],
   );
 
   return {

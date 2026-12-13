@@ -14,7 +14,6 @@ mod relink;
 mod scan;
 mod spectrogram;
 mod trim_commit;
-mod trim_preview;
 mod watcher;
 mod wave_tags;
 mod waveform_detail;
@@ -273,7 +272,6 @@ pub fn run() {
             playback::playback_subscribe,
             waveform_detail::compute_waveform_detail,
             spectrogram::compute_spectrogram,
-            trim_preview::prepare_trim_preview,
             trim_commit::commit_trim,
             catalogue::write_catalogue_metadata,
             scan::scan_recordings,

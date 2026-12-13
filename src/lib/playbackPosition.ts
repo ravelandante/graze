@@ -1,5 +1,4 @@
-// What a playhead reads. The media element's playback clock provides it until
-// the native engine reports positions from the samples it delivers.
+// What a playhead reads: the engine's position, or a trim audition's.
 export interface PlaybackPosition {
   currentTime(): number;
 }

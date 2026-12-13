@@ -1,6 +1,5 @@
 import {
   useCallback,
-  useEffect,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -11,8 +10,12 @@ import {
 import type { TrimAudition } from "@hooks/useTrimAudition";
 import type { TrimRegion } from "@hooks/useTrim";
 import { WaveformTrimRegion } from "./WaveformTrimRegion";
-import { createPlaybackClock } from "@lib/playbackClock";
-import { enginePosition, isNativePlayback, player } from "@lib/nativePlayback";
+import {
+  playbackPosition,
+  player,
+  usePlaybackState,
+  useTimelineDuration,
+} from "@lib/playback";
 import type { PlaybackPosition } from "@lib/playbackPosition";
 import { useWaveformViewport } from "./useWaveformViewport";
 import { ZoomedWaveform } from "./ZoomedWaveform";
@@ -33,7 +36,6 @@ interface Props {
   filePath: string;
   fileVersion: string | null;
   duration?: number;
-  audioEl: HTMLAudioElement;
   trimRegion: TrimRegion | null;
   trimEditable: boolean;
   audition: TrimAudition | null;
@@ -43,26 +45,8 @@ interface Props {
   nudgeStepRef: Ref<() => number>;
 }
 
-// The recording's metadata gives its duration; the media element's stands in
-// only when the metadata lacked one.
-function useTimelineDuration(audioEl: HTMLAudioElement, duration?: number) {
-  const [mediaDuration, setMediaDuration] = useState(NaN);
-  useEffect(() => {
-    if (duration) return;
-    const update = () =>
-      setMediaDuration(
-        audioEl.currentSrc === audioEl.src ? audioEl.duration : NaN,
-      );
-    update();
-    audioEl.addEventListener("durationchange", update);
-    return () => audioEl.removeEventListener("durationchange", update);
-  }, [audioEl, duration]);
-  return duration || (Number.isFinite(mediaDuration) ? mediaDuration : 0);
-}
-
-function seek(media: HTMLMediaElement, time: number) {
-  if (isNativePlayback) void player.seek(time);
-  else media.currentTime = time;
+function seek(time: number) {
+  void player.seek(time).catch(() => undefined);
 }
 
 export function Waveform({
@@ -72,7 +56,6 @@ export function Waveform({
   filePath,
   fileVersion,
   duration,
-  audioEl,
   trimRegion,
   trimEditable,
   audition,
@@ -85,12 +68,12 @@ export function Waveform({
   const waveRef = useRef<HTMLCanvasElement>(null);
   const progressRef = useRef<HTMLCanvasElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
-  const clockRef = useRef<ReturnType<typeof createPlaybackClock> | null>(null);
   const drawn = useRef<{ peaks: number[][]; channelCount: number } | null>(
     null,
   );
   const [width, setWidth] = useState(0);
-  const timelineDuration = useTimelineDuration(audioEl, duration);
+  const timelineDuration = useTimelineDuration(filePath, duration);
+  const { error } = usePlaybackState();
 
   useLayoutEffect(() => {
     const element = waveformRef.current;
@@ -102,23 +85,10 @@ export function Waveform({
     return () => observer.disconnect();
   }, []);
 
-  useLayoutEffect(() => {
-    const clock = createPlaybackClock(audioEl);
-    clockRef.current = clock;
-    return () => {
-      clock.dispose();
-      clockRef.current = null;
-    };
-  }, [audioEl]);
-
   const position = useMemo<PlaybackPosition>(
     () => ({
       currentTime: () =>
-        audition?.currentTime() ??
-        (isNativePlayback
-          ? enginePosition.currentTime()
-          : clockRef.current?.currentTime()) ??
-        0,
+        audition?.currentTime() ?? playbackPosition.currentTime(),
     }),
     [audition],
   );
@@ -172,7 +142,7 @@ export function Waveform({
     return () => cancelAnimationFrame(frame);
   }, [position, timelineDuration]);
 
-  const editable = trimEditable && !audioEl.error;
+  const editable = trimEditable && !error;
   const viewport = useWaveformViewport(
     waveformRef,
     sourceKey,
@@ -201,10 +171,7 @@ export function Waveform({
           : (event) => {
               const rect = event.currentTarget.getBoundingClientRect();
               const fraction = (event.clientX - rect.left) / rect.width;
-              seek(
-                audioEl,
-                Math.max(0, Math.min(1, fraction)) * timelineDuration,
-              );
+              seek(Math.max(0, Math.min(1, fraction)) * timelineDuration);
             }
       }
     >
@@ -249,7 +216,7 @@ export function Waveform({
           onSetRegion={onSetTrimRegion}
           onEditPoint={onEditPoint}
           getNudgeStep={getNudgeStep}
-          onSeek={(fraction) => seek(audioEl, fraction * timelineDuration)}
+          onSeek={(fraction) => seek(fraction * timelineDuration)}
         />
       )}
     </div>

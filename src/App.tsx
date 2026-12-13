@@ -20,7 +20,7 @@ import { isFilterActive, matchesFilter } from "./lib/filterColumns";
 import { matchesCatalogueSearch } from "./lib/catalogue";
 import { shortcutsBlocked } from "./lib/shortcuts";
 import { neighbourIds } from "./lib/neighbours";
-import { engine, isNativePlayback } from "./lib/nativePlayback";
+import { engine } from "./lib/playback";
 import { CollectionSidebar } from "@components/collections/CollectionSidebar";
 import { RecordingList } from "@components/recordings/RecordingList";
 import { RecordingDetail } from "@components/recordings/RecordingDetail";
@@ -166,7 +166,6 @@ export default function App() {
     isAutoplay,
     isLevelMatching,
     levelGainDb,
-    playbackGainDb,
     togglePlay,
     stop,
     playNext,
@@ -174,17 +173,14 @@ export default function App() {
     toggleAutoplay,
     toggleLevelMatch,
     setPlaybackQueue,
-    audioEl,
   } = useAudioPlayer();
 
-  const trim = useTrim(audioEl, playingRecording ?? null);
+  const trim = useTrim(playingRecording ?? null);
   const audition = useTrimAudition(
-    audioEl,
     playingRecording,
     trim.recordingKey,
     trim.region,
     isLooping,
-    playbackGainDb,
   );
   const stopAudition = audition.stop;
   const trimmingRecordingId = useStore((s) => s.trimmingRecordingId);
@@ -216,7 +212,6 @@ export default function App() {
       const { selectedRecordingId, recordings } = useStore.getState();
       const neighbours = neighbourIds(ids, selectedRecordingId);
       void preloadPeaks(neighbours);
-      if (!isNativePlayback) return;
       void engine.preload(
         recordings.flatMap((recording) =>
           neighbours.includes(recording.id) &&
@@ -354,7 +349,6 @@ export default function App() {
         }
         onApplyTrim={() => void applyTrim(playingRecording?.id ?? null)}
         trimAudition={audition}
-        audioEl={audioEl}
         isPlaying={isPlaying}
         isLooping={isLooping}
         isAutoplay={isAutoplay}

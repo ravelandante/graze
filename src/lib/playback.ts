@@ -1,11 +1,7 @@
+import { useSyncExternalStore } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { PlaybackPosition } from "./playbackPosition";
-import { loadSetting } from "./settings";
-
-// Until the engine matches the media element, it drives the playbar only when
-// `localStorage.useNativePlayback` is true, for checking it by ear.
-export const isNativePlayback = loadSetting("useNativePlayback", false);
 
 export interface PositionReading {
   seconds: number;
@@ -15,6 +11,8 @@ export interface PositionReading {
   /** The span playback keeps to: it wraps there while looping, and stops otherwise. */
   span: [number, number] | null;
   looping: boolean;
+  /** The loaded recording's length, once the engine knows it. */
+  duration: number | null;
 }
 
 export interface PlaybackRange {
@@ -46,28 +44,79 @@ export function positionAt(reading: PositionReading, now: number): number {
     : end;
 }
 
+export interface PlaybackState {
+  isPlaying: boolean;
+  /** The recording the engine has loaded, which a selection change replaces. */
+  loaded: { filePath: string; version: string } | null;
+  duration: number | null;
+  error: string | null;
+}
+
+let state: PlaybackState = {
+  isPlaying: false,
+  loaded: null,
+  duration: null,
+  error: null,
+};
+const stateListeners = new Set<() => void>();
+
+function update(change: Partial<PlaybackState>) {
+  state = { ...state, ...change };
+  for (const listener of stateListeners) listener();
+}
+
+export function getPlaybackState() {
+  return state;
+}
+
+export function usePlaybackState(): PlaybackState {
+  return useSyncExternalStore((listener) => {
+    stateListeners.add(listener);
+    return () => void stateListeners.delete(listener);
+  }, getPlaybackState);
+}
+
+/**
+ * A recording's length for its timeline: the catalogue's, or the engine's
+ * while it has the file loaded and the catalogue lacks one.
+ */
+export function useTimelineDuration(
+  filePath: string | undefined,
+  catalogued: number | null | undefined,
+): number {
+  const { loaded, duration } = usePlaybackState();
+  if (catalogued) return catalogued;
+  return (loaded && loaded.filePath === filePath && duration) || 0;
+}
+
 let latest: PositionReading = {
   seconds: 0,
   heardAt: null,
   playing: false,
   span: null,
   looping: false,
+  duration: null,
 };
-let subscribed = false;
 
-function subscribe() {
-  if (subscribed) return;
-  subscribed = true;
-  const channel = new Channel<PositionReading>();
-  channel.onmessage = (reading) => {
-    latest = reading;
-  };
-  void invoke("playback_subscribe", { channel });
-}
+const positions = new Channel<PositionReading>();
+positions.onmessage = (reading) => {
+  latest = reading;
+  if (reading.duration !== state.duration)
+    update({ duration: reading.duration });
+};
+void invoke("playback_subscribe", { channel: positions });
+
+void listen<EngineState>("playback:state", ({ payload }) => {
+  update({
+    isPlaying: payload.state === "playing",
+    ...(payload.state === "error" && { error: payload.message }),
+  });
+  if (payload.state === "error") console.warn("Playback:", payload.message);
+});
 
 // The engine and the page both use the system clock, so `heardAt` compares
 // directly with `Date.now()`.
-export const enginePosition: PlaybackPosition = {
+export const playbackPosition: PlaybackPosition = {
   currentTime: () => positionAt(latest, Date.now()),
 };
 
@@ -95,24 +144,34 @@ function transport() {
 // The time of the last key press or click, which is what a selection follows,
 // so that the engine can report how long playback takes to start.
 let lastInputAt = 0;
-if (isNativePlayback) {
-  for (const type of ["keydown", "pointerdown"]) {
-    document.addEventListener(type, () => (lastInputAt = Date.now()), true);
-  }
+for (const type of ["keydown", "pointerdown"]) {
+  document.addEventListener(type, () => (lastInputAt = Date.now()), true);
 }
+
+let loads = 0;
 
 export const engine = {
   /** Resolves false when the file no longer has `version`. */
-  load(filePath: string, version: string, autoplay: boolean) {
-    subscribe();
+  async load(filePath: string, version: string, autoplay: boolean) {
+    const request = ++loads;
+    update({ loaded: null, duration: null, error: null });
     const now = Date.now();
     const requestedAt = now - lastInputAt < 1000 ? lastInputAt : now;
-    return send<boolean>("playback_load", {
-      filePath,
-      version,
-      autoplay,
-      requestedAt,
-    });
+    try {
+      const loaded = await send<boolean>("playback_load", {
+        filePath,
+        version,
+        autoplay,
+        requestedAt,
+      });
+      // A later selection may have replaced this one while it loaded.
+      if (loaded && request === loads)
+        update({ loaded: { filePath, version } });
+      return loaded;
+    } catch (error) {
+      if (request === loads) update({ error: String(error) });
+      throw error;
+    }
   },
   /** Decodes the starts of the recordings likely to play next. */
   preload: (recordings: { filePath: string; version: string }[]) =>

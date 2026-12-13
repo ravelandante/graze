@@ -11,12 +11,11 @@ import {
 import type { Recording } from "@types";
 import { formatTime } from "@lib/format";
 import { formatGain } from "@lib/levelMatch";
-import { useAudioTime } from "@hooks/useAudioTime";
+import { playbackPosition } from "@lib/playback";
 import type { TrimAudition } from "@hooks/useTrimAudition";
 
 interface Props {
   recording: Recording | null;
-  audioEl: HTMLAudioElement;
   audition: TrimAudition | null;
   isPlaying: boolean;
   isLooping: boolean;
@@ -33,7 +32,6 @@ interface Props {
 
 export function PlayControls({
   recording,
-  audioEl,
   audition,
   isPlaying,
   isLooping,
@@ -47,16 +45,14 @@ export function PlayControls({
   onToggleAutoplay,
   onToggleLevelMatch,
 }: Props) {
-  const recordingTime = useAudioTime(audioEl);
-  const [auditionTime, setAuditionTime] = useState(0);
+  const [currentTime, setCurrentTime] = useState(0);
   useEffect(() => {
-    if (!audition) return;
-    const update = () => setAuditionTime(audition.currentTime());
+    const update = () =>
+      setCurrentTime(audition?.currentTime() ?? playbackPosition.currentTime());
     update();
     const timer = window.setInterval(update, 100);
     return () => window.clearInterval(timer);
   }, [audition]);
-  const currentTime = audition ? auditionTime : recordingTime;
   return (
     <div className="h-12 flex items-center px-4 gap-4 border-t border-zinc-800">
       {/* Track info + timer */}

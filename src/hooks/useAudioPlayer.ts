@@ -1,13 +1,14 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { convertFileSrc } from "@tauri-apps/api/core";
+import { levelMatchGainDb } from "@lib/levelMatch";
 import {
-  createLevelChain,
-  levelMatchGainDb,
-  type LevelChain,
-} from "@lib/levelMatch";
-import { engine, isNativePlayback, player } from "@lib/nativePlayback";
+  engine,
+  getPlaybackState,
+  player,
+  usePlaybackState,
+} from "@lib/playback";
 import { loadSetting, saveSetting } from "@lib/settings";
-import { useStore } from "@store";
+import { useStore, type AppState } from "@store";
+import type { Recording } from "@types";
 
 export function useAudioPlayer() {
   const selected = useStore((state) =>
@@ -15,22 +16,7 @@ export function useAudioPlayer() {
       (recording) => recording.id === state.selectedRecordingId,
     ),
   );
-  const filePath =
-    selected?.presence === "present" ? selected.filePath : undefined;
-  const selectedId = selected?.id;
-  const fileVersion = selected?.fileVersion;
-
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  audioRef.current ??= Object.assign(new Audio(), {
-    // Web Audio receives silence from a cross-origin element unless it is fetched with CORS.
-    crossOrigin: "anonymous",
-  });
-  const audio = audioRef.current;
-  const [isPlaying, setIsPlaying] = useState(false);
-  const isPlayingRef = useRef(false);
-  useLayoutEffect(() => {
-    isPlayingRef.current = isPlaying;
-  }, [isPlaying]);
+  const { isPlaying } = usePlaybackState();
   const [isLooping, setIsLooping] = useState(() =>
     loadSetting("isLooping", false),
   );
@@ -52,17 +38,10 @@ export function useAudioPlayer() {
     : null;
   // Until a recording is measured it plays at unity gain, still through the limiter.
   const playbackGainDb = isLevelMatching ? (levelGainDb ?? 0) : null;
-  const playbackGain = useRef(playbackGainDb);
-  const level = useRef<LevelChain | null>(null);
-  const levelContext = useRef<Promise<AudioContext | null> | null>(null);
 
   const queue = useRef<number[]>([]);
   const autoplay = useRef(isAutoplay);
   const requestedId = useRef<number | null>(null);
-  const previousSource = useRef<{
-    id: number | undefined;
-    wasPlaying: boolean;
-  } | null>(null);
 
   useLayoutEffect(() => {
     autoplay.current = isAutoplay;
@@ -73,46 +52,12 @@ export function useAudioPlayer() {
   }, []);
 
   useLayoutEffect(() => {
-    playbackGain.current = playbackGainDb;
-    if (isNativePlayback) void engine.setGain(playbackGainDb);
-    else level.current?.setGain(playbackGainDb);
+    void engine.setGain(playbackGainDb);
   }, [playbackGainDb]);
 
-  // An element routed into a suspended context is silent, so routing waits until the
-  // context runs. Until then, or if it never does, playback stays at the true level.
-  const connectLevelChain = useCallback(() => {
-    levelContext.current ??= (async () => {
-      try {
-        const context = new AudioContext();
-        await context.resume();
-        if (context.state !== "running") {
-          void context.close();
-          return null;
-        }
-        const chain = await createLevelChain(context, playbackGain.current);
-        context.createMediaElementSource(audio).connect(chain.input);
-        chain.setGain(playbackGain.current);
-        level.current = chain;
-        return context;
-      } catch (error) {
-        console.warn("Could not route playback for level matching:", error);
-        return null;
-      }
-    })().then((context) => {
-      if (!context) levelContext.current = null;
-      return context;
-    });
-    void levelContext.current.then((context) =>
-      context?.resume().catch(() => undefined),
-    );
-  }, [audio]);
-
-  const startPlayback = useCallback(() => {
-    if (!audio.getAttribute("src")) return;
-    connectLevelChain();
-    // Changing tracks or stopping can interrupt a pending play request.
-    void audio.play().catch(() => undefined);
-  }, [audio, connectLevelChain]);
+  useLayoutEffect(() => {
+    void engine.setLoop(isLooping);
+  }, [isLooping]);
 
   const playNext = useCallback(() => {
     const { selectedRecordingId, setSelectedRecordingId } = useStore.getState();
@@ -126,103 +71,60 @@ export function useAudioPlayer() {
     setSelectedRecordingId(next);
   }, []);
 
+  // Loading straight from the store, before React renders the selection,
+  // saves the 20–40 ms that rendering takes.
   useLayoutEffect(() => {
-    if (isNativePlayback) void engine.setLoop(isLooping);
-    else audio.loop = isLooping;
-  }, [audio, isLooping]);
-
-  useLayoutEffect(() => {
-    if (!isNativePlayback) return;
-    const unlisten = engine.onState((event) => {
-      setIsPlaying(event.state === "playing");
-      if (event.state === "error") console.warn(event.message);
-    });
-    return () => void unlisten.then((stop) => stop());
-  }, []);
-
-  useLayoutEffect(() => {
-    if (isNativePlayback) return;
-    function handlePause() {
-      setIsPlaying(false);
-    }
-
-    const handlers = {
-      playing: () => setIsPlaying(true),
-      pause: handlePause,
-      ended: handlePause,
-      error: handlePause,
-      emptied: handlePause,
-    };
-    for (const [event, handler] of Object.entries(handlers)) {
-      audio.addEventListener(event, handler);
-    }
-    return () => {
-      for (const [event, handler] of Object.entries(handlers)) {
-        audio.removeEventListener(event, handler);
+    let seen: Pick<AppState, "recordings" | "selectedRecordingId"> | null =
+      null;
+    let loadedKey: string | null = null;
+    let loadedId: number | undefined;
+    function sync(state: AppState) {
+      if (
+        seen?.recordings === state.recordings &&
+        seen.selectedRecordingId === state.selectedRecordingId
+      ) {
+        return;
       }
-    };
-  }, [audio]);
-
-  useLayoutEffect(() => {
-    const previous = previousSource.current;
-    const shouldPlay =
-      requestedId.current === selectedId ||
-      (previous && previous.id === selectedId
-        ? previous.wasPlaying
-        : autoplay.current);
-    requestedId.current = null;
-    previousSource.current = null;
-    if (isNativePlayback) {
-      if (!filePath || !fileVersion) {
+      seen = state;
+      const recording = state.recordings.find(
+        (row) => row.id === state.selectedRecordingId,
+      );
+      const playable = isPlayable(recording) ? recording : undefined;
+      const key = playable
+        ? JSON.stringify([playable.id, playable.filePath, playable.fileVersion])
+        : null;
+      if (key === loadedKey) return;
+      // A reloaded recording keeps playing or paused; a new one follows Autoplay.
+      const shouldPlay =
+        requestedId.current === recording?.id ||
+        (loadedId !== undefined && loadedId === recording?.id
+          ? getPlaybackState().isPlaying
+          : autoplay.current);
+      requestedId.current = null;
+      loadedKey = key;
+      loadedId = recording?.id;
+      if (!playable) {
         void engine.pause();
         return;
       }
-      // The engine stops the previous recording itself, and keeps its output
-      // running when the next one plays straight away.
       void engine
-        .load(filePath, fileVersion, shouldPlay)
+        .load(playable.filePath, playable.fileVersion, shouldPlay)
         .catch((error) => console.warn("Could not play:", error));
-      return () => {
-        previousSource.current = {
-          id: selectedId,
-          wasPlaying: isPlayingRef.current,
-        };
-      };
     }
-    if (!filePath) return;
-    const url = convertFileSrc(filePath);
-    audio.src = fileVersion
-      ? `${url}?version=${encodeURIComponent(fileVersion)}`
-      : url;
-    if (shouldPlay) startPlayback();
-
-    return () => {
-      previousSource.current = {
-        id: selectedId,
-        wasPlaying: !audio.paused,
-      };
-      audio.pause();
-      audio.removeAttribute("src");
-      audio.load();
-    };
-  }, [audio, filePath, fileVersion, selectedId, startPlayback]);
+    sync(useStore.getState());
+    return useStore.subscribe(sync);
+  }, []);
 
   const togglePlay = useCallback(() => {
-    if (isNativePlayback)
-      void (isPlayingRef.current ? engine.pause() : player.play());
-    else if (audio.paused) startPlayback();
-    else audio.pause();
-  }, [audio, startPlayback]);
+    void (getPlaybackState().isPlaying ? engine.pause() : player.play()).catch(
+      (error) => console.warn("Could not play:", error),
+    );
+  }, []);
 
   const stop = useCallback(() => {
-    if (isNativePlayback) {
-      void engine.pause();
-      void player.seek(0);
-      return;
-    }
-    audio.pause();
-    audio.currentTime = 0;
-  }, [audio]);
+    void engine.pause();
+    void player.seek(0).catch(() => undefined);
+  }, []);
 
   function toggleLoop() {
     setIsLooping(!isLooping);
@@ -251,7 +153,6 @@ export function useAudioPlayer() {
     isAutoplay,
     isLevelMatching,
     levelGainDb,
-    playbackGainDb,
     togglePlay,
     stop,
     playNext,
@@ -259,6 +160,11 @@ export function useAudioPlayer() {
     toggleAutoplay,
     toggleLevelMatch,
     setPlaybackQueue,
-    audioEl: audio,
   };
+}
+
+function isPlayable(
+  recording: Recording | undefined,
+): recording is Recording & { fileVersion: string } {
+  return recording?.presence === "present" && recording.fileVersion != null;
 }
