@@ -4,6 +4,7 @@ import Database from "@tauri-apps/plugin-sql";
 import type {
   Collection,
   LibraryFolder,
+  Point,
   Recording,
   RecordingDetails,
   RecordingPresence,
@@ -25,6 +26,7 @@ function getDb(): Promise<Database> {
 const RECORDINGS_SELECT = `
     SELECT
       id, status, presence, title, notes, location, mic, perspective, artist,
+      latitude, longitude,
       originator, channels, format, catalogue_dirty AS catalogueDirty,
       (SELECT json_group_array(t.name ORDER BY t.name)
        FROM recording_tags rt JOIN tags t ON t.id = rt.tag_id
@@ -92,16 +94,19 @@ export type RecordingInsert = Omit<
   | "location"
   | "mic"
   | "perspective"
+  | "latitude"
+  | "longitude"
   | "tags"
   | "importedAt"
   | "catalogueDirty"
   | "loudnessLufs"
   | "samplePeak"
 > & {
-  catalogue?: Pick<
-    Recording,
-    "tags" | "location" | "mic" | "perspective"
-  > | null;
+  catalogue?:
+    | (Pick<Recording, "tags" | "location" | "mic" | "perspective"> & {
+        point?: Point;
+      })
+    | null;
 };
 
 export type RecordingHash = {
@@ -141,6 +146,38 @@ export async function updateRecording(
       fields.perspective,
       id,
     ],
+  );
+}
+
+export async function setRecordingsPoint(
+  ids: number[],
+  point: Point | null,
+): Promise<void> {
+  const d = await getDb();
+  await d.execute(
+    `UPDATE recordings SET latitude = ?, longitude = ?, catalogue_dirty = 1
+     WHERE id IN (SELECT value FROM json_each(?))`,
+    [point?.latitude ?? null, point?.longitude ?? null, JSON.stringify(ids)],
+  );
+}
+
+export async function fetchLocationPins(): Promise<Map<string, Point>> {
+  const d = await getDb();
+  const rows = await d.select<({ name: string } & Point)[]>(
+    "SELECT name, latitude, longitude FROM locations",
+  );
+  return new Map(rows.map(({ name, ...point }) => [name, point]));
+}
+
+export async function setLocationPin(
+  name: string,
+  point: Point,
+): Promise<void> {
+  const d = await getDb();
+  await d.execute(
+    `INSERT INTO locations (name, latitude, longitude) VALUES (?1, ?2, ?3)
+     ON CONFLICT(name) DO UPDATE SET latitude = ?2, longitude = ?3`,
+    [name, point.latitude, point.longitude],
   );
 }
 

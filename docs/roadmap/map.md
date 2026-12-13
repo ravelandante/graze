@@ -1,10 +1,10 @@
 # Map
 
-Milestone not started. Part of the [improvements](../improvements.md#map).
+Milestone in progress. Part of the [improvements](../improvements.md#map).
 
 Each location value is a place that is pinned once, and recordings can override the pin with their own point. The map is a MapLibre globe that flattens as it zooms in, and it works offline.
 
-- [ ] [Store coordinates for locations and recordings](#store-coordinates-for-locations-and-recordings)
+- [x] [Store coordinates for locations and recordings](#store-coordinates-for-locations-and-recordings)
 - [ ] [Bundle a gazetteer](#bundle-a-gazetteer)
 - [ ] [Bundle an offline basemap](#bundle-an-offline-basemap)
 - [ ] [Add the Map view](#add-the-map-view)
@@ -13,7 +13,7 @@ Each location value is a place that is pinned once, and recordings can override 
 
 ## Store coordinates for locations and recordings
 
-A table maps location values to coordinates, and recordings gain optional coordinates that override their location's. Renaming a location in multi-edit keeps its pin.
+A table maps location values to coordinates, and recordings gain optional coordinates that override their location's. A recording's own point is written into the catalogue embedded in its file. Location pins stay in the library, since they belong to every recording with that location. Renaming a location in multi-edit keeps its pin: the pin follows the new name when the last recording leaves the old one and the new name has no pin yet. Changing one recording among several is a correction, so the pin stays.
 
 **Verification.** Pinning "Gqeberha" places every recording with that location. A recording with its own point keeps it when the location pin moves.
 

@@ -247,6 +247,10 @@ mod tests {
             location: Some("Rock <pool>".into()),
             mic: Some("A\nB".into()),
             perspective: Some("distant".into()),
+            point: Some(crate::catalogue::Point {
+                latitude: 0.1 + 0.2,
+                longitude: -179.999_999_999_9,
+            }),
             ..Default::default()
         }
     }

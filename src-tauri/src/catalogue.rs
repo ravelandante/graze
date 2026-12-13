@@ -23,6 +23,15 @@ pub(crate) struct Catalogue {
     pub perspective: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub recorded_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub point: Option<Point>,
+}
+
+// A recording's own point, which overrides its location's pin.
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct Point {
+    pub latitude: f64,
+    pub longitude: f64,
 }
 
 #[derive(Deserialize)]
@@ -232,6 +241,10 @@ mod tests {
                 mic: Some("Stereo".into()),
                 perspective: Some("close".into()),
                 recorded_at: Some("2026-06-01T02:03:04Z".into()),
+                point: Some(Point {
+                    latitude: -33.958_252,
+                    longitude: 25.599_769_1,
+                }),
             },
         };
         for fields in [

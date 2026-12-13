@@ -17,6 +17,9 @@ export interface Recording {
   location: string | null;
   mic: string | null;
   perspective: string | null;
+  // The recording's own point, which overrides its location's pin.
+  latitude: number | null;
+  longitude: number | null;
   // BWF bext chunk fields
   originator: string | null; // device/recorder name
   originatorReference: string | null;
@@ -40,6 +43,11 @@ export interface Recording {
   catalogueDirty: boolean;
   statusBeforeRejection: Exclude<RecordingStatus, "rejected"> | null;
   presence: RecordingPresence;
+}
+
+export interface Point {
+  latitude: number;
+  longitude: number;
 }
 
 export type RecordingDetails = Pick<

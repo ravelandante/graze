@@ -452,6 +452,8 @@ async function writePendingCatalogue(store: StoreApi<AppState>) {
         mic,
         perspective,
         recordedAt,
+        latitude,
+        longitude,
       } = row;
       try {
         const stamp = await invoke<
@@ -467,6 +469,10 @@ async function writePendingCatalogue(store: StoreApi<AppState>) {
             mic,
             perspective,
             recordedAt,
+            point:
+              latitude === null || longitude === null
+                ? null
+                : { latitude, longitude },
           },
         });
         await markCatalogueWritten(id, stamp);

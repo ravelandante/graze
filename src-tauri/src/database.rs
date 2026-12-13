@@ -9,7 +9,26 @@ use tauri_plugin_sql::{DbInstances, DbPool};
 
 // The redesign started a new file so the pre-redesign graze.db is never read or altered.
 const DATABASE_FILE: &str = "library.db";
-const SCHEMA_VERSION: i64 = 9;
+const SCHEMA_VERSION: i64 = 10;
+const POINT_COLUMNS: [&str; 2] = [
+    "latitude REAL CHECK (latitude BETWEEN -90 AND 90)",
+    "longitude REAL CHECK ((longitude IS NULL) = (latitude IS NULL) AND longitude BETWEEN -180 AND 180)",
+];
+// A pin follows its name only when the last recording using it is renamed, because changing
+// one recording among several corrects that recording rather than renaming the place.
+const LOCATIONS_SCHEMA: &str = "CREATE TABLE locations (
+        name TEXT PRIMARY KEY NOT NULL,
+        latitude REAL NOT NULL CHECK (latitude BETWEEN -90 AND 90),
+        longitude REAL NOT NULL CHECK (longitude BETWEEN -180 AND 180)
+    );
+    CREATE INDEX recordings_location ON recordings (location);
+    CREATE TRIGGER location_pin_follows_rename AFTER UPDATE OF location ON recordings
+    WHEN new.location IS NOT NULL AND old.location IS NOT new.location
+        AND NOT EXISTS (SELECT 1 FROM recordings WHERE location = old.location)
+        AND NOT EXISTS (SELECT 1 FROM locations WHERE name = new.location)
+    BEGIN
+        UPDATE locations SET name = new.location WHERE name = old.location;
+    END;";
 
 #[tauri::command]
 pub async fn prepare_database(app: tauri::AppHandle) -> Result<String, String> {
@@ -175,13 +194,19 @@ async fn upsert_recording_metadata(
         return transaction.commit().await;
     }
     let data = serde_json::json!(embedded_rows).to_string();
-    const EMBEDDED: &str = "SELECT r.id, json_extract(item.value, '$.catalogue') AS catalogue
+    // An out-of-range point from a hand-edited file is dropped so the CHECK cannot fail the scan.
+    const EMBEDDED: &str = "SELECT r.id, json_extract(item.value, '$.catalogue') AS catalogue,
+            coalesce(item.value ->> '$.catalogue.point.latitude' BETWEEN -90 AND 90
+              AND item.value ->> '$.catalogue.point.longitude' BETWEEN -180 AND 180, 0) AS point
          FROM json_each(?) AS item JOIN recordings r ON r.file_path = item.value ->> '$.filePath'
          WHERE r.catalogue_dirty = 0";
     let embedded = format!("WITH embedded AS ({EMBEDDED})");
     for statement in [
         "UPDATE recordings SET location = catalogue ->> '$.location', mic = catalogue ->> '$.mic',
-                 perspective = catalogue ->> '$.perspective' FROM embedded WHERE recordings.id = embedded.id",
+                 perspective = catalogue ->> '$.perspective',
+                 latitude = CASE WHEN point THEN catalogue ->> '$.point.latitude' END,
+                 longitude = CASE WHEN point THEN catalogue ->> '$.point.longitude' END
+         FROM embedded WHERE recordings.id = embedded.id",
         "DELETE FROM recording_tags WHERE recording_id IN (SELECT id FROM embedded)",
         "INSERT OR IGNORE INTO tags (name)
          SELECT tag.value FROM embedded JOIN json_each(embedded.catalogue, '$.tags') AS tag",
@@ -359,6 +384,14 @@ pub(crate) async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error
     if matches!(version, 1..=8) {
         convert_json_peaks(&mut transaction).await?;
     }
+    if matches!(version, 1..=9) {
+        for column in POINT_COLUMNS {
+            transaction
+                .execute(format!("ALTER TABLE recordings ADD COLUMN {column}").as_str())
+                .await?;
+        }
+        transaction.execute(LOCATIONS_SCHEMA).await?;
+    }
     if version != SCHEMA_VERSION {
         sqlx::query(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))
             .execute(&mut *transaction)
@@ -437,7 +470,7 @@ async fn back_up(
 async fn create_schema(connection: &mut SqliteConnection) -> Result<(), sqlx::Error> {
     connection
         .execute(
-            "CREATE TABLE library_folders (
+            format!("CREATE TABLE library_folders (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             path TEXT UNIQUE NOT NULL,
             is_default INTEGER NOT NULL DEFAULT 0,
@@ -485,6 +518,8 @@ async fn create_schema(connection: &mut SqliteConnection) -> Result<(), sqlx::Er
             peaks_version TEXT,
             loudness_lufs REAL,
             sample_peak REAL,
+            {},
+            {},
             imported_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
         CREATE INDEX recordings_library_folder ON recordings (library_folder_id);
@@ -516,7 +551,9 @@ async fn create_schema(connection: &mut SqliteConnection) -> Result<(), sqlx::Er
         CREATE TABLE settings (
             key TEXT PRIMARY KEY NOT NULL,
             value TEXT NOT NULL
-        );",
+        );
+        {LOCATIONS_SCHEMA}", POINT_COLUMNS[0], POINT_COLUMNS[1])
+            .as_str(),
         )
         .await?;
     Ok(())
@@ -526,6 +563,12 @@ async fn create_schema(connection: &mut SqliteConnection) -> Result<(), sqlx::Er
 mod tests {
     use super::*;
     use tauri::async_runtime::{block_on, spawn};
+
+    const DROP_POINTS: &str = "DROP TRIGGER location_pin_follows_rename;
+        DROP INDEX recordings_location;
+        DROP TABLE locations;
+        ALTER TABLE recordings DROP COLUMN longitude;
+        ALTER TABLE recordings DROP COLUMN latitude;";
 
     async fn open(path: &Path) -> SqliteConnection {
         SqliteConnectOptions::new()
@@ -621,6 +664,7 @@ mod tests {
                 [
                     "collections",
                     "library_folders",
+                    "locations",
                     "recording_collections",
                     "recording_tags",
                     "recordings",
@@ -638,6 +682,10 @@ mod tests {
         block_on(async {
             migrate(&path).await.unwrap();
             let mut connection = open(&path).await;
+            sqlx::raw_sql(DROP_POINTS)
+                .execute(&mut connection)
+                .await
+                .unwrap();
             sqlx::raw_sql(
                 "ALTER TABLE recordings DROP COLUMN loudness_lufs;
                  ALTER TABLE recordings DROP COLUMN status_before_rejection;
@@ -683,6 +731,10 @@ mod tests {
         block_on(async {
             migrate(&path).await.unwrap();
             let mut connection = open(&path).await;
+            sqlx::raw_sql(DROP_POINTS)
+                .execute(&mut connection)
+                .await
+                .unwrap();
             sqlx::raw_sql(
                 r#"PRAGMA user_version = 8;
                  INSERT INTO library_folders (path) VALUES ('/library');
@@ -714,6 +766,118 @@ mod tests {
         });
     }
 
+    async fn pins(
+        connection: &mut SqliteConnection,
+    ) -> Result<Vec<(String, f64, f64)>, sqlx::Error> {
+        sqlx::query_as("SELECT * FROM locations ORDER BY name")
+            .fetch_all(connection)
+            .await
+    }
+
+    #[test]
+    fn moves_a_pin_only_when_the_last_recording_leaves_its_location() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_FILE);
+        block_on(async {
+            migrate(&path).await.unwrap();
+            let mut connection = open(&path).await;
+            sqlx::raw_sql(
+                "INSERT INTO library_folders (path) VALUES ('/library');
+                 INSERT INTO recordings (library_folder_id, file_path, file_name, location, latitude, longitude)
+                 VALUES (1, '/library/a.wav', 'a.wav', 'PE', 10, 20),
+                        (1, '/library/b.wav', 'b.wav', 'PE', NULL, NULL),
+                        (1, '/library/c.wav', 'c.wav', 'Coast', NULL, NULL);
+                 INSERT INTO locations (name, latitude, longitude)
+                 VALUES ('PE', -33.96, 25.6), ('Coast', 1, 2);
+                 UPDATE recordings SET location = 'Gqeberha' WHERE file_name = 'a.wav';",
+            )
+            .execute(&mut connection)
+            .await
+            .unwrap();
+            assert_eq!(
+                pins(&mut connection).await.unwrap(),
+                [("Coast".into(), 1.0, 2.0), ("PE".into(), -33.96, 25.6)]
+            );
+
+            sqlx::raw_sql(
+                "UPDATE recordings SET location = 'Gqeberha' WHERE file_name = 'b.wav';
+                 UPDATE recordings SET location = 'Gqeberha' WHERE file_name = 'c.wav';
+                 UPDATE locations SET latitude = -34 WHERE name = 'Gqeberha';",
+            )
+            .execute(&mut connection)
+            .await
+            .unwrap();
+            assert_eq!(
+                pins(&mut connection).await.unwrap(),
+                [("Coast".into(), 1.0, 2.0), ("Gqeberha".into(), -34.0, 25.6)]
+            );
+            let own: (f64, f64) = sqlx::query_as(
+                "SELECT latitude, longitude FROM recordings WHERE file_name = 'a.wav'",
+            )
+            .fetch_one(&mut connection)
+            .await
+            .unwrap();
+            assert_eq!(own, (10.0, 20.0));
+
+            for invalid in [
+                "UPDATE recordings SET latitude = 1, longitude = NULL WHERE file_name = 'a.wav'",
+                "UPDATE recordings SET latitude = NULL, longitude = 1 WHERE file_name = 'a.wav'",
+                "UPDATE recordings SET latitude = 91 WHERE file_name = 'a.wav'",
+                "UPDATE recordings SET longitude = -181 WHERE file_name = 'a.wav'",
+                "INSERT INTO locations VALUES ('North', 90.5, 0)",
+            ] {
+                assert!(
+                    sqlx::query(invalid).execute(&mut connection).await.is_err(),
+                    "{invalid}"
+                );
+            }
+        });
+    }
+
+    #[test]
+    fn ignores_an_embedded_point_out_of_range() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_FILE);
+        block_on(async {
+            migrate(&path).await.unwrap();
+            let pool = sqlx::sqlite::SqlitePoolOptions::new()
+                .connect_with(SqliteConnectOptions::new().filename(&path))
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO library_folders (path) VALUES ('/library')")
+                .execute(&pool)
+                .await
+                .unwrap();
+            let row = |name: &str, latitude: f64| {
+                serde_json::json!({
+                    "filePath": format!("/library/{name}"),
+                    "fileName": name,
+                    "catalogue": {
+                        "tags": [],
+                        "location": "Coast",
+                        "point": { "latitude": latitude, "longitude": 25.6 },
+                    },
+                })
+            };
+            upsert_recording_metadata(
+                &pool,
+                &[row("a.wav", -33.96), row("b.wav", 91.0)],
+                &[],
+                "/",
+                "2:",
+                false,
+            )
+            .await
+            .unwrap();
+            let points: Vec<(Option<f64>, Option<f64>)> =
+                sqlx::query_as("SELECT latitude, longitude FROM recordings ORDER BY file_name")
+                    .fetch_all(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(points, [(Some(-33.96), Some(25.6)), (None, None)]);
+        });
+    }
+
     #[test]
     fn migrates_rejected_recordings_without_inventing_a_previous_status() {
         let dir = tempfile::tempdir().unwrap();
@@ -721,6 +885,10 @@ mod tests {
         block_on(async {
             migrate(&path).await.unwrap();
             let mut connection = open(&path).await;
+            sqlx::raw_sql(DROP_POINTS)
+                .execute(&mut connection)
+                .await
+                .unwrap();
             sqlx::raw_sql(
                 "ALTER TABLE recordings DROP COLUMN status_before_rejection;
                  ALTER TABLE recordings DROP COLUMN catalogue_dirty;
@@ -756,7 +924,7 @@ mod tests {
 
     #[test]
     fn rebuilds_catalogue_from_scanned_files_and_preserves_pending_edits() {
-        use crate::catalogue::{save_catalogue, Catalogue, CatalogueFields};
+        use crate::catalogue::{save_catalogue, Catalogue, CatalogueFields, Point};
         use crate::{file_version, scan};
 
         let dir = tempfile::tempdir().unwrap();
@@ -781,6 +949,10 @@ mod tests {
                 mic: Some("XY".into()),
                 perspective: Some("medium".into()),
                 recorded_at: Some("2026-06-01T02:03:04Z".into()),
+                point: Some(Point {
+                    latitude: -33.958_252,
+                    longitude: 25.599_769_1,
+                }),
             },
         };
         for path in [&wav, &mp3] {
@@ -848,6 +1020,12 @@ mod tests {
                         )
                     );
                 }
+                let points: Vec<(f64, f64)> =
+                    sqlx::query_as("SELECT latitude, longitude FROM recordings")
+                        .fetch_all(&pool)
+                        .await
+                        .unwrap();
+                assert_eq!(points, [(-33.958_252, 25.599_769_1); 2]);
                 let collections: i64 = sqlx::query_scalar("SELECT count(*) FROM collections")
                     .fetch_one(&pool)
                     .await
@@ -1270,6 +1448,10 @@ mod tests {
             migrate(&path).await.unwrap();
             assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
             let mut connection = open(&path).await;
+            sqlx::raw_sql(DROP_POINTS)
+                .execute(&mut connection)
+                .await
+                .unwrap();
             sqlx::raw_sql(
                 "DROP INDEX recordings_original_fingerprint;
                  ALTER TABLE recordings DROP COLUMN original_file_size_bytes;
