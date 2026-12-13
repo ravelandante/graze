@@ -7,7 +7,7 @@ WebKit's media clock starts before audio reaches the output and then freezes for
 - [x] [Play audio from Rust](#play-audio-from-rust)
 - [x] [Report an output-accurate position](#report-an-output-accurate-position)
 - [x] [Move level matching into the engine](#move-level-matching-into-the-engine)
-- [ ] [Move trim audition and looping into the engine](#move-trim-audition-and-looping-into-the-engine)
+- [x] [Move trim audition and looping into the engine](#move-trim-audition-and-looping-into-the-engine)
 - [ ] [Start instantly](#start-instantly)
 - [ ] [Remove the media element](#remove-the-media-element)
 
