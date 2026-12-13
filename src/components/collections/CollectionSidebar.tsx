@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import {
   CircleX,
+  Earth,
   Inbox,
   Library,
   Pencil,
@@ -13,12 +14,13 @@ import { useRecordingDropTargets } from "@hooks/useRecordingDropTargets";
 import type { RecordingStatus } from "@types";
 
 const STATUS_SCOPES: {
-  kind: RecordingStatus;
+  kind: RecordingStatus | "map";
   label: string;
   Icon: LucideIcon;
 }[] = [
   { kind: "inbox", label: "Inbox", Icon: Inbox },
   { kind: "library", label: "Library", Icon: Library },
+  { kind: "map", label: "Map", Icon: Earth },
   { kind: "rejected", label: "Rejected", Icon: CircleX },
 ];
 

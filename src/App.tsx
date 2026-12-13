@@ -1,4 +1,6 @@
 import {
+  Suspense,
+  lazy,
   useCallback,
   useDeferredValue,
   useEffect,
@@ -31,6 +33,9 @@ import { useAudioPlayer } from "./hooks/useAudioPlayer";
 import { useTriageKeys } from "./hooks/useTriageKeys";
 import { useTrim } from "./hooks/useTrim";
 import { useTrimAudition } from "./hooks/useTrimAudition";
+
+// MapLibre is large, so it loads only when the map is first opened.
+const MapView = lazy(() => import("@components/map/MapView"));
 
 export default function App() {
   const recordings = useStore((s) => s.recordings);
@@ -137,7 +142,7 @@ export default function App() {
       if (scope.kind === "collection") {
         if (r.status !== "library" || !memberships.get(scope.id)?.has(r.id))
           return false;
-      } else if (r.status !== scope.kind) {
+      } else if (r.status !== (scope.kind === "map" ? "library" : scope.kind)) {
         return false;
       }
       if (
@@ -235,6 +240,11 @@ export default function App() {
   useEffect(() => {
     preloadNeighbours(displayedIds.current);
   }, [selectedRecordingId, preloadNeighbours]);
+  // The map lists no rows, so keys must not move through the hidden table's.
+  const isMap = scope.kind === "map";
+  useEffect(() => {
+    if (isMap) handleDisplayedIdsChange([]);
+  }, [isMap, handleDisplayedIdsChange]);
   const setPoint = trim.setPoint;
   const currentAudition = audition.audition;
   const setTrimPoint = useCallback(
@@ -287,11 +297,17 @@ export default function App() {
             minSize={12}
             className="flex flex-col"
           >
-            <RecordingList
-              visibleRecordings={visibleRecordings}
-              hasSearchQuery={searchTerm.length > 0}
-              onDisplayedIdsChange={handleDisplayedIdsChange}
-            />
+            {isMap ? (
+              <Suspense>
+                <MapView />
+              </Suspense>
+            ) : (
+              <RecordingList
+                visibleRecordings={visibleRecordings}
+                hasSearchQuery={searchTerm.length > 0}
+                onDisplayedIdsChange={handleDisplayedIdsChange}
+              />
+            )}
           </Panel>
           <Separator className="relative w-1 bg-zinc-800 hover:bg-zinc-600 transition-colors cursor-col-resize overflow-visible">
             <button

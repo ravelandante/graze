@@ -16,6 +16,7 @@ import {
   setDefaultLibraryFolder as dbSetDefaultLibraryFolder,
   relocateLibraryFolder as dbRelocateLibraryFolder,
   fetchPeakVersions,
+  fetchLocationPins,
   fetchRecordings,
   fetchRecordingsByPaths,
   insertCollection,
@@ -65,7 +66,13 @@ async function refreshRecordingPaths(
     targets = merged.filter(({ id }) => fetched.has(id));
     return { recordings: merged };
   });
+  // A rescanned location can carry its pin to a new name.
+  await refreshLocationPins(store);
   return targets;
+}
+
+async function refreshLocationPins(store: StoreApi<AppState>) {
+  store.setState({ locationPins: await fetchLocationPins() });
 }
 
 async function scanRecordings(
@@ -518,6 +525,7 @@ export const createLibrarySlice: StateCreator<
   memberships: new Map(),
   recordingMemberships: new Map(),
   trashErrors: new Map(),
+  locationPins: new Map(),
   trimmingRecordingId: null,
 
   loadAll: () =>
@@ -529,12 +537,14 @@ export const createLibrarySlice: StateCreator<
         memberships,
         peakVersions,
         libraryFolders,
+        locationPins,
       ] = await Promise.all([
         fetchRecordings(),
         fetchCollections(),
         fetchMemberships(),
         fetchPeakVersions(),
         fetchLibraryFolders(),
+        fetchLocationPins(),
       ]);
       set({
         // Open on Inbox only when there is something to triage.
@@ -549,6 +559,7 @@ export const createLibrarySlice: StateCreator<
         memberships,
         recordingMemberships: invertMemberships(memberships),
         peakVersions,
+        locationPins,
       });
     }),
 
@@ -1069,6 +1080,8 @@ export const createLibrarySlice: StateCreator<
         ),
       }));
       if (saved.size) scheduleCatalogueWrites(store);
+      // Renaming a location's last recording moves its pin to the new name.
+      if ("location" in updates && saved.size) await refreshLocationPins(store);
       await autoOrganiseRecordings(store, organiseTargets);
       if (failures.length) {
         const summary =

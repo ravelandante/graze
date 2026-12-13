@@ -42,6 +42,7 @@ const EMPTY_SCOPE_MESSAGES: Record<Scope["kind"], string> = {
   library: "No kept recordings",
   rejected: "No rejected recordings",
   collection: "This collection is empty",
+  map: "No kept recordings",
 };
 
 function textCol<K extends keyof Recording>(

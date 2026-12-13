@@ -3,7 +3,9 @@ export type TriageDecision = "keep" | "reject" | "restore";
 export type RecordingPresence = "present" | "missing" | "offline";
 
 export type Scope =
-  { kind: RecordingStatus } | { kind: "collection"; id: number };
+  | { kind: RecordingStatus }
+  | { kind: "collection"; id: number }
+  | { kind: "map" };
 
 export interface Recording {
   id: number;

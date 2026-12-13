@@ -3,6 +3,7 @@ import type { OrganiseMove, OrganiseResult } from "@lib/organise";
 import type {
   Collection,
   LibraryFolder,
+  Point,
   Recording,
   RecordingDetails,
   Scope,
@@ -44,6 +45,8 @@ export interface LibrarySlice {
   recordingMemberships: Map<number, Set<number>>;
   // recordingId → why its file could not be moved to the Trash
   trashErrors: Map<number, string>;
+  // location value → its pin
+  locationPins: Map<string, Point>;
 
   loadAll: () => Promise<void>;
   reconcileLibrary: () => Promise<void>;
