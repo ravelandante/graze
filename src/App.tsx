@@ -20,6 +20,7 @@ import { isFilterActive, matchesFilter } from "./lib/filterColumns";
 import { matchesCatalogueSearch } from "./lib/catalogue";
 import { shortcutsBlocked } from "./lib/shortcuts";
 import { neighbourIds } from "./lib/neighbours";
+import { engine, isNativePlayback } from "./lib/nativePlayback";
 import { CollectionSidebar } from "@components/collections/CollectionSidebar";
 import { RecordingList } from "@components/recordings/RecordingList";
 import { RecordingDetail } from "@components/recordings/RecordingDetail";
@@ -210,19 +211,35 @@ export default function App() {
   }, [stopAudition, togglePlay]);
 
   const displayedIds = useRef<number[]>([]);
+  const preloadNeighbours = useCallback(
+    (ids: number[]) => {
+      const { selectedRecordingId, recordings } = useStore.getState();
+      const neighbours = neighbourIds(ids, selectedRecordingId);
+      void preloadPeaks(neighbours);
+      if (!isNativePlayback) return;
+      void engine.preload(
+        recordings.flatMap((recording) =>
+          neighbours.includes(recording.id) &&
+          recording.presence === "present" &&
+          recording.fileVersion
+            ? [{ filePath: recording.filePath, version: recording.fileVersion }]
+            : [],
+        ),
+      );
+    },
+    [preloadPeaks],
+  );
   const handleDisplayedIdsChange = useCallback(
     (ids: number[]) => {
       displayedIds.current = ids;
       setPlaybackQueue(ids);
-      void preloadPeaks(
-        neighbourIds(ids, useStore.getState().selectedRecordingId),
-      );
+      preloadNeighbours(ids);
     },
-    [setPlaybackQueue, preloadPeaks],
+    [setPlaybackQueue, preloadNeighbours],
   );
   useEffect(() => {
-    void preloadPeaks(neighbourIds(displayedIds.current, selectedRecordingId));
-  }, [selectedRecordingId, preloadPeaks]);
+    preloadNeighbours(displayedIds.current);
+  }, [selectedRecordingId, preloadNeighbours]);
   const setPoint = trim.setPoint;
   const currentAudition = audition.audition;
   const setTrimPoint = useCallback(

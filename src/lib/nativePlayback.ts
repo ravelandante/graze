@@ -92,11 +92,31 @@ function transport() {
   for (const listener of transportListeners) listener();
 }
 
+// The time of the last key press or click, which is what a selection follows,
+// so that the engine can report how long playback takes to start.
+let lastInputAt = 0;
+if (isNativePlayback) {
+  for (const type of ["keydown", "pointerdown"]) {
+    document.addEventListener(type, () => (lastInputAt = Date.now()), true);
+  }
+}
+
 export const engine = {
-  load(filePath: string, version: string) {
+  /** Resolves false when the file no longer has `version`. */
+  load(filePath: string, version: string, autoplay: boolean) {
     subscribe();
-    return send<boolean>("playback_load", { filePath, version });
+    const now = Date.now();
+    const requestedAt = now - lastInputAt < 1000 ? lastInputAt : now;
+    return send<boolean>("playback_load", {
+      filePath,
+      version,
+      autoplay,
+      requestedAt,
+    });
   },
+  /** Decodes the starts of the recordings likely to play next. */
+  preload: (recordings: { filePath: string; version: string }[]) =>
+    send<void>("playback_preload", { recordings }),
   play: () => send<void>("playback_play"),
   pause: () => send<void>("playback_pause"),
   seek: (seconds: number) => send<void>("playback_seek", { seconds }),

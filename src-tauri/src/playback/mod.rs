@@ -1,21 +1,23 @@
 mod convert;
 mod level;
 mod output;
+mod preload;
 mod source;
 mod track;
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::file_version;
 use convert::Converter;
 use output::Output;
+use preload::Preloads;
 use source::Source;
 use track::{Range, Track};
 
@@ -28,6 +30,9 @@ const POSITION_INTERVAL: Duration = Duration::from_millis(16);
 /// A change of range or loop re-decodes from this far back, so the resampler
 /// has settled by the frame where the new audio takes over.
 const LEAD_IN_SECONDS: f64 = 0.05;
+/// How much of each neighbouring recording is decoded ahead. It fits the
+/// output's ring buffer, and decoding catches up long before it runs out.
+const PRELOAD_SECONDS: f64 = 0.25;
 
 #[derive(Clone, Serialize)]
 #[serde(tag = "state", rename_all = "lowercase")]
@@ -57,8 +62,11 @@ enum Message {
     Load {
         path: PathBuf,
         version: String,
+        autoplay: bool,
+        requested_at: Option<f64>,
         reply: Reply<bool>,
     },
+    Preload(Vec<(PathBuf, String)>),
     Play(Reply<()>),
     Pause(Reply<()>),
     Seek {
@@ -87,6 +95,8 @@ impl Playback {
             positions: None,
             gain_db: None,
             looping: false,
+            preloads: Preloads::default(),
+            start_measure: None,
             last_reading: Instant::now(),
         };
         std::thread::Builder::new()
@@ -111,28 +121,64 @@ impl Playback {
     }
 }
 
-/// Loads a recording, paused at its start. Returns false when the file no longer
-/// has `version`.
+fn allowed_path(app: &AppHandle, file_path: &str) -> Result<PathBuf, String> {
+    let path = Path::new(file_path)
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    if !app.asset_protocol_scope().is_allowed(&path) {
+        return Err("Recording is outside Graze's file scope".into());
+    }
+    Ok(path)
+}
+
+/// Loads a recording at its start, playing it when `autoplay` is set and
+/// pausing otherwise. Returns false when the file no longer has `version`.
+/// `requested_at`, in epoch milliseconds, is when the listener asked for it,
+/// for measuring how quickly playback starts.
 #[tauri::command]
 pub async fn playback_load(
     app: AppHandle,
     playback: tauri::State<'_, Playback>,
     file_path: String,
     version: String,
+    autoplay: bool,
+    requested_at: Option<f64>,
 ) -> Result<bool, String> {
-    let path = Path::new(&file_path)
-        .canonicalize()
-        .map_err(|error| error.to_string())?;
-    if !app.asset_protocol_scope().is_allowed(&path) {
-        return Err("Recording is outside Graze's file scope".into());
-    }
+    let path = allowed_path(&app, &file_path)?;
     playback
         .request(|reply| Message::Load {
             path,
             version,
+            autoplay,
+            requested_at,
             reply,
         })
         .await
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreloadRequest {
+    file_path: String,
+    version: String,
+}
+
+/// Decodes the starts of the recordings likely to play next, replacing the
+/// previous list.
+#[tauri::command]
+pub fn playback_preload(
+    app: AppHandle,
+    playback: tauri::State<'_, Playback>,
+    recordings: Vec<PreloadRequest>,
+) {
+    let wanted = recordings
+        .into_iter()
+        .filter_map(|recording| {
+            let path = allowed_path(&app, &recording.file_path).ok()?;
+            Some((path, recording.version))
+        })
+        .collect();
+    let _ = playback.0.send(Message::Preload(wanted));
 }
 
 /// Sends position readings to `channel`, replacing any earlier subscriber.
@@ -189,13 +235,17 @@ struct Engine {
     positions: Option<Channel<PositionReading>>,
     gain_db: Option<f32>,
     looping: bool,
+    preloads: Preloads,
+    /// When the last load was asked for and arrived, in epoch milliseconds.
+    start_measure: Option<(f64, f64)>,
     last_reading: Instant,
 }
 
 impl Engine {
     fn run(mut self, messages: Receiver<Message>) {
         loop {
-            let message = if self.decode_step() {
+            let busy = self.decode_step() || self.preload_step();
+            let message = if busy {
                 match messages.try_recv() {
                     Err(TryRecvError::Empty) => None,
                     result => result.ok(),
@@ -213,10 +263,13 @@ impl Engine {
                 Some(Message::Load {
                     path,
                     version,
+                    autoplay,
+                    requested_at,
                     reply,
                 }) => {
-                    let _ = reply.send(self.load(&path, &version));
+                    let _ = reply.send(self.load(&path, &version, autoplay, requested_at));
                 }
+                Some(Message::Preload(wanted)) => self.preloads.want(wanted),
                 Some(Message::Play(reply)) => {
                     let _ = reply.send(self.play());
                 }
@@ -245,6 +298,7 @@ impl Engine {
             }
             let ended = self.check_ended();
             self.send_position(changed || ended);
+            self.report_start();
         }
     }
 
@@ -304,12 +358,51 @@ impl Engine {
         }
     }
 
-    fn load(&mut self, path: &Path, version: &str) -> Result<bool, String> {
-        self.unload();
+    fn load(
+        &mut self,
+        path: &Path,
+        version: &str,
+        autoplay: bool,
+        requested_at: Option<f64>,
+    ) -> Result<bool, String> {
+        let arrived_at = epoch_ms();
+        // Moving from one playing recording to the next keeps the output
+        // running, because restarting a stream can take tens of milliseconds.
+        if autoplay && self.playing {
+            self.track = None;
+        } else {
+            self.unload();
+        }
+        let preloaded = self
+            .preloads
+            .take(path, version)
+            .filter(|track| track.is_looping() == self.looping);
+        let track = match preloaded {
+            Some(track) => track,
+            None => match self.open(path, version) {
+                Ok(Some(track)) => track,
+                result => {
+                    self.unload();
+                    return result.map(|_| false);
+                }
+            },
+        };
+        self.output()?.restart(track.start_seconds(), None);
+        self.track = Some(track);
+        self.start_measure = requested_at.map(|requested_at| (requested_at, arrived_at));
+        if autoplay {
+            self.play()?;
+        }
+        Ok(true)
+    }
+
+    /// Opens a recording at its start, or returns `None` when the file no
+    /// longer has `version`.
+    fn open(&mut self, path: &Path, version: &str) -> Result<Option<Track>, String> {
         let file = File::open(path).map_err(|error| error.to_string())?;
         let metadata = file.metadata().map_err(|error| error.to_string())?;
         if file_version::from_metadata(&metadata).as_deref() != Some(version) {
-            return Ok(false);
+            return Ok(None);
         }
         let source = Source::open(&path.to_string_lossy(), file)?;
         let looping = self.looping;
@@ -321,10 +414,50 @@ impl Engine {
             output.channels,
         )?;
         let mut track = Track::new(source, converter, looping);
-        let start = track.seek(0.0)?;
-        output.restart(start, None);
-        self.track = Some(track);
-        Ok(true)
+        track.seek(0.0)?;
+        Ok(Some(track))
+    }
+
+    /// Decodes the start of one wanted recording. Returns whether it did any work.
+    fn preload_step(&mut self) -> bool {
+        let Some(output) = &self.output else {
+            return false;
+        };
+        let samples = (f64::from(output.sample_rate) * PRELOAD_SECONDS) as usize * output.channels;
+        let Some((path, version)) = self.preloads.next_missing() else {
+            return false;
+        };
+        let preloaded = self.open(&path, &version).and_then(|track| {
+            track
+                .map(|mut track| track.decode_ahead(samples).map(|()| track))
+                .transpose()
+        });
+        match preloaded {
+            Ok(Some(track)) => self.preloads.insert(path, version, track),
+            _ => self.preloads.forget(&path),
+        }
+        true
+    }
+
+    /// Logs how quickly the last load was heard, in development builds.
+    fn report_start(&mut self) {
+        let (Some((requested_at, arrived_at)), Some(output)) = (self.start_measure, &self.output)
+        else {
+            return;
+        };
+        let Some((sent_at, heard_at)) = output.first_sound() else {
+            return;
+        };
+        self.start_measure = None;
+        if cfg!(debug_assertions) {
+            eprintln!(
+                "Playback start: first sound sent {:.1} ms after the request \
+                 ({:.1} ms before it reached the engine), heard {:.1} ms later",
+                sent_at - requested_at,
+                arrived_at - requested_at,
+                heard_at - sent_at,
+            );
+        }
     }
 
     fn output(&mut self) -> Result<&mut Output, String> {
@@ -335,6 +468,7 @@ impl Engine {
             })?;
             output.set_gain(self.gain_db);
             self.output = Some(output);
+            self.preloads.clear();
         }
         Ok(self.output.as_mut().unwrap())
     }
@@ -439,4 +573,10 @@ impl Engine {
     fn emit(&self, event: PlaybackEvent) {
         let _ = self.app.emit("playback:state", event);
     }
+}
+
+fn epoch_ms() -> f64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |since| since.as_secs_f64() * 1000.0)
 }

@@ -264,6 +264,7 @@ pub fn run() {
             peaks::read_peaks,
             playback::playback_load,
             playback::playback_play,
+            playback::playback_preload,
             playback::playback_pause,
             playback::playback_seek,
             playback::playback_set_gain,

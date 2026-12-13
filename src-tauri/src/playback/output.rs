@@ -46,6 +46,10 @@ struct FeedState {
     processed: AtomicU64,
     /// Set when the callback starts playing this feed.
     taken: AtomicBool,
+    /// When the first non-silent frame left the app and when it is heard, as
+    /// `f64` epoch milliseconds, for measuring how quickly playback starts.
+    first_sent_ms: AtomicU64,
+    first_heard_ms: AtomicU64,
     heard: Heard,
 }
 
@@ -288,6 +292,19 @@ impl Output {
             .store(db.unwrap_or(f32::NAN).to_bits(), Ordering::Relaxed);
     }
 
+    /// When the current feed's first sound left the app and when it is heard,
+    /// in epoch milliseconds.
+    pub fn first_sound(&self) -> Option<(f64, f64)> {
+        let state = &self.segment.as_ref()?.state;
+        let heard = state.first_heard_ms.load(Ordering::Acquire);
+        (heard != 0).then(|| {
+            (
+                f64::from_bits(state.first_sent_ms.load(Ordering::Relaxed)),
+                f64::from_bits(heard),
+            )
+        })
+    }
+
     /// The stream is paused too, because a running output keeps the system awake.
     pub fn set_playing(&self, playing: bool) -> Result<(), String> {
         if playing {
@@ -339,8 +356,14 @@ impl Render {
         }
     }
 
-    /// `heard_at_ms` is when the start of `data` reaches the listener.
-    fn fill<T: SizedSample + FromSample<f32>>(&mut self, data: &mut [T], heard_at_ms: f64) {
+    /// `heard_at_ms` is when the start of `data` reaches the listener, which is
+    /// `latency_ms` after it leaves the app.
+    fn fill<T: SizedSample + FromSample<f32>>(
+        &mut self,
+        data: &mut [T],
+        heard_at_ms: f64,
+        latency_ms: f64,
+    ) {
         let gain_db = f32::from_bits(self.gain_db.load(Ordering::Relaxed));
         self.level.set_gain((!gain_db.is_nan()).then_some(gain_db));
         let frames = data.len() / self.channels;
@@ -401,11 +424,25 @@ impl Render {
             if let Ok(chunk) = feed.consumer.read_chunk(available * self.channels) {
                 let (first, second) = chunk.as_slices();
                 let mut samples = first.iter().chain(second);
-                for out in data[..available * self.channels].chunks_exact_mut(self.channels) {
+                let mut silent = feed.state.first_heard_ms.load(Ordering::Relaxed) == 0;
+                for (index, out) in data[..available * self.channels]
+                    .chunks_exact_mut(self.channels)
+                    .enumerate()
+                {
                     for slot in &mut self.frame_in {
                         *slot = *samples.next().unwrap();
                     }
                     self.level.process(&self.frame_in, &mut self.frame_out);
+                    if silent && self.frame_out.iter().any(|&sample| sample != 0.0) {
+                        silent = false;
+                        let heard = heard_at_ms + index as f64 * 1000.0 / self.sample_rate;
+                        feed.state
+                            .first_sent_ms
+                            .store((heard - latency_ms).to_bits(), Ordering::Relaxed);
+                        feed.state
+                            .first_heard_ms
+                            .store(heard.to_bits(), Ordering::Release);
+                    }
                     for (out, &sample) in out.iter_mut().zip(&self.frame_out) {
                         *out = T::from_sample(sample);
                     }
@@ -461,7 +498,7 @@ fn build<T: SizedSample + FromSample<f32>>(
             let heard_at_ms = (SystemTime::now() + latency)
                 .duration_since(UNIX_EPOCH)
                 .map_or(0.0, |since| since.as_secs_f64() * 1000.0);
-            render.fill(data, heard_at_ms);
+            render.fill(data, heard_at_ms, latency.as_secs_f64() * 1000.0);
         },
         on_error,
         None,
@@ -525,12 +562,12 @@ mod tests {
         assert!(segment.state.heard.load().is_none());
         let _ = segment.producer.push_partial_slice(&[0.5; 2_000]);
         let mut data = [0.0_f32; 960];
-        render.fill(&mut data, 1_000.0);
+        render.fill(&mut data, 1_000.0, 0.0);
         // The first frame comes out after the look-ahead delay.
         assert_eq!(segment.state.heard.load(), Some((1, 0, 1_001.5)));
         assert!(data[..LOOKAHEAD as usize * 2].iter().all(|&s| s == 0.0));
         assert_eq!(data[LOOKAHEAD as usize * 2], 0.5);
-        render.fill(&mut data, 1_010.0);
+        render.fill(&mut data, 1_010.0, 0.0);
         assert_eq!(
             segment.state.heard.load(),
             Some((1, 480 - LOOKAHEAD, 1_010.0))
@@ -550,9 +587,9 @@ mod tests {
         } = harness();
         let _ = segment.producer.push_partial_slice(&[0.5; 2_000]);
         let mut data = [0.0_f32; 960];
-        render.fill(&mut data, 1_000.0);
+        render.fill(&mut data, 1_000.0, 0.0);
         playing.store(false, Ordering::Release);
-        render.fill(&mut data, 1_010.0);
+        render.fill(&mut data, 1_010.0, 0.0);
         assert_eq!(segment.state.heard.load(), Some((1, 0, 1_001.5)));
         assert_eq!(
             segment.state.delivered.load(Ordering::Acquire),
@@ -570,8 +607,8 @@ mod tests {
         } = harness();
         let _ = segment.producer.push_partial_slice(&[0.5; 400]);
         let mut data = [0.0_f32; 960];
-        render.fill(&mut data, 1_000.0);
-        render.fill(&mut data, 1_010.0);
+        render.fill(&mut data, 1_000.0, 0.0);
+        render.fill(&mut data, 1_010.0, 0.0);
         // Silence fills the gap, so the next buffer still starts where the audio stopped.
         assert_eq!(
             segment.state.heard.load(),
@@ -589,7 +626,7 @@ mod tests {
         let _ = segment.producer.push_partial_slice(&[0.5; 200]);
         segment.state.finished.store(true, Ordering::Release);
         let mut data = [0.0_f32; 960];
-        render.fill(&mut data, 1_000.0);
+        render.fill(&mut data, 1_000.0, 0.0);
         let audible = data.iter().filter(|&&sample| sample == 0.5).count();
         assert_eq!(audible, 200);
         assert!(segment.state.drained.load(Ordering::Acquire));
@@ -610,7 +647,7 @@ mod tests {
         let _ = segment.producer.push_partial_slice(&ramp(0..2_000));
         let mut data = [0.0_f32; 960];
         let mut heard: Vec<f32> = Vec::new();
-        render.fill(&mut data, 1_000.0);
+        render.fill(&mut data, 1_000.0, 0.0);
         heard.extend(data.iter().step_by(2));
 
         // Continue from processed frame 480, decoding 100 frames of lead-in before it.
@@ -629,12 +666,12 @@ mod tests {
             }),
         });
         // Not ready yet, so the old feed plays on.
-        render.fill(&mut data, 1_010.0);
+        render.fill(&mut data, 1_010.0, 0.0);
         heard.extend(data.iter().step_by(2));
         let _ = producer.push_partial_slice(&ramp(380..3_000));
-        render.fill(&mut data, 1_020.0);
+        render.fill(&mut data, 1_020.0, 0.0);
         heard.extend(data.iter().step_by(2));
-        render.fill(&mut data, 1_030.0);
+        render.fill(&mut data, 1_030.0, 0.0);
         heard.extend(data.iter().step_by(2));
 
         let lookahead = LOOKAHEAD as usize;

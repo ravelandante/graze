@@ -58,6 +58,23 @@ impl Track {
         self.looping = looping;
     }
 
+    pub fn is_looping(&self) -> bool {
+        self.looping
+    }
+
+    /// Decodes until at least `samples` are pending, so that playback can start
+    /// from memory. Decoding later carries on from where this stops.
+    pub fn decode_ahead(&mut self, samples: usize) -> Result<(), String> {
+        let mut ahead = Vec::with_capacity(samples);
+        while ahead.len() < samples && !self.decoded_all {
+            self.decode()?;
+            ahead.extend_from_slice(&self.pending);
+        }
+        self.pending = ahead;
+        self.written = 0;
+        Ok(())
+    }
+
     fn frame_at(&self, seconds: f64) -> u64 {
         (seconds.max(0.0) * f64::from(self.source.sample_rate)).round() as u64
     }
@@ -224,6 +241,18 @@ mod tests {
 
     fn frames(samples: &[f32]) -> Vec<u32> {
         samples.iter().map(|&sample| frame_of(sample)).collect()
+    }
+
+    #[test]
+    fn continues_seamlessly_after_decoding_ahead() {
+        let mut track = track(30_000, false);
+        track.seek(0.0).unwrap();
+        track.decode_ahead(12_000).unwrap();
+        assert!(track.pending.len() >= 12_000);
+        let mut played = std::mem::take(&mut track.pending);
+        track.written = 0;
+        played.extend(decode(&mut track, usize::MAX));
+        assert_eq!(frames(&played), (0..30_000).collect::<Vec<_>>());
     }
 
     #[test]

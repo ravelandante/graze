@@ -172,26 +172,24 @@ export function useAudioPlayer() {
         : autoplay.current);
     requestedId.current = null;
     previousSource.current = null;
-    if (!filePath) return;
     if (isNativePlayback) {
-      let current = true;
-      if (fileVersion) {
-        void engine
-          .load(filePath, fileVersion)
-          .then((loaded) => {
-            if (loaded && shouldPlay && current) return player.play();
-          })
-          .catch((error) => console.warn("Could not play:", error));
+      if (!filePath || !fileVersion) {
+        void engine.pause();
+        return;
       }
+      // The engine stops the previous recording itself, and keeps its output
+      // running when the next one plays straight away.
+      void engine
+        .load(filePath, fileVersion, shouldPlay)
+        .catch((error) => console.warn("Could not play:", error));
       return () => {
-        current = false;
         previousSource.current = {
           id: selectedId,
           wasPlaying: isPlayingRef.current,
         };
-        void engine.pause();
       };
     }
+    if (!filePath) return;
     const url = convertFileSrc(filePath);
     audio.src = fileVersion
       ? `${url}?version=${encodeURIComponent(fileVersion)}`
