@@ -78,7 +78,7 @@ Output device selection, varispeed and pitch preview, and audible scrubbing, bui
 
 ### Native playback
 
-- **Status.** In progress. [Track document](roadmap/native-playback.md)
+- **Status.** Complete. [Track document](roadmap/native-playback.md)
 - **Scope.** A Rust playback engine matching today's playback, with instant start and gapless loops, replacing the media element and the playback clock.
 
 ### Dynamic collections

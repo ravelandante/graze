@@ -71,7 +71,7 @@ The existing database holds 20 test recordings from two folders in `~/Downloads`
 Carried over from the [audit roadmap](roadmap.md#issues):
 
 - **Replay after a trim ends.** Fixed, and obsolete once trim markers no longer limit playback.
-- **Playhead stutter on playback start.** Worked around by smoothing the waveform playhead. Native playback would fix it properly.
+- **Playhead stutter on playback start.** Fixed by [native playback](roadmap/native-playback.md): the playhead follows the position the engine reports from the output.
 - **Playback interruption when switching views.** Fixed.
 - **Spectrogram downloads and decodes the whole file.** Fixed by the [spectrogram track](roadmap/spectrogram.md): Rust computes it and the playbar draws it on a canvas.
 - **Mounting a waveform stalls WebKit's rendering.** Each new WaveSurfer instance finishes its JavaScript drawing in about 1 ms, but the next frame then takes 60–290 ms to render, probably the deferred canvas work. About 100 ms later, WaveSurfer's resize observer discards and redraws every canvas at the same size, which costs a second slow frame of 60–110 ms. This shows as a hitch when selecting a recording. The playbar keeps both views mounted so that switching views avoids it. Record a Web Inspector Timeline of a selection to find which rendering phase is slow before changing anything.
