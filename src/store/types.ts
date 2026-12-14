@@ -22,6 +22,8 @@ export interface UiSlice {
   isSettingsOpen: boolean;
   levelMatchTarget: number;
   detailedMaps: boolean;
+  // null while automatic titles are switched off.
+  titlePattern: string | null;
 
   setSelectedRecordingId: (id: number | null, selection?: Set<number>) => void;
   setScope: (scope: Scope) => void;
@@ -33,6 +35,7 @@ export interface UiSlice {
   setSettingsOpen: (open: boolean) => void;
   setLevelMatchTarget: (lufs: number) => void;
   setDetailedMaps: (on: boolean) => void;
+  setTitlePattern: (pattern: string, on: boolean) => void;
 }
 
 export interface LibrarySlice {

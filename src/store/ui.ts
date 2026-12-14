@@ -1,5 +1,10 @@
 import type { StateCreator } from "zustand";
-import { loadLevelMatchTarget, loadSetting, saveSetting } from "@lib/settings";
+import {
+  DEFAULT_TITLE_PATTERN,
+  loadLevelMatchTarget,
+  loadSetting,
+  saveSetting,
+} from "@lib/settings";
 import type { AppState, UiSlice } from "./types";
 
 export const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (
@@ -16,6 +21,9 @@ export const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (
   isSettingsOpen: false,
   levelMatchTarget: loadLevelMatchTarget(),
   detailedMaps: loadSetting("detailedMaps", false),
+  titlePattern: loadSetting("autoTitles", true)
+    ? loadSetting("titlePattern", DEFAULT_TITLE_PATTERN)
+    : null,
 
   setSelectedRecordingId: (id, selection) => {
     const { selectedIds } = get();
@@ -57,5 +65,10 @@ export const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (
   setDetailedMaps: (on) => {
     saveSetting("detailedMaps", on);
     set({ detailedMaps: on });
+  },
+  setTitlePattern: (pattern, on) => {
+    saveSetting("titlePattern", pattern);
+    saveSetting("autoTitles", on);
+    set({ titlePattern: on ? pattern : null });
   },
 });

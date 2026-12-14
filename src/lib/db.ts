@@ -40,6 +40,7 @@ const RECORDINGS_SELECT = `
       status_before_rejection as statusBeforeRejection,
       file_path             as filePath,
       file_name             as fileName,
+      COALESCE(original_file_name, file_name) as originalFileName,
       originator_reference  as originatorReference,
       time_reference        as timeReference,
       bwf_description       as bwfDescription,

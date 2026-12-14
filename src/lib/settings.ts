@@ -13,6 +13,8 @@ type SettingMap = {
   keepTrimOriginals: boolean;
   importDestination: string;
   organiseTemplate: string;
+  titlePattern: string;
+  autoTitles: boolean;
   autoOrganise: boolean;
   detailedMaps: boolean;
 };
@@ -24,6 +26,8 @@ export function loadImportDestination(): string {
 export function loadOrganiseTemplate(): string {
   return loadSetting("organiseTemplate", "{year}/{date} {location} – {title}");
 }
+
+export const DEFAULT_TITLE_PATTERN = "{location} {date} {time}";
 
 export function loadLevelMatchTarget(): number {
   const { default: fallback, min, max } = LEVEL_MATCH_TARGET;

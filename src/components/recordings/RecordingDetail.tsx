@@ -11,6 +11,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useStore } from "@store";
 import { Modal } from "@components/common/Modal";
 import { PERSPECTIVE_OPTIONS } from "@lib/catalogue";
+import { renderTitle } from "@lib/titles";
 import type { Recording, RecordingDetails } from "@types";
 import { CatalogueTextField } from "./CatalogueTextField";
 import { RecordingCollections } from "./RecordingCollections";
@@ -112,6 +113,7 @@ function RecordingEditor({
   const saveRecordings = useStore((s) => s.saveRecordings);
   const forgetMissingRecordings = useStore((s) => s.forgetMissingRecordings);
   const recordings = useStore((s) => s.recordings);
+  const titlePattern = useStore((s) => s.titlePattern);
   const formId = useId();
   const [draft, setDraft] = useState<Partial<RecordingDetails>>({});
   const [saving, setSaving] = useState(false);
@@ -141,6 +143,15 @@ function RecordingEditor({
   function fieldValue(field: keyof RecordingDetails) {
     return field in draft ? draft[field] : sharedValue(selection, field);
   }
+
+  // Follows the location as it is typed, so the title it will get is visible before saving.
+  const automaticTitle =
+    selection.length === 1 && selection[0].status === "inbox" && titlePattern
+      ? renderTitle(titlePattern, {
+          ...selection[0],
+          location: fieldValue("location") ?? null,
+        })
+      : null;
 
   function edit(field: keyof RecordingDetails, value: string) {
     setDraft((current) => ({ ...current, [field]: value || null }));
@@ -257,7 +268,9 @@ function RecordingEditor({
               autoCorrect="off"
               value={fieldValue("title") ?? ""}
               placeholder={
-                fieldValue("title") === undefined ? "Mixed" : undefined
+                fieldValue("title") === undefined
+                  ? "Mixed"
+                  : (automaticTitle ?? undefined)
               }
               disabled={saving}
               onChange={(e) => edit("title", e.target.value)}

@@ -89,7 +89,7 @@ export function OrganiseTemplateSetting() {
           Use <code>/</code> to create folders. Available tokens are{" "}
           <code>
             {
-              "{year} {month} {date} {title} {location} {device} {mic} {original}"
+              "{year} {month} {date} {time} {title} {location} {device} {mic} {original}"
             }
           </code>
           . Graze adds the file extension.

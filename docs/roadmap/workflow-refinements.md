@@ -5,7 +5,7 @@ Milestone in progress. Part of the [improvements](../improvements.md#workflow-re
 Changes found by running a real recording workflow through Graze.
 
 - [x] [Type coordinates to pin](#type-coordinates-to-pin)
-- [ ] [Add the title pattern](#add-the-title-pattern)
+- [x] [Add the title pattern](#add-the-title-pattern)
 - [ ] [Save automatic titles](#save-automatic-titles)
 - [ ] [Retitle on pattern change](#retitle-on-pattern-change)
 - [ ] [Fill empty titles](#fill-empty-titles)

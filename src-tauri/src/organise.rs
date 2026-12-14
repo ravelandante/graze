@@ -3,7 +3,7 @@ use crate::{
     library::{is_plain_folder, path_key},
     scan::is_library_path,
 };
-use chrono::NaiveDate;
+use chrono::{NaiveDate, NaiveTime};
 use sqlx::{Row, SqlitePool};
 use std::fs;
 use std::io::ErrorKind;
@@ -21,6 +21,7 @@ enum Token {
     Year,
     Month,
     Date,
+    Time,
     Title,
     Location,
     Device,
@@ -86,6 +87,7 @@ impl<'a> Template<'a> {
                     "year" => Token::Year,
                     "month" => Token::Month,
                     "date" => Token::Date,
+                    "time" => Token::Time,
                     "title" => Token::Title,
                     "location" => Token::Location,
                     "device" => Token::Device,
@@ -106,6 +108,13 @@ impl<'a> Template<'a> {
             .and_then(|value| value.split('T').next())
             .filter(|date| NaiveDate::parse_from_str(date, "%Y-%m-%d").is_ok())
             .unwrap_or("");
+        let time = recording
+            .recorded_at
+            .and_then(|value| value.split_once('T'))
+            .and_then(|(_, time)| time.get(..5))
+            .filter(|time| NaiveTime::parse_from_str(time, "%H:%M").is_ok())
+            .map(|time| time.replace(':', "-"))
+            .unwrap_or_default();
         let original = Path::new(recording.original_file_name)
             .file_stem()
             .and_then(|stem| stem.to_str())
@@ -115,6 +124,7 @@ impl<'a> Template<'a> {
             Token::Year => date.get(..4).unwrap_or(""),
             Token::Month => date.get(5..7).unwrap_or(""),
             Token::Date => date,
+            Token::Time => &time,
             Token::Title => title,
             Token::Location => recording.location.unwrap_or("").trim(),
             Token::Device => recording.device.unwrap_or("").trim(),
@@ -373,10 +383,10 @@ mod tests {
     fn renders_all_tokens_and_preserves_the_file_extension() {
         assert_eq!(
             render(
-                "{year}/{month}/{date} {location} – {title} ({device} {mic}) {original}",
+                "{year}/{month}/{date} {time} {location} – {title} ({device} {mic}) {original}",
                 recording()
             ),
-            Path::new("2026/06/2026-06-01 Coast – Waves (Tascam XY) DR-05.001.WAV")
+            Path::new("2026/06/2026-06-01 02-03 Coast – Waves (Tascam XY) DR-05.001.WAV")
         );
     }
 
@@ -388,6 +398,16 @@ mod tests {
         assert_eq!(
             render("{year}/{mic}/{date} {location} – {title}_{mic}", example),
             Path::new("2026/2026-06-01 – Waves.WAV")
+        );
+        assert_eq!(
+            render(
+                "{date} {time} {title}",
+                RecordingName {
+                    recorded_at: Some("2026-06-01"),
+                    ..recording()
+                }
+            ),
+            Path::new("2026-06-01 Waves.WAV")
         );
         assert_eq!(
             render(

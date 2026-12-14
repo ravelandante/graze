@@ -20,6 +20,7 @@ import type { Recording, RecordingColumnVisibility, Scope } from "@types";
 import { isFilterActive } from "@lib/filterColumns";
 import { formatTime } from "@lib/format";
 import { TRASH_NAME } from "@lib/paths";
+import { renderTitle } from "@lib/titles";
 import { useStore } from "@store";
 import { useRecordingSelection } from "@hooks/useRecordingSelection";
 
@@ -86,11 +87,16 @@ function numericCol<K extends keyof Recording>(
 
 function TitleCell({ recording }: { recording: Recording }) {
   const trashError = useStore((s) => s.trashErrors.get(recording.id));
+  const titlePattern = useStore((s) => s.titlePattern);
+  const automatic =
+    !recording.title && recording.status === "inbox" && titlePattern
+      ? renderTitle(titlePattern, recording)
+      : null;
   return (
     <p
       className={`truncate ${recording.title ? "text-white" : "text-zinc-500"} flex gap-1`}
     >
-      {recording.title ?? "No title"}
+      {recording.title ?? automatic ?? "No title"}
       {recording.presence === "missing" && (
         <span title="File missing">
           <FileExclamationPoint color="#FFC107" size={16} />

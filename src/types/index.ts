@@ -13,6 +13,8 @@ export interface Recording {
   libraryFolderId: number;
   filePath: string;
   fileName: string;
+  // The name the file had when Graze first saw it, kept through renames.
+  originalFileName: string;
   title: string | null;
   artist: string | null;
   notes: string | null;

@@ -8,6 +8,7 @@ import { useStore } from "@store";
 import { ImportDestinationSetting } from "./ImportDestinationSetting";
 import { LibraryFolderList } from "./LibraryFolderList";
 import { OrganiseTemplateSetting } from "./OrganiseTemplateSetting";
+import { TitlePatternSetting } from "./TitlePatternSetting";
 
 const SECTIONS = [
   { id: "library", label: "Library" },
@@ -236,6 +237,7 @@ export function SettingsModal() {
             <div className="space-y-5">
               <ImportDestinationSetting />
               <OrganiseTemplateSetting />
+              <TitlePatternSetting />
             </div>
           ) : section === "editing" ? (
             <EditingSection />
