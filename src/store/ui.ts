@@ -28,7 +28,21 @@ export const createUiSlice: StateCreator<AppState, [], [], UiSlice> = (
           : {}),
     });
   },
-  setScope: (scope) => set({ scope }),
+  setScope: (scope) => {
+    const current = get().scope;
+    // A dynamic collection's view belongs to it, so it doesn't follow to other scopes.
+    const leavingView =
+      current.kind === "dynamic" &&
+      !(scope.kind === "dynamic" && scope.id === current.id);
+    set({
+      scope,
+      ...(leavingView && {
+        searchQuery: "",
+        columnFilters: [],
+        filterCollectionIds: new Set<number>(),
+      }),
+    });
+  },
   setFilterCollectionIds: (ids) => set({ filterCollectionIds: ids }),
   setColumnFilters: (filters) => set({ columnFilters: filters }),
   clearAllFilters: () =>

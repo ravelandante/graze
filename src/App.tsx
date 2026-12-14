@@ -138,7 +138,10 @@ export default function App() {
       recordings.filter((r) =>
         scope.kind === "collection"
           ? r.status === "library" && memberships.get(scope.id)?.has(r.id)
-          : r.status === (scope.kind === "map" ? "library" : scope.kind),
+          : r.status ===
+            (scope.kind === "map" || scope.kind === "dynamic"
+              ? "library"
+              : scope.kind),
       ),
     [recordings, memberships, scope],
   );

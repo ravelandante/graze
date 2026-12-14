@@ -7,6 +7,11 @@ import {
   deleteCollection as dbDeleteCollection,
   renameCollection as dbRenameCollection,
   fetchCollections,
+  fetchDynamicCollections,
+  insertDynamicCollection,
+  updateDynamicCollectionView,
+  renameDynamicCollection as dbRenameDynamicCollection,
+  deleteDynamicCollection as dbDeleteDynamicCollection,
   fetchMemberships,
   allowLibraryFolders,
   fetchLibraryFolders,
@@ -33,6 +38,7 @@ import {
   type RecordingInsert,
 } from "@lib/db";
 import { trimFile } from "@lib/audio";
+import { EMPTY_VIEW, currentView } from "@lib/dynamicCollections";
 import { loadOrganiseTemplate, loadSetting } from "@lib/settings";
 import type { OrganiseResult, OrganiseTarget } from "@lib/organise";
 import {
@@ -521,6 +527,7 @@ export const createLibrarySlice: StateCreator<
 > = (set, get, store) => ({
   recordings: [],
   collections: [],
+  dynamicCollections: [],
   libraryLoaded: false,
   libraryFolders: [],
   offlineLibraryPaths: new Set(),
@@ -536,6 +543,7 @@ export const createLibrarySlice: StateCreator<
       const [
         recordings,
         collections,
+        dynamicCollections,
         memberships,
         peakVersions,
         libraryFolders,
@@ -543,6 +551,7 @@ export const createLibrarySlice: StateCreator<
       ] = await Promise.all([
         fetchRecordings(),
         fetchCollections(),
+        fetchDynamicCollections(),
         fetchMemberships(),
         fetchPeakVersions(),
         fetchLibraryFolders(),
@@ -558,6 +567,7 @@ export const createLibrarySlice: StateCreator<
         libraryFolders,
         recordings,
         collections,
+        dynamicCollections,
         memberships,
         recordingMemberships: invertMemberships(memberships),
         peakVersions,
@@ -805,6 +815,49 @@ export const createLibrarySlice: StateCreator<
         id,
         false,
       ),
+    });
+  },
+
+  openDynamicCollection: (id) => {
+    const { dynamicCollections, collections } = get();
+    const view =
+      dynamicCollections.find((c) => c.id === id)?.view ?? EMPTY_VIEW;
+    set({
+      scope: { kind: "dynamic", id },
+      searchQuery: view.search,
+      columnFilters: view.columnFilters,
+      // A collection deleted since the view was saved no longer narrows it.
+      filterCollectionIds: new Set(
+        view.collectionIds.filter((cid) =>
+          collections.some((c) => c.id === cid),
+        ),
+      ),
+    });
+  },
+
+  saveDynamicCollection: async (name) => {
+    const id = await insertDynamicCollection(name, currentView(get()));
+    set({ dynamicCollections: await fetchDynamicCollections() });
+    get().openDynamicCollection(id);
+  },
+
+  updateDynamicCollection: async (id) => {
+    await updateDynamicCollectionView(id, currentView(get()));
+    set({ dynamicCollections: await fetchDynamicCollections() });
+  },
+
+  renameDynamicCollection: async (id, name) => {
+    await dbRenameDynamicCollection(id, name);
+    set({ dynamicCollections: await fetchDynamicCollections() });
+  },
+
+  deleteDynamicCollection: async (id) => {
+    const { scope, setScope } = get();
+    if (scope.kind === "dynamic" && scope.id === id)
+      setScope({ kind: "library" });
+    await dbDeleteDynamicCollection(id);
+    set({
+      dynamicCollections: get().dynamicCollections.filter((c) => c.id !== id),
     });
   },
 

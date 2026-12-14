@@ -5,6 +5,7 @@ export type RecordingPresence = "present" | "missing" | "offline";
 export type Scope =
   | { kind: RecordingStatus }
   | { kind: "collection"; id: number }
+  | { kind: "dynamic"; id: number }
   | { kind: "map" };
 
 export interface Recording {

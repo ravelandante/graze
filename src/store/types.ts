@@ -1,3 +1,4 @@
+import type { DynamicCollection } from "@lib/dynamicCollections";
 import type { ColumnFilter } from "@lib/filterColumns";
 import type { OrganiseMove, OrganiseResult } from "@lib/organise";
 import type {
@@ -37,6 +38,7 @@ export interface UiSlice {
 export interface LibrarySlice {
   recordings: Recording[];
   collections: Collection[];
+  dynamicCollections: DynamicCollection[];
   // False until the first load, so an empty folder list is not mistaken for a first run.
   libraryLoaded: boolean;
   libraryFolders: LibraryFolder[];
@@ -67,6 +69,12 @@ export interface LibrarySlice {
   createCollection: (name: string) => Promise<void>;
   renameCollection: (id: number, name: string) => Promise<void>;
   deleteCollection: (id: number) => Promise<void>;
+  openDynamicCollection: (id: number) => void;
+  // Saves the current view and opens the new collection.
+  saveDynamicCollection: (name: string) => Promise<void>;
+  updateDynamicCollection: (id: number) => Promise<void>;
+  renameDynamicCollection: (id: number, name: string) => Promise<void>;
+  deleteDynamicCollection: (id: number) => Promise<void>;
   removeRecordingsFromCollection: (
     recordingIds: number[],
     collectionId: number,

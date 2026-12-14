@@ -9,7 +9,7 @@ use tauri_plugin_sql::{DbInstances, DbPool};
 
 // The redesign started a new file so the pre-redesign graze.db is never read or altered.
 const DATABASE_FILE: &str = "library.db";
-const SCHEMA_VERSION: i64 = 10;
+const SCHEMA_VERSION: i64 = 11;
 const POINT_COLUMNS: [&str; 2] = [
     "latitude REAL CHECK (latitude BETWEEN -90 AND 90)",
     "longitude REAL CHECK ((longitude IS NULL) = (latitude IS NULL) AND longitude BETWEEN -180 AND 180)",
@@ -29,6 +29,14 @@ const LOCATIONS_SCHEMA: &str = "CREATE TABLE locations (
     BEGIN
         UPDATE locations SET name = new.location WHERE name = old.location;
     END;";
+// A dynamic collection's members are computed from its saved view, a JSON search and
+// filters read by src/lib/dynamicCollections.ts, so it has no membership table.
+const DYNAMIC_COLLECTIONS_SCHEMA: &str = "CREATE TABLE dynamic_collections (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        view TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );";
 
 #[tauri::command]
 pub async fn prepare_database(app: tauri::AppHandle) -> Result<String, String> {
@@ -392,6 +400,9 @@ pub(crate) async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error
         }
         transaction.execute(LOCATIONS_SCHEMA).await?;
     }
+    if matches!(version, 1..=10) {
+        transaction.execute(DYNAMIC_COLLECTIONS_SCHEMA).await?;
+    }
     if version != SCHEMA_VERSION {
         sqlx::query(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))
             .execute(&mut *transaction)
@@ -552,7 +563,8 @@ async fn create_schema(connection: &mut SqliteConnection) -> Result<(), sqlx::Er
             key TEXT PRIMARY KEY NOT NULL,
             value TEXT NOT NULL
         );
-        {LOCATIONS_SCHEMA}", POINT_COLUMNS[0], POINT_COLUMNS[1])
+        {LOCATIONS_SCHEMA}
+        {DYNAMIC_COLLECTIONS_SCHEMA}", POINT_COLUMNS[0], POINT_COLUMNS[1])
             .as_str(),
         )
         .await?;
@@ -564,7 +576,9 @@ mod tests {
     use super::*;
     use tauri::async_runtime::{block_on, spawn};
 
-    const DROP_POINTS: &str = "DROP TRIGGER location_pin_follows_rename;
+    // Rolls a fresh database back to version 9, before points and dynamic collections.
+    const DROP_POINTS: &str = "DROP TABLE dynamic_collections;
+        DROP TRIGGER location_pin_follows_rename;
         DROP INDEX recordings_location;
         DROP TABLE locations;
         ALTER TABLE recordings DROP COLUMN longitude;
@@ -663,6 +677,7 @@ mod tests {
                 tables,
                 [
                     "collections",
+                    "dynamic_collections",
                     "library_folders",
                     "locations",
                     "recording_collections",
@@ -721,6 +736,30 @@ mod tests {
                 row,
                 ("inbox".into(), "present".into(), None, "a.wav".into())
             );
+        });
+    }
+
+    #[test]
+    fn adds_dynamic_collections() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_FILE);
+        block_on(async {
+            migrate(&path).await.unwrap();
+            let mut connection = open(&path).await;
+            sqlx::raw_sql(
+                "DROP TABLE dynamic_collections;
+                 PRAGMA user_version = 10;",
+            )
+            .execute(&mut connection)
+            .await
+            .unwrap();
+            migrate(&path).await.unwrap();
+            migrate(&path).await.unwrap();
+            assert_eq!(version(&mut connection).await, SCHEMA_VERSION);
+            sqlx::query("INSERT INTO dynamic_collections (name, view) VALUES ('Rain', '{}')")
+                .execute(&mut connection)
+                .await
+                .unwrap();
         });
     }
 

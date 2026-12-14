@@ -9,6 +9,11 @@ import type {
   RecordingDetails,
   RecordingPresence,
 } from "@types";
+import {
+  parseView,
+  type DynamicCollection,
+  type SavedView,
+} from "./dynamicCollections";
 
 let dbReady: Promise<Database> | undefined;
 // Must match the format that convert_json_peaks in database.rs migrates to.
@@ -222,6 +227,57 @@ export async function renameCollection(
 ): Promise<void> {
   const d = await getDb();
   await d.execute("UPDATE collections SET name = ? WHERE id = ?", [name, id]);
+}
+
+export async function fetchDynamicCollections(): Promise<DynamicCollection[]> {
+  const d = await getDb();
+  const rows = await d.select<{ id: number; name: string; view: string }[]>(
+    "SELECT id, name, view FROM dynamic_collections ORDER BY name",
+  );
+  return rows.map(({ id, name, view }) => ({
+    id,
+    name,
+    view: parseView(view),
+  }));
+}
+
+export async function insertDynamicCollection(
+  name: string,
+  view: SavedView,
+): Promise<number> {
+  const d = await getDb();
+  const { lastInsertId } = await d.execute(
+    "INSERT INTO dynamic_collections (name, view) VALUES (?, ?)",
+    [name, JSON.stringify(view)],
+  );
+  return lastInsertId!;
+}
+
+export async function updateDynamicCollectionView(
+  id: number,
+  view: SavedView,
+): Promise<void> {
+  const d = await getDb();
+  await d.execute("UPDATE dynamic_collections SET view = ? WHERE id = ?", [
+    JSON.stringify(view),
+    id,
+  ]);
+}
+
+export async function renameDynamicCollection(
+  id: number,
+  name: string,
+): Promise<void> {
+  const d = await getDb();
+  await d.execute("UPDATE dynamic_collections SET name = ? WHERE id = ?", [
+    name,
+    id,
+  ]);
+}
+
+export async function deleteDynamicCollection(id: number): Promise<void> {
+  const d = await getDb();
+  await d.execute("DELETE FROM dynamic_collections WHERE id = ?", [id]);
 }
 
 export async function fetchMemberships(): Promise<Map<number, Set<number>>> {
