@@ -384,10 +384,10 @@ mod tests {
         let old = folder.path().join("old");
         let new = folder.path().join("new");
         fs::create_dir_all(old.join("nested")).unwrap();
-        let source = old.join("nested/audio.wav");
+        let source = old.join("nested").join("audio.wav");
         fs::write(&source, WAV).unwrap();
         fs::rename(&old, &new).unwrap();
-        let destination = new.join("nested/audio.wav");
+        let destination = new.join("nested").join("audio.wav");
         let changes = inspect_recordings(
             [&old, &new, &destination]
                 .map(|path| path.to_str().unwrap().to_owned())
@@ -428,7 +428,7 @@ mod tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, WAV).unwrap();
         }
-        let originals = folder.path().join("Originals/take.wav");
+        let originals = folder.path().join("Originals").join("take.wav");
         let changes = inspect_recordings(
             vec![root.clone(), originals.to_str().unwrap().to_owned()],
             &[root],
@@ -450,14 +450,13 @@ mod tests {
                 Path::new(&recording.file_path)
                     .strip_prefix(folder.path())
                     .unwrap()
-                    .to_str()
-                    .unwrap()
+                    .to_owned()
             })
             .collect();
         found.sort();
         assert_eq!(
             found,
-            ["2026/12/deep.wav", "2026/Originals/kept.wav", "take.wav"]
+            ["2026/12/deep.wav", "2026/Originals/kept.wav", "take.wav"].map(Path::new)
         );
     }
 

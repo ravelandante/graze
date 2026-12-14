@@ -583,7 +583,7 @@ mod tests {
             let result = run(kept()).await.unwrap();
             assert!(result.issues.is_empty(), "{:?}", result.issues);
             assert_eq!(result.moved.len(), 1);
-            let kept_path = root.join("Nature/Waves.wav");
+            let kept_path = root.join("Nature").join("Waves.wav");
             assert!(kept_path.is_file());
             assert!(run(kept()).await.unwrap().moved.is_empty());
 
@@ -605,7 +605,7 @@ mod tests {
             let result = run(edit()).await.unwrap();
             assert_eq!(result.moved.len(), 1);
             assert!(!kept_path.exists());
-            let edited_path = root.join("Nature/Surf.wav");
+            let edited_path = root.join("Nature").join("Surf.wav");
             assert!(edited_path.is_file());
             assert!(run(edit()).await.unwrap().moved.is_empty());
             assert!(other.is_file());
@@ -658,10 +658,10 @@ mod tests {
             let folder = add_folder(&pool, &root).await;
             let other_folder = add_folder(&pool, &other_root).await;
 
-            let one = root.join("old/empty/one.wav");
-            let two = root.join("incoming/two.wav");
+            let one = root.join("old").join("empty").join("one.wav");
+            let two = root.join("incoming").join("two.wav");
             let three = other_root.join("three.wav");
-            let inbox = root.join("incoming/inbox.wav");
+            let inbox = root.join("incoming").join("inbox.wav");
             let rejected = root.join("rejected.wav");
             let missing = root.join("missing.wav");
             let offline = root.join("offline.wav");
@@ -678,9 +678,9 @@ mod tests {
 
             let reviewed = preview(&pool).await;
             let expected = [
-                (first_id, root.join("Nature/Waves.wav")),
-                (second_id, root.join("Nature/Waves (2).wav")),
-                (third_id, other_root.join("Nature/Waves.wav")),
+                (first_id, root.join("Nature").join("Waves.wav")),
+                (second_id, root.join("Nature").join("Waves (2).wav")),
+                (third_id, other_root.join("Nature").join("Waves.wav")),
             ];
             assert_eq!(
                 reviewed
@@ -761,10 +761,10 @@ mod tests {
             let pool = open_db(dir.path()).await;
             let root = dir.path().join("library");
             let folder = add_folder(&pool, &root).await;
-            let from = root.join("Nature/Waves.wav");
+            let from = root.join("Nature").join("Waves.wav");
             add_recording(&pool, folder, &from, "library", "present", "waves").await;
             let reviewed = preview(&pool).await;
-            let to = root.join("Nature/waves.wav");
+            let to = root.join("Nature").join("waves.wav");
             assert_eq!(Path::new(&reviewed[0].to_path), to);
             let result = apply_moves(&pool, TEMPLATE.into(), reviewed.clone(), PEAK_PREFIX)
                 .await
@@ -798,9 +798,9 @@ mod tests {
             let pool = open_db(dir.path()).await;
             let root = dir.path().join("library");
             let folder = add_folder(&pool, &root).await;
-            let one = root.join("old/one.wav");
-            let two = root.join("old/two.wav");
-            let three = root.join("old/three.wav");
+            let one = root.join("old").join("one.wav");
+            let two = root.join("old").join("two.wav");
+            let three = root.join("old").join("three.wav");
             add_recording(&pool, folder, &one, "library", "present", "One").await;
             add_recording(&pool, folder, &two, "library", "present", "Two").await;
             add_recording(&pool, folder, &three, "library", "present", "Three").await;
@@ -855,7 +855,7 @@ mod tests {
         let version = file_version::for_path(&original).unwrap();
         assert!(rename_recording(
             &root,
-            &root.join("linked/take.wav"),
+            &root.join("linked").join("take.wav"),
             &root.join("take.wav"),
             &version
         )
@@ -864,7 +864,13 @@ mod tests {
         let source = root.join("valid.wav");
         fs::write(&source, b"inside").unwrap();
         let version = file_version::for_path(&source).unwrap();
-        assert!(rename_recording(&root, &source, &root.join("linked/new.wav"), &version).is_err());
+        assert!(rename_recording(
+            &root,
+            &source,
+            &root.join("linked").join("new.wav"),
+            &version
+        )
+        .is_err());
         assert_eq!(fs::read(&source).unwrap(), b"inside");
         assert_eq!(fs::read(&original).unwrap(), b"outside");
         assert!(!outside.join("new.wav").exists());

@@ -465,7 +465,7 @@ mod tests {
     #[test]
     fn picks_the_first_available_suffix_before_the_extension() {
         let root = tempfile::tempdir().unwrap();
-        let source = root.path().join("2026/Waves (3).WAV");
+        let source = root.path().join("2026").join("Waves (3).WAV");
         fs::create_dir(root.path().join("2026")).unwrap();
         for name in ["Waves.WAV", "Waves (2).WAV", "Waves (3).WAV"] {
             fs::write(root.path().join("2026").join(name), []).unwrap();

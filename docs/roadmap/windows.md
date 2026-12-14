@@ -12,6 +12,10 @@ Graze ships on Windows alongside macOS. Testing uses a separate Windows PC; ther
 
 To be broken into steps from the bring-up's list.
 
+Findings so far:
+
+- **Scan matches paths by their exact text.** `inspect_recordings` in `scan.rs` compares recordings by path string. If a path ever reaches it with `/` separators on Windows, one file would show up as two recordings. Native paths from the watcher and the folder walk always use `\`, so this only happens if another caller, such as the frontend, builds a path with `/`. Found when the Rust tests first ran on Windows in CI, where tests that built paths with `/` failed for this reason.
+
 ## Verify Graze on the Windows PC
 
 Run the verification of each completed milestone on the Windows PC, including native playback through WASAPI and Drag-out into Explorer and a DAW.
