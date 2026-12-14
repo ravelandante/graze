@@ -18,15 +18,21 @@ export function useBasemap(container: RefObject<HTMLDivElement | null>) {
       zoom: 1.5,
       attributionControl: { compact: true },
     });
-    instance.once("load", () => {
-      // MapLibre opens the compact attribution when it first fills, covering
-      // small maps; the info button still opens it.
-      instance
+    // MapLibre opens the compact attribution when it first fills, covering
+    // small maps; the info button still opens it. Closing it in the same data
+    // event, which runs after MapLibre's handler, keeps it from flashing open.
+    function closeAttribution() {
+      const attribution = instance
         .getContainer()
-        .querySelector(".maplibregl-compact-show")
-        ?.classList.remove("maplibregl-compact-show");
-      setMap(instance);
-    });
+        .querySelector(".maplibregl-compact");
+      if (!attribution) return;
+      attribution.classList.remove("maplibregl-compact-show");
+      instance.off("styledata", closeAttribution);
+      instance.off("sourcedata", closeAttribution);
+    }
+    instance.on("styledata", closeAttribution);
+    instance.on("sourcedata", closeAttribution);
+    instance.once("load", () => setMap(instance));
     return () => {
       setMap(null);
       instance.remove();
