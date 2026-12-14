@@ -30,6 +30,7 @@ The [improvements plan](../improvements.md) describes the decisions, parked idea
 | [Windows](windows.md) | Not started |
 | [Map](map.md) | Complete |
 | [Drift](drift.md) | Not started |
+| [Sound detection](sound-detection.md) | Not started |
 | [Playback extras](playback-extras.md) | Not started |
 
 ## Audit
