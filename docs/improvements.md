@@ -68,6 +68,10 @@ Suggested tags are never written to a file without being accepted. They appear a
 
 Output device selection, varispeed and pitch preview, and audible scrubbing, built on the native engine.
 
+### Workflow refinements
+
+Running a real recording workflow through Graze asked for three changes. The place search accepts typed coordinates as well as names. A title pattern, on by default, gives untitled recordings a title that is saved to the file: it stays automatic, following edits to its fields, until a title is typed. Pins gain a region, country and continent from the nearest gazetteer place, so that recordings can be browsed by place. A hierarchy built by hand, such as grouping locations under "Norfolk Coast", waits until the automatic one proves too coarse.
+
 ## Parked ideas
 
 - **Find similar.** Offer **More like this**, as Sononym and Soundly do, from the embeddings stored by [Sound detection](#sound-detection).
@@ -128,3 +132,8 @@ Output device selection, varispeed and pitch preview, and audible scrubbing, bui
 
 - **Status.** Not started. [Track document](roadmap/playback-extras.md)
 - **Scope.** Output device selection, varispeed and pitch, and scrubbing.
+
+### Workflow refinements
+
+- **Status.** Not started. [Track document](roadmap/workflow-refinements.md)
+- **Scope.** Typed coordinates, a title pattern with saved automatic titles, and a place hierarchy derived from pins.
