@@ -26,7 +26,7 @@ The [improvements plan](../improvements.md) describes the decisions, parked idea
 | [Windows bring-up](windows-bring-up.md) | Not started |
 | [Waveform loading](waveform-loading.md) | Complete |
 | [Native playback](native-playback.md) | Complete |
-| [Dynamic collections](dynamic-collections.md) | Not started |
+| [Dynamic collections](dynamic-collections.md) | In progress |
 | [Windows](windows.md) | Not started |
 | [Map](map.md) | Complete |
 | [Drift](drift.md) | Not started |

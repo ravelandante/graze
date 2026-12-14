@@ -8,16 +8,17 @@ export const PERSPECTIVE_OPTIONS = [
   { value: "exterior", label: "Exterior" },
 ];
 
+// Words may match different fields, so "rain roof" finds a recording tagged
+// "rain" with the title "Tin roof".
 export function matchesCatalogueSearch(
   { title, notes, tags, location, mic, fileName }: Recording,
   query: string,
 ): boolean {
-  return (
-    title?.toLowerCase().includes(query) ||
-    notes?.toLowerCase().includes(query) ||
-    tags.some((tag) => tag.toLowerCase().includes(query)) ||
-    location?.toLowerCase().includes(query) ||
-    mic?.toLowerCase().includes(query) ||
-    fileName.toLowerCase().includes(query)
-  );
+  const fields = [title, notes, ...tags, location, mic, fileName]
+    .filter((field): field is string => !!field)
+    .map((field) => field.toLowerCase());
+  return query
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((word) => fields.some((field) => field.includes(word)));
 }
