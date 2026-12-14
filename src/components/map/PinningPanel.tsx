@@ -6,7 +6,7 @@ import {
 } from "maplibre-gl";
 import { Check, ChevronLeft, X } from "lucide-react";
 import { useStore } from "@store";
-import { recordingPoint, roundPoint, type Place } from "@lib/locations";
+import { formatPoint, recordingPoint, roundPoint } from "@lib/locations";
 import type { Point } from "@types";
 import { PlaceSearch } from "./PlaceSearch";
 
@@ -65,8 +65,8 @@ export function PinningPanel({
     });
   }
 
-  function pickPlace(place: Place) {
-    const next = { latitude: place.latitude, longitude: place.longitude };
+  function pickPlace({ latitude, longitude }: Point) {
+    const next = { latitude, longitude };
     setPoint(next);
     flyTo(next);
   }
@@ -259,6 +259,11 @@ export function PinningPanel({
             <p className="px-2 py-1 text-xs text-zinc-500">
               Click the map to place the pin, or drag it.
             </p>
+            {point && (
+              <p className="select-text px-2 text-xs tabular-nums text-zinc-400">
+                {formatPoint(point)}
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2 border-t border-zinc-800 px-3 py-2">
             {target.kind === "location" && locationPins.has(target.name) && (

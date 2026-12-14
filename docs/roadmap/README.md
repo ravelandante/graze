@@ -32,7 +32,7 @@ The [improvements plan](../improvements.md) describes the decisions, parked idea
 | [Drift](drift.md) | Not started |
 | [Sound detection](sound-detection.md) | Not started |
 | [Playback extras](playback-extras.md) | Not started |
-| [Workflow refinements](workflow-refinements.md) | Not started |
+| [Workflow refinements](workflow-refinements.md) | In progress |
 
 ## Audit
 

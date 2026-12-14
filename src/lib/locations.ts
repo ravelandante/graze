@@ -23,6 +23,16 @@ export interface Place extends Point {
   country: string;
 }
 
-export function suggestPlaces(name: string): Promise<Place[]> {
-  return invoke<Place[]>("suggest_places", { name });
+// A query that reads as coordinates is not also searched as a name.
+export interface Suggestions {
+  coordinates: Point | null;
+  places: Place[];
+}
+
+export function suggestPlaces(name: string): Promise<Suggestions> {
+  return invoke<Suggestions>("suggest_places", { name });
+}
+
+export function formatPoint({ latitude, longitude }: Point): string {
+  return `${latitude}, ${longitude}`;
 }

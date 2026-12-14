@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Marker, type MapMouseEvent } from "maplibre-gl";
 import { useStore } from "@store";
 import { useBasemap } from "@hooks/useBasemap";
-import { recordingPoint, roundPoint } from "@lib/locations";
+import { formatPoint, recordingPoint, roundPoint } from "@lib/locations";
 import type { Point, Recording } from "@types";
 import { PlaceSearch } from "./PlaceSearch";
 
@@ -151,6 +151,11 @@ export default function LocationPin({ selection }: { selection: Recording[] }) {
           {point
             ? "Click the map or drag the pin to move it."
             : "Click the map to place a pin."}
+          {point && (
+            <span className="block select-text tabular-nums text-zinc-400">
+              {formatPoint(point)}
+            </span>
+          )}
         </span>
         {target === "location" && location && locationPins.has(location) && (
           <button

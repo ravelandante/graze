@@ -1,6 +1,7 @@
 mod audio_export;
 mod basemap;
 mod catalogue;
+mod coordinates;
 mod database;
 mod decode;
 mod file_version;

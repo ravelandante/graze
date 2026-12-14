@@ -1,3 +1,5 @@
+use crate::catalogue::Point;
+use crate::coordinates;
 use flate2::read::GzDecoder;
 use serde::Serialize;
 use std::io::Read;
@@ -110,12 +112,28 @@ fn fold(name: &str) -> String {
     folded
 }
 
+#[derive(Serialize)]
+pub(crate) struct Suggestions {
+    coordinates: Option<Point>,
+    places: Vec<Place>,
+}
+
 #[tauri::command]
-pub async fn suggest_places(name: String) -> Result<Vec<Place>, String> {
+pub async fn suggest_places(name: String) -> Result<Suggestions, String> {
+    if let Some(point) = coordinates::parse(&name) {
+        return Ok(Suggestions {
+            coordinates: Some(point),
+            places: Vec::new(),
+        });
+    }
     // The first search decompresses and indexes the gazetteer, which is too slow for the main thread.
-    tauri::async_runtime::spawn_blocking(move || GAZETTEER.suggest(&name))
+    let places = tauri::async_runtime::spawn_blocking(move || GAZETTEER.suggest(&name))
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    Ok(Suggestions {
+        coordinates: None,
+        places,
+    })
 }
 
 #[cfg(test)]

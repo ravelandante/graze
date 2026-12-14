@@ -1,10 +1,10 @@
 # Workflow refinements
 
-Milestone not started. Part of the [improvements](../improvements.md#workflow-refinements).
+Milestone in progress. Part of the [improvements](../improvements.md#workflow-refinements).
 
 Changes found by running a real recording workflow through Graze.
 
-- [ ] [Type coordinates to pin](#type-coordinates-to-pin)
+- [x] [Type coordinates to pin](#type-coordinates-to-pin)
 - [ ] [Add the title pattern](#add-the-title-pattern)
 - [ ] [Save automatic titles](#save-automatic-titles)
 - [ ] [Fill empty titles](#fill-empty-titles)
