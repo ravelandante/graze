@@ -86,7 +86,7 @@ Output device selection, varispeed and pitch preview, and audible scrubbing, bui
 
 ### Windows bring-up
 
-- **Status.** Not started. [Track document](roadmap/windows-bring-up.md)
+- **Status.** In progress. [Track document](roadmap/windows-bring-up.md)
 - **Scope.** Run a build on a Windows PC, widen the asset protocol scope beyond `$HOME` and `/Volumes`, and record what breaks.
 
 ### Waveform loading
@@ -101,12 +101,8 @@ Output device selection, varispeed and pitch preview, and audible scrubbing, bui
 
 ### Dynamic collections
 
-- **Status.** Not started. [Track document](roadmap/dynamic-collections.md)
+- **Status.** In progress. [Track document](roadmap/dynamic-collections.md)
 - **Scope.** Saved views as sidebar collections, starter collections, and the five filter improvements.
-
-### Drag-out
-
-Carried over from the [redesign](redesign.md#drag-out). [Track document](roadmap/drag-out.md)
 
 ### Windows
 
@@ -115,7 +111,7 @@ Carried over from the [redesign](redesign.md#drag-out). [Track document](roadmap
 
 ### Map
 
-- **Status.** Not started. [Track document](roadmap/map.md)
+- **Status.** Complete. [Track document](roadmap/map.md)
 - **Scope.** Location coordinates, a bundled gazetteer and basemap, the globe and map view, and the detail-panel pin.
 
 ### Drift
