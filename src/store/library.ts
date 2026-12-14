@@ -32,7 +32,7 @@ import {
   updateRecordingStatuses,
   deleteRecordings,
   updateRecording,
-  setRecordingTitle,
+  setRecordingTitles,
   markCatalogueWritten,
   PEAK_FORMAT_PREFIX,
   type RecordingHash,
@@ -41,7 +41,7 @@ import {
 import { trimFile } from "@lib/audio";
 import { EMPTY_VIEW, currentView } from "@lib/dynamicCollections";
 import { loadOrganiseTemplate, loadSetting } from "@lib/settings";
-import { nextTitle } from "@lib/titles";
+import { nextTitle, retitles } from "@lib/titles";
 import type { OrganiseResult, OrganiseTarget } from "@lib/organise";
 import {
   TRASH_NAME,
@@ -436,37 +436,36 @@ async function saveAutomaticTitles(
   if (!titlePattern) return;
   const targets = new Set(ids);
   const titles = new Map<number, string | null>();
-  const failures: string[] = [];
   for (const recording of recordings) {
     if (!targets.has(recording.id)) continue;
     const title = nextTitle(recording, recording, titlePattern);
-    if (title === recording.title) continue;
-    try {
-      await setRecordingTitle(recording.id, title);
-      titles.set(recording.id, title);
-    } catch (error) {
-      failures.push(`${recording.fileName}: ${String(error)}`);
-    }
+    if (title !== recording.title) titles.set(recording.id, title);
   }
-  if (titles.size) {
-    store.setState(({ recordings }) => ({
-      recordings: recordings.map((recording) =>
-        titles.has(recording.id)
-          ? {
-              ...recording,
-              title: titles.get(recording.id) ?? null,
-              catalogueDirty: true,
-            }
-          : recording,
-      ),
-    }));
-    scheduleCatalogueWrites(store);
+  try {
+    await saveTitles(store, titles);
+  } catch (error) {
+    flashStatus(store, `Could not save automatic titles. ${String(error)}`);
   }
-  if (failures.length)
-    flashStatus(
-      store,
-      `Could not save ${failures.length} automatic title(s). ${failures[0]}`,
-    );
+}
+
+async function saveTitles(
+  store: StoreApi<AppState>,
+  titles: Map<number, string | null>,
+) {
+  if (!titles.size) return;
+  await setRecordingTitles(titles);
+  store.setState(({ recordings }) => ({
+    recordings: recordings.map((recording) =>
+      titles.has(recording.id)
+        ? {
+            ...recording,
+            title: titles.get(recording.id) ?? null,
+            catalogueDirty: true,
+          }
+        : recording,
+    ),
+  }));
+  scheduleCatalogueWrites(store);
 }
 
 function scheduleCatalogueWrites(store: StoreApi<AppState>) {
@@ -1120,6 +1119,30 @@ export const createLibrarySlice: StateCreator<
       return false;
     }
   },
+
+  retitleRecordings: (from, to) =>
+    reconcile(store, async () => {
+      const { recordings } = get();
+      const titles = retitles(recordings, from, to);
+      try {
+        await saveTitles(store, titles);
+      } catch (error) {
+        flashStatus(store, `Could not save the titles. ${String(error)}`);
+        return;
+      }
+      await autoOrganiseRecordings(
+        store,
+        recordings
+          .filter(
+            ({ id, status, presence }) =>
+              titles.has(id) && status === "library" && presence === "present",
+          )
+          .map(({ id, title, location, mic }) => ({
+            id,
+            previous: { title, location, mic },
+          })),
+      );
+    }),
 
   setRecordingsPoint: (ids, point) =>
     reconcile(store, async () => {

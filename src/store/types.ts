@@ -107,6 +107,8 @@ export interface LibrarySlice {
   ) => Promise<boolean>;
   pinLocation: (name: string, point: Point | null) => Promise<boolean>;
   setRecordingsPoint: (ids: number[], point: Point | null) => Promise<boolean>;
+  // Saves the titles that still follow the previous pattern from the new one.
+  retitleRecordings: (from: string, to: string) => Promise<void>;
   trimmingRecordingId: number | null;
   trimRecording: (
     recording: Recording,

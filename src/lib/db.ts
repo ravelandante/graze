@@ -155,14 +155,16 @@ export async function updateRecording(
   );
 }
 
-export async function setRecordingTitle(
-  id: number,
-  title: string | null,
+export async function setRecordingTitles(
+  titles: Map<number, string | null>,
 ): Promise<void> {
   const d = await getDb();
   await d.execute(
-    "UPDATE recordings SET title = ?, catalogue_dirty = 1 WHERE id = ?",
-    [title, id],
+    `UPDATE recordings
+     SET title = edits.value ->> '$.title', catalogue_dirty = 1
+     FROM json_each(?) AS edits
+     WHERE recordings.id = edits.value ->> '$.id'`,
+    [JSON.stringify(Array.from(titles, ([id, title]) => ({ id, title })))],
   );
 }
 

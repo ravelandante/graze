@@ -146,3 +146,19 @@ export function nextTitle(
     return renderTitle(pattern, after);
   return after.title;
 }
+
+// Titles that still follow the previous pattern, with what the new one makes of them.
+export function retitles(
+  recordings: (TitleFields & Pick<Recording, "id" | "title">)[],
+  from: string,
+  to: string,
+): Map<number, string | null> {
+  const titles = new Map<number, string | null>();
+  for (const recording of recordings) {
+    if (!recording.title?.trim()) continue;
+    if (recording.title !== renderTitle(from, recording)) continue;
+    const title = renderTitle(to, recording);
+    if (title !== recording.title) titles.set(recording.id, title);
+  }
+  return titles;
+}

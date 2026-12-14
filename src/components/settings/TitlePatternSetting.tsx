@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { DEFAULT_TITLE_PATTERN, loadSetting, saveSetting } from "@lib/settings";
-import { parseTitlePattern, renderTitle } from "@lib/titles";
+import { parseTitlePattern, renderTitle, retitles } from "@lib/titles";
+import { Modal } from "@components/common/Modal";
 import { useStore } from "@store";
 
 export function TitlePatternSetting() {
   const titlePattern = useStore((s) => s.titlePattern);
   const setTitlePattern = useStore((s) => s.setTitlePattern);
+  const retitleRecordings = useStore((s) => s.retitleRecordings);
+  const [confirming, setConfirming] = useState<number | null>(null);
   // Kept while the switch is off, so turning it back on restores the pattern.
   const [savedPattern, setSavedPattern] = useState(() =>
     loadSetting("titlePattern", DEFAULT_TITLE_PATTERN),
@@ -27,15 +30,25 @@ export function TitlePatternSetting() {
   }
   const title = example && !error ? renderTitle(pattern, example) : null;
 
+  function save(retitle: boolean) {
+    setConfirming(null);
+    if (on) setTitlePattern(pattern, true);
+    else saveSetting("titlePattern", pattern);
+    setSavedPattern(pattern);
+    if (retitle) void retitleRecordings(savedPattern, pattern);
+  }
+
   return (
     <form
       className="space-y-3 border-t border-zinc-800 pt-5"
       onSubmit={(event) => {
         event.preventDefault();
         if (error || savedPattern === pattern) return;
-        if (on) setTitlePattern(pattern, true);
-        else saveSetting("titlePattern", pattern);
-        setSavedPattern(pattern);
+        const count = on
+          ? retitles(useStore.getState().recordings, savedPattern, pattern).size
+          : 0;
+        if (count) setConfirming(count);
+        else save(false);
       }}
     >
       <div className="space-y-1">
@@ -116,6 +129,39 @@ export function TitlePatternSetting() {
       >
         Save pattern
       </button>
+      {confirming !== null && (
+        <Modal title="Update titles" onClose={() => setConfirming(null)}>
+          <p className="text-sm text-zinc-300">
+            Update the automatic title{confirming === 1 ? "" : "s"} of{" "}
+            {confirming} recording{confirming === 1 ? "" : "s"} to the new
+            pattern? Titles left as they are count as typed from then on.
+          </p>
+          <div className="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirming(null)}
+              className="rounded px-3 py-1.5 text-sm text-zinc-300 hover:bg-zinc-800"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => save(false)}
+              className="rounded px-3 py-1.5 text-sm text-zinc-300 hover:bg-zinc-800"
+            >
+              Keep current titles
+            </button>
+            <button
+              type="button"
+              autoFocus
+              onClick={() => save(true)}
+              className="rounded bg-zinc-700 px-3 py-1.5 text-sm text-white hover:bg-zinc-600"
+            >
+              Update titles
+            </button>
+          </div>
+        </Modal>
+      )}
     </form>
   );
 }
