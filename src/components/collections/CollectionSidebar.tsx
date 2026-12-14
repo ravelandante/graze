@@ -4,6 +4,7 @@ import {
   Earth,
   Inbox,
   Library,
+  ListFilter,
   Pencil,
   Settings,
   Trash,
@@ -34,6 +35,10 @@ export function CollectionSidebar() {
   const createCollection = useStore((s) => s.createCollection);
   const renameCollection = useStore((s) => s.renameCollection);
   const deleteCollection = useStore((s) => s.deleteCollection);
+  const dynamicCollections = useStore((s) => s.dynamicCollections);
+  const openDynamicCollection = useStore((s) => s.openDynamicCollection);
+  const renameDynamicCollection = useStore((s) => s.renameDynamicCollection);
+  const deleteDynamicCollection = useStore((s) => s.deleteDynamicCollection);
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
   const addRecordingsToCollection = useStore(
     (s) => s.addRecordingsToCollection,
@@ -43,12 +48,16 @@ export function CollectionSidebar() {
   );
 
   const selectedCollectionId = scope.kind === "collection" ? scope.id : null;
+  const selectedDynamicId = scope.kind === "dynamic" ? scope.id : null;
 
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const [renamingId, setRenamingId] = useState<number | null>(null);
+  const [renaming, setRenaming] = useState<{
+    id: number;
+    dynamic: boolean;
+  } | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
 
   function startCreating() {
@@ -72,26 +81,40 @@ export function CollectionSidebar() {
     }
   }
 
-  function startRenaming(id: number, currentName: string) {
-    setRenamingId(id);
+  function startRenaming(id: number, dynamic: boolean, currentName: string) {
+    setRenaming({ id, dynamic });
     setRenameDraft(currentName);
   }
 
   function commitRename() {
     const name = renameDraft.trim();
-    const id = renamingId;
-    setRenamingId(null);
+    const target = renaming;
+    setRenaming(null);
     setRenameDraft("");
-    if (id !== null && name) renameCollection(id, name);
+    if (!target || !name) return;
+    if (target.dynamic) renameDynamicCollection(target.id, name);
+    else renameCollection(target.id, name);
   }
 
   function handleRenameKeyDown(e: React.KeyboardEvent) {
     if (e.key === "Enter") commitRename();
     if (e.key === "Escape") {
-      setRenamingId(null);
+      setRenaming(null);
       setRenameDraft("");
     }
   }
+
+  const renameInput = (
+    <input
+      autoFocus
+      autoCorrect="off"
+      value={renameDraft}
+      onChange={(e) => setRenameDraft(e.target.value)}
+      onBlur={commitRename}
+      onKeyDown={handleRenameKeyDown}
+      className="flex-1 min-w-0 px-4 py-2 text-sm bg-transparent text-white focus:outline-none"
+    />
+  );
 
   return (
     <aside className="w-52 shrink-0 border-r border-zinc-800 flex flex-col h-full">
@@ -142,16 +165,8 @@ export function CollectionSidebar() {
                   : "hover:bg-zinc-800"
             }`}
           >
-            {renamingId === c.id ? (
-              <input
-                autoFocus
-                autoCorrect="off"
-                value={renameDraft}
-                onChange={(e) => setRenameDraft(e.target.value)}
-                onBlur={commitRename}
-                onKeyDown={handleRenameKeyDown}
-                className="flex-1 min-w-0 px-4 py-2 text-sm bg-transparent text-white focus:outline-none"
-              />
+            {renaming?.id === c.id && !renaming.dynamic ? (
+              renameInput
             ) : (
               <>
                 <button
@@ -168,7 +183,7 @@ export function CollectionSidebar() {
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      startRenaming(c.id, c.name);
+                      startRenaming(c.id, false, c.name);
                     }}
                     className="text-zinc-500 hover:text-zinc-200 p-0.5"
                     title="Rename collection"
@@ -203,6 +218,58 @@ export function CollectionSidebar() {
             className="w-full px-4 py-2 text-sm bg-zinc-800 text-white placeholder-zinc-600 focus:outline-none"
           />
         )}
+
+        {/* Not drop targets, because their recordings come from the view. */}
+        {dynamicCollections.map((c) => (
+          <div
+            key={c.id}
+            className={`group flex items-center transition-colors ${
+              selectedDynamicId === c.id ? "bg-zinc-700" : "hover:bg-zinc-800"
+            }`}
+          >
+            {renaming?.id === c.id && renaming.dynamic ? (
+              renameInput
+            ) : (
+              <>
+                <button
+                  onClick={() => openDynamicCollection(c.id)}
+                  className={`flex-1 flex items-center gap-2 text-left px-4 py-2 text-sm min-w-0 ${
+                    selectedDynamicId === c.id ? "text-white" : "text-zinc-300"
+                  }`}
+                >
+                  <ListFilter
+                    size={14}
+                    strokeWidth={1.75}
+                    className="shrink-0 text-zinc-500"
+                  />
+                  <span className="truncate">{c.name}</span>
+                </button>
+                <div className="shrink-0 flex items-center gap-1 pr-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      startRenaming(c.id, true, c.name);
+                    }}
+                    className="text-zinc-500 hover:text-zinc-200 p-0.5"
+                    title="Rename collection"
+                  >
+                    <Pencil size={12} strokeWidth={1.5} />
+                  </button>
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      deleteDynamicCollection(c.id);
+                    }}
+                    className="text-zinc-500 hover:text-red-400 p-0.5"
+                    title="Delete collection"
+                  >
+                    <Trash size={12} strokeWidth={1.5} />
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        ))}
       </nav>
       <div className="border-t border-zinc-800 px-2 py-2">
         <button

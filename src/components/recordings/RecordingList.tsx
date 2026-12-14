@@ -2,6 +2,7 @@ import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { ColumnVisibilityMenu } from "./ColumnVisibilityMenu";
 import { FilterMenu } from "./filters/FilterMenu";
+import { SaveViewControls } from "./filters/SaveViewControls";
 import type {
   Recording,
   RecordingColumn,
@@ -113,6 +114,7 @@ export function RecordingList({
       <div className="px-3 py-1.5 border-b border-zinc-800 flex items-center gap-1">
         <FilterMenu scopeRecordings={scopeRecordings} />
         <div className="ml-auto flex items-center gap-1">
+          <SaveViewControls />
           {isRejected && <EmptyRejectedButton />}
           {((isLibrary && hasAnyRecordings) ||
             (isInbox && hasInboxRecordings)) &&
