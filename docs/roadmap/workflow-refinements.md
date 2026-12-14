@@ -7,6 +7,7 @@ Changes found by running a real recording workflow through Graze.
 - [x] [Type coordinates to pin](#type-coordinates-to-pin)
 - [ ] [Add the title pattern](#add-the-title-pattern)
 - [ ] [Save automatic titles](#save-automatic-titles)
+- [ ] [Retitle on pattern change](#retitle-on-pattern-change)
 - [ ] [Fill empty titles](#fill-empty-titles)
 - [ ] [Derive places from pins](#derive-places-from-pins)
 - [ ] [Browse by place](#browse-by-place)
@@ -23,15 +24,21 @@ Settings → Ingest and Organise has a title pattern, with a live example, and a
 
 An untitled Inbox recording shows the title it will get, muted, in the table and the detail panel. Nothing is written to the file.
 
-**Verification.** Unit tests cover the tokens and empty tokens. Setting an Inbox recording's location updates its muted title.
+**Verification.** The example in Settings shows each token, and empty tokens collapse with their separators. Setting an Inbox recording's location updates its muted title.
 
 ## Save automatic titles
 
 A title is automatic while it is empty or equals what the pattern produced from the recording's fields before an edit. Whenever Graze saves a recording's catalogue, an automatic title is rendered again and saved in the same write, so no extra file write is needed. Keeping a recording with an empty title saves the automatic one, so every Library recording has a title. A typed title is never overwritten, and clearing the title brings the automatic one back. Editing several recordings renders each one's title from its own fields.
 
-Deciding by comparison needs no database column and survives a rebuild, but titles made by an earlier pattern count as typed once the pattern changes. Organise treats a saved automatic title like any other title.
+Deciding by comparison needs no database column and survives a rebuild. Organise treats a saved automatic title like any other title.
 
 **Verification.** Keeping an untitled recording with no location saves a title without it, and setting the location later updates that title. A typed title survives location edits. Clearing a title saves the automatic one. With the switch off, titles are left alone.
+
+## Retitle on pattern change
+
+Saving a new title pattern counts the recordings whose saved title equals what the previous pattern produces from their fields and, after a prompt with that count, saves each one's title from the new pattern. Declining leaves them as they are, and they then count as typed, since only the previous pattern is compared.
+
+**Verification.** The count matches the recordings with automatic titles, and typed titles are left out. After confirming, those titles follow the new pattern, and files that cannot be written are reported while the rest are saved.
 
 ## Fill empty titles
 
