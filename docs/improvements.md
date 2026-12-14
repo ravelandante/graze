@@ -22,7 +22,7 @@ Stored peaks are drawn as soon as a recording is selected, and the file version 
 
 ### Windows
 
-Graze ships on Windows as well as macOS. Testing uses a separate Windows PC. There is no CI on every push, because the GitHub Actions budget would not cover it. A manually triggered workflow builds the macOS and Windows releases.
+Graze ships on Windows as well as macOS. Testing uses a separate Windows PC. There is no CI on every push, because the GitHub Actions budget would not cover it. A manually triggered workflow builds the macOS and Windows releases. Until then, a manual **Build** workflow produces unsigned Windows, macOS, and Linux bundles for testing.
 
 ### Dynamic collections
 

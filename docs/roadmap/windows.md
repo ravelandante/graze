@@ -22,4 +22,6 @@ Run the verification of each completed milestone on the Windows PC, including na
 
 A GitHub Actions workflow, started manually, builds the macOS and Windows installers and attaches them to a draft release. Code signing for each platform is decided here.
 
+The **Build** workflow in `.github/workflows/build.yml` is the starting point. It builds unsigned Windows, macOS, and Linux bundles as workflow artifacts for testing, optionally runs the Rust tests on each platform, and takes `world.pmtiles` from the `basemap-20261213` release because the basemap is not in git.
+
 **Verification.** One run produces a macOS bundle and a Windows installer, and both install and launch on a clean machine or VM.
