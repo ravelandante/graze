@@ -1,6 +1,6 @@
 # Windows bring-up
 
-Milestone not started. Part of the [improvements](../improvements.md#windows-bring-up).
+Milestone in progress. Part of the [improvements](../improvements.md#windows-bring-up).
 
 A short first look at Windows, so that the [Windows](windows.md) milestone is planned from known problems rather than guesses. Fixes beyond the asset scope wait until after [Native playback](native-playback.md), so that playback is checked on Windows only once.
 

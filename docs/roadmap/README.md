@@ -19,11 +19,11 @@ The [redesign plan](../redesign.md) describes the product model, cuts, parked id
 
 ## Improvements
 
-The [improvements plan](../improvements.md) describes the decisions, parked ideas, and each milestone's scope. Drag-out from the redesign comes after Dynamic collections.
+The [improvements plan](../improvements.md) describes the decisions, parked ideas, and each milestone's scope.
 
 | Milestone | Progress |
 | --- | --- |
-| [Windows bring-up](windows-bring-up.md) | Not started |
+| [Windows bring-up](windows-bring-up.md) | In progress |
 | [Waveform loading](waveform-loading.md) | Complete |
 | [Native playback](native-playback.md) | Complete |
 | [Dynamic collections](dynamic-collections.md) | In progress |

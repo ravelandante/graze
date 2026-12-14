@@ -4,7 +4,7 @@ This plan records the decisions from the December 2026 improvements review, held
 
 [Implementation progress](roadmap/README.md#improvements)
 
-**Recommended order.** First, get a Windows build running to learn how much the Windows track involves. Then fix waveform loading, which does not depend on the engine, and replace the WebView's media element with native playback. Dynamic collections and the redesign's remaining Drag-out milestone come next. The full Windows milestone follows the engine so that Windows playback is checked only once. The map comes before Drift because place soundscapes start from the map. Sound detection depends on nothing else and can come at any point after native playback.
+**Recommended order.** First, get a Windows build running to learn how much the Windows track involves. Then fix waveform loading, which does not depend on the engine, and replace the WebView's media element with native playback. Dynamic collections comes next. The full Windows milestone follows the engine so that Windows playback is checked only once. The map comes before Drift because place soundscapes start from the map. Sound detection depends on nothing else and can come at any point after native playback.
 
 ## Decisions
 
