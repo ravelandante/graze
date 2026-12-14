@@ -15,7 +15,7 @@ export function FilterCollectionView({
 }) {
   return (
     <>
-      <FilterBackButton label="Collection" onBack={onBack} />
+      <FilterBackButton label="In any of" onBack={onBack} />
       <MenuSeparator />
       {collections.length === 0 ? (
         <p className="px-2.5 py-1 text-xs text-zinc-500">No collections yet</p>

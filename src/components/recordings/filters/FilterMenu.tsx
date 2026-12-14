@@ -37,13 +37,15 @@ export function FilterMenu({
   const [draft, setDraft] = useState<ColumnFilter | null>(null);
 
   const collectionCount = filterCollectionIds.size;
+  // Spelled out because a recording in any one of them is kept.
+  const collectionNames = collections
+    .filter((c) => filterCollectionIds.has(c.id))
+    .map((c) => c.name)
+    .join(", ");
   const collectionChipLabel =
-    collectionCount === 1
-      ? (collections.find((c) => c.id === [...filterCollectionIds][0])?.name ??
-        "")
-      : collectionCount > 1
-        ? `${collectionCount} collections`
-        : null;
+    collectionCount === 0
+      ? null
+      : `${collectionCount === 1 ? "In" : "In any of"} ${collectionNames}`;
 
   const hasAnyFilter = collectionCount > 0 || columnFilters.length > 0;
 
