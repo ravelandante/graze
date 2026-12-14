@@ -4,14 +4,24 @@ use crate::scan::is_audio_file;
 use crate::wave_tags::{copy_bytes, invalid, rewrite_wave};
 use id3::{frame, Tag, TagLike, Version};
 use serde::{Deserialize, Serialize};
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::sync::Mutex;
 use tauri::Manager;
 use tauri_plugin_fs::FsExt;
+use tempfile::NamedTempFile;
 
 pub(crate) static RECORDING_WRITE: Mutex<()> = Mutex::new(());
+
+// On Windows, tempfile's persist cannot replace a recording that another handle has open, as
+// the player's always is. std's rename retries with POSIX semantics, which can on NTFS.
+pub(crate) fn install(candidate: NamedTempFile, target: &Path) -> io::Result<()> {
+    let mut candidate = candidate.into_temp_path();
+    fs::rename(&candidate, target)?;
+    candidate.disable_cleanup(true);
+    Ok(())
+}
 pub(crate) const ID3_CATALOGUE: &str = "GRAZE_CATALOGUE";
 
 #[derive(Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -135,8 +145,8 @@ pub(crate) fn save_catalogue(
         return Err(invalid("Recording changed during the metadata save"));
     }
     drop(input);
-    let installed = candidate.persist(source).map_err(|error| error.error)?;
-    let installed_metadata = installed.metadata()?;
+    install(candidate, source)?;
+    let installed_metadata = fs::metadata(source)?;
     Ok(FileStamp {
         file_version: file_version::from_metadata(&installed_metadata)
             .ok_or_else(|| invalid("Could not read the saved recording version"))?,

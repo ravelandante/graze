@@ -15,6 +15,7 @@ To be broken into steps from the bring-up's list.
 Findings so far:
 
 - **Scan matches paths by their exact text.** `inspect_recordings` in `scan.rs` compares recordings by path string. If a path ever reaches it with `/` separators on Windows, one file would show up as two recordings. Native paths from the watcher and the folder walk always use `\`, so this only happens if another caller, such as the frontend, builds a path with `/`. Found when the Rust tests first ran on Windows in CI, where tests that built paths with `/` failed for this reason.
+- **Saving fails on FAT32 and exFAT drives while the recording is loaded.** Trim commits and metadata edits replace the recording by renaming a finished copy over it, and Windows refuses to replace a file that is still open, with "Access is denied (os error 5)". The player keeps the loaded recording open. `install` in `catalogue.rs` uses `std::fs::rename`, which falls back to POSIX rename semantics. That fallback replaces open files on NTFS, but FAT32 and exFAT drives such as SD cards don't support it. The fix is for the player to release its file before the save installs the copy and to reopen it at the same position afterwards. Antivirus or the search indexer briefly holding the file can cause the same error on any drive, which a short retry would cover. Found when saving on the Windows PC failed with this error, before `install` replaced tempfile's `persist`.
 
 ## Verify Graze on the Windows PC
 

@@ -1,5 +1,5 @@
 use crate::audio_export::staged_export;
-use crate::catalogue::RECORDING_WRITE;
+use crate::catalogue::{install, RECORDING_WRITE};
 use crate::file_version;
 use crate::library::move_to_trash;
 use crate::metadata::{extract_metadata_as, id3v2_prefix, RecordingMeta};
@@ -163,17 +163,12 @@ pub(crate) fn replace_recording(
 
     check_source()?;
     drop(input);
-    let installed = candidate.persist(source).map_err(|error| error.error)?;
+    install(candidate, source)?;
     if let Some(mut archived) = archived {
         archived.disable_cleanup(true);
     }
     // Rename may change ctime, which is part of the version seen by the watcher.
-    saved.file_version = installed
-        .metadata()
-        .ok()
-        .and_then(|metadata| file_version::from_metadata(&metadata))
-        .or_else(|| file_version::for_path(source))
-        .unwrap_or(saved.file_version);
+    saved.file_version = file_version::for_path(source).unwrap_or(saved.file_version);
     saved.file_path = requested.to_string_lossy().into_owned();
     saved.file_name = requested
         .file_name()
