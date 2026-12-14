@@ -8,7 +8,7 @@ mod track;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use tauri::ipc::Channel;
@@ -64,7 +64,6 @@ enum Message {
         path: PathBuf,
         version: String,
         autoplay: bool,
-        requested_at: Option<f64>,
         reply: Reply<bool>,
     },
     Preload(Vec<(PathBuf, String)>),
@@ -97,7 +96,6 @@ impl Playback {
             gain_db: None,
             looping: false,
             preloads: Preloads::default(),
-            start_measure: None,
             last_reading: Instant::now(),
         };
         std::thread::Builder::new()
@@ -134,8 +132,6 @@ fn allowed_path(app: &AppHandle, file_path: &str) -> Result<PathBuf, String> {
 
 /// Loads a recording at its start, playing it when `autoplay` is set and
 /// pausing otherwise. Returns false when the file no longer has `version`.
-/// `requested_at`, in epoch milliseconds, is when the listener asked for it,
-/// for measuring how quickly playback starts.
 #[tauri::command]
 pub async fn playback_load(
     app: AppHandle,
@@ -143,7 +139,6 @@ pub async fn playback_load(
     file_path: String,
     version: String,
     autoplay: bool,
-    requested_at: Option<f64>,
 ) -> Result<bool, String> {
     let path = allowed_path(&app, &file_path)?;
     playback
@@ -151,7 +146,6 @@ pub async fn playback_load(
             path,
             version,
             autoplay,
-            requested_at,
             reply,
         })
         .await
@@ -237,8 +231,6 @@ struct Engine {
     gain_db: Option<f32>,
     looping: bool,
     preloads: Preloads,
-    /// When the last load was asked for and arrived, in epoch milliseconds.
-    start_measure: Option<(f64, f64)>,
     last_reading: Instant,
 }
 
@@ -265,10 +257,9 @@ impl Engine {
                     path,
                     version,
                     autoplay,
-                    requested_at,
                     reply,
                 }) => {
-                    let _ = reply.send(self.load(&path, &version, autoplay, requested_at));
+                    let _ = reply.send(self.load(&path, &version, autoplay));
                 }
                 Some(Message::Preload(wanted)) => self.preloads.want(wanted),
                 Some(Message::Play(reply)) => {
@@ -299,7 +290,6 @@ impl Engine {
             }
             let ended = self.check_ended();
             self.send_position(changed || ended);
-            self.report_start();
         }
     }
 
@@ -361,14 +351,7 @@ impl Engine {
         }
     }
 
-    fn load(
-        &mut self,
-        path: &Path,
-        version: &str,
-        autoplay: bool,
-        requested_at: Option<f64>,
-    ) -> Result<bool, String> {
-        let arrived_at = epoch_ms();
+    fn load(&mut self, path: &Path, version: &str, autoplay: bool) -> Result<bool, String> {
         // Moving from one playing recording to the next keeps the output
         // running, because restarting a stream can take tens of milliseconds.
         if autoplay && self.playing {
@@ -392,7 +375,6 @@ impl Engine {
         };
         self.output()?.restart(track.start_seconds(), None);
         self.track = Some(track);
-        self.start_measure = requested_at.map(|requested_at| (requested_at, arrived_at));
         if autoplay {
             self.play()?;
         }
@@ -440,27 +422,6 @@ impl Engine {
             _ => self.preloads.forget(&path),
         }
         true
-    }
-
-    /// Logs how quickly the last load was heard, in development builds.
-    fn report_start(&mut self) {
-        let (Some((requested_at, arrived_at)), Some(output)) = (self.start_measure, &self.output)
-        else {
-            return;
-        };
-        let Some((sent_at, heard_at)) = output.first_sound() else {
-            return;
-        };
-        self.start_measure = None;
-        if cfg!(debug_assertions) {
-            eprintln!(
-                "Playback start: first sound sent {:.1} ms after the request \
-                 ({:.1} ms before it reached the engine), heard {:.1} ms later",
-                sent_at - requested_at,
-                arrived_at - requested_at,
-                heard_at - sent_at,
-            );
-        }
     }
 
     fn output(&mut self) -> Result<&mut Output, String> {
@@ -576,10 +537,4 @@ impl Engine {
     fn emit(&self, event: PlaybackEvent) {
         let _ = self.app.emit("playback:state", event);
     }
-}
-
-fn epoch_ms() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0.0, |since| since.as_secs_f64() * 1000.0)
 }

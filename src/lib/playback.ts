@@ -152,13 +152,6 @@ function transport() {
   for (const listener of transportListeners) listener();
 }
 
-// The time of the last key press or click, which is what a selection follows,
-// so that the engine can report how long playback takes to start.
-let lastInputAt = 0;
-for (const type of ["keydown", "pointerdown"]) {
-  document.addEventListener(type, () => (lastInputAt = Date.now()), true);
-}
-
 let loads = 0;
 
 export const engine = {
@@ -166,14 +159,11 @@ export const engine = {
   async load(filePath: string, version: string, autoplay: boolean) {
     const request = ++loads;
     update({ loaded: null, duration: null, error: null });
-    const now = Date.now();
-    const requestedAt = now - lastInputAt < 1000 ? lastInputAt : now;
     try {
       const loaded = await send<boolean>("playback_load", {
         filePath,
         version,
         autoplay,
-        requestedAt,
       });
       // A later selection may have replaced this one while it loaded.
       if (loaded && request === loads)

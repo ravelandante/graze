@@ -41,7 +41,7 @@ The engine decodes the first quarter second of the neighbouring recordings, from
 
 **Verification.** With Autoplay on, moving with `↑` and `↓` starts each recording within 20 ms of selection, measured from the selection to the first non-silent output frame.
 
-**Result.** Development builds log each start. Over 24 starts on macOS, the engine sent the first sound 3–12 ms after the load reached it, but the load reached it 18–45 ms after the key press, so starts took 21–54 ms in all, over the target. The first start after launch took 135 ms. The webview's share was React rendering the new selection before the effect that loaded it. After [Remove the media element](#remove-the-media-element) loads at the selection and sends engine commands at once, five starts took 3.5–9.9 ms, of which 1.3–2.3 ms passed before the load reached the engine.
+**Result.** Development builds logged each start while this was measured; the logging has since been removed. Over 24 starts on macOS, the engine sent the first sound 3–12 ms after the load reached it, but the load reached it 18–45 ms after the key press, so starts took 21–54 ms in all, over the target. The first start after launch took 135 ms. The webview's share was React rendering the new selection before the effect that loaded it. After [Remove the media element](#remove-the-media-element) loads at the selection and sends engine commands at once, five starts took 3.5–9.9 ms, of which 1.3–2.3 ms passed before the load reached the engine.
 
 ## Remove the media element
 
