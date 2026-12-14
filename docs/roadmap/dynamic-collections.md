@@ -5,7 +5,7 @@ Milestone in progress. Part of the [improvements](../improvements.md#dynamic-col
 A dynamic collection saves a view, meaning the search, column filters, and collection filters, as a live collection in the sidebar. The filter improvements come first because saved views depend on them.
 
 - [x] [Match each search word separately](#match-each-search-word-separately)
-- [ ] [Add relative dates](#add-relative-dates)
+- [x] [Add relative dates](#add-relative-dates)
 - [ ] [Pick tags, location, and mic from existing values](#pick-tags-location-and-mic-from-existing-values)
 - [ ] [Filter by loudness, peak, and cataloguing](#filter-by-loudness-peak-and-cataloguing)
 - [ ] [Label collection filters as any of](#label-collection-filters-as-any-of)

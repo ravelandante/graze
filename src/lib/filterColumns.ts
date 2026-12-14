@@ -20,6 +20,8 @@ export type FilterOperator =
   | "after"
   | "on_or_before"
   | "on_or_after"
+  | "in_the_last"
+  | "this_year"
   // unary (any type)
   | "is_empty"
   | "is_not_empty";
@@ -64,6 +66,8 @@ export const OPERATORS_BY_TYPE: Record<FilterType, OperatorDef[]> = {
     { id: "after", label: "after" },
     { id: "on_or_before", label: "on or before" },
     { id: "on_or_after", label: "on or after" },
+    { id: "in_the_last", label: "in the last" },
+    { id: "this_year", label: "this year", unary: true },
     { id: "is_empty", label: "is empty", unary: true },
     { id: "is_not_empty", label: "is not empty", unary: true },
   ],
@@ -183,16 +187,56 @@ export function maskDuration(input: string): string {
   return `${hh}:${pad(mm)}:${pad(ss)}`;
 }
 
+export type DateUnit = "days" | "weeks" | "months";
+
+export const DATE_UNITS: DateUnit[] = ["days", "weeks", "months"];
+
 export interface ColumnFilter {
   column: RecordingColumn;
   operator: FilterOperator;
   value: string;
   // The values for is_any_of, kept apart because any separator could appear in a value.
   values?: string[];
+  // The unit for in_the_last, whose value is a count of them.
+  unit?: DateUnit;
 }
 
+const UNARY_OPERATORS = new Set(
+  Object.values(OPERATORS_BY_TYPE)
+    .flat()
+    .filter((o) => o.unary)
+    .map((o) => o.id),
+);
+
 export function isUnary(op: FilterOperator): boolean {
-  return op === "is_empty" || op === "is_not_empty";
+  return UNARY_OPERATORS.has(op);
+}
+
+function parseCount(value: string): number | null {
+  return /^\d+$/.test(value.trim()) ? Number(value) : null;
+}
+
+function localDay(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+// The first day included by "in the last count unit", worked out from today
+// so that saved views move with the calendar.
+export function relativeDateStart(
+  count: number,
+  unit: DateUnit,
+  today = new Date(),
+): string {
+  const y = today.getFullYear();
+  const m = today.getMonth();
+  const d = today.getDate();
+  if (unit === "months") {
+    // Clamp so that a month before 31 March is the end of February, not 3 March.
+    const lastDay = new Date(y, m - count + 1, 0).getDate();
+    return localDay(new Date(y, m - count, Math.min(d, lastDay)));
+  }
+  return localDay(new Date(y, m, d - count * (unit === "weeks" ? 7 : 1)));
 }
 
 export function newFilter(column: RecordingColumn): ColumnFilter {
@@ -209,6 +253,7 @@ export function isFilterActive(f: ColumnFilter): boolean {
   if (isUnary(f.operator)) return true;
   if (f.operator === "is_any_of") return Boolean(f.values?.length);
   if (f.value.trim() === "") return false;
+  if (f.operator === "in_the_last") return parseCount(f.value) !== null;
   // An incomplete duration (e.g. "1:") shouldn't filter until it parses.
   if (getColumnConfig(f.column)?.type === "duration") {
     return parseDuration(f.value) !== null;
@@ -265,7 +310,9 @@ export function matchesFilter(r: Recording, f: ColumnFilter): boolean {
     case "before":
     case "after":
     case "on_or_before":
-    case "on_or_after": {
+    case "on_or_after":
+    case "in_the_last":
+    case "this_year": {
       if (isEmpty) return false;
       const day = String(raw).slice(0, 10);
       switch (f.operator) {
@@ -279,6 +326,14 @@ export function matchesFilter(r: Recording, f: ColumnFilter): boolean {
           return day <= f.value;
         case "on_or_after":
           return day >= f.value;
+        case "in_the_last": {
+          const count = parseCount(f.value);
+          return (
+            count === null || day >= relativeDateStart(count, f.unit ?? "days")
+          );
+        }
+        case "this_year":
+          return day.slice(0, 4) === String(new Date().getFullYear());
       }
     }
   }
@@ -296,6 +351,10 @@ export function describeFilter(f: ColumnFilter): string {
   if (f.operator === "is_any_of")
     return `${label} ${IS_ANY_OF.label} ${f.values?.join(", ") ?? "…"}`;
   if (f.value.trim() === "") return `${label} ${opLabel} …`;
+  if (f.operator === "in_the_last") {
+    const unit = f.unit ?? "days";
+    return `${label} ${opLabel} ${f.value} ${f.value === "1" ? unit.slice(0, -1) : unit}`;
+  }
 
   let displayValue: string = f.value;
   if (col?.type === "select") {

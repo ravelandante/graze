@@ -1,11 +1,13 @@
 import { Check } from "lucide-react";
 import {
+  DATE_UNITS,
   IS_ANY_OF,
   OPERATORS_BY_TYPE,
   getColumnConfig,
   isUnary,
   maskDuration,
   type ColumnFilter,
+  type DateUnit,
   type FilterOperator,
 } from "@lib/filterColumns";
 import { MenuSeparator } from "@components/common/menu";
@@ -28,13 +30,18 @@ export function FilterColumnView({
   const showValue = !isUnary(filter.operator);
 
   function setOperator(operator: FilterOperator) {
-    const { values, ...single } = filter;
+    const { values, unit, ...single } = filter;
+    const isInTheLast = operator === "in_the_last";
     // Leaving is any of keeps its first value, which the single input can show.
     const value = isAnyOf ? (values?.[0] ?? "") : filter.value;
+    // A count and a date can't stand in for each other.
+    const keepsValue =
+      !isUnary(operator) && isInTheLast === (filter.operator === "in_the_last");
     onChange({
       ...single,
       operator,
-      value: isUnary(operator) ? "" : value,
+      value: keepsValue ? value : "",
+      ...(isInTheLast && { unit: unit ?? "days" }),
     });
   }
 
@@ -88,6 +95,32 @@ export function FilterColumnView({
                   )}
                 </button>
               ))}
+            </div>
+          ) : filter.operator === "in_the_last" ? (
+            <div className="flex gap-1.5">
+              <input
+                aria-label={`${col.label} count`}
+                autoFocus
+                type="number"
+                min={1}
+                value={filter.value}
+                onChange={(e) => setValue(e.target.value)}
+                className="w-16 min-w-0 bg-zinc-900 border border-zinc-700 rounded text-sm text-zinc-200 tabular-nums px-1.5 py-1 focus:outline-none focus:ring-1 focus:ring-zinc-500 scheme-dark"
+              />
+              <select
+                aria-label={`${col.label} unit`}
+                value={filter.unit ?? "days"}
+                onChange={(e) =>
+                  onChange({ ...filter, unit: e.target.value as DateUnit })
+                }
+                className="flex-1 min-w-0 bg-zinc-900 border border-zinc-700 rounded text-sm text-zinc-200 px-1.5 py-1 focus:outline-none focus:ring-1 focus:ring-zinc-500"
+              >
+                {DATE_UNITS.map((unit) => (
+                  <option key={unit} value={unit}>
+                    {unit}
+                  </option>
+                ))}
+              </select>
             </div>
           ) : col.type === "duration" ? (
             <input
