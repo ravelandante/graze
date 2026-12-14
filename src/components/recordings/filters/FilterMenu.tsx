@@ -1,7 +1,7 @@
 import { ListFilterPlus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useStore } from "@store";
-import type { RecordingColumn } from "@types";
+import type { Recording, RecordingColumn } from "@types";
 import {
   describeFilter,
   isFilterActive,
@@ -18,7 +18,11 @@ type FilterView =
   | { kind: "collection" }
   | { kind: "column"; column: RecordingColumn };
 
-export function FilterMenu() {
+export function FilterMenu({
+  scopeRecordings,
+}: {
+  scopeRecordings: Recording[];
+}) {
   const collections = useStore((s) => s.collections);
   const filterCollectionIds = useStore((s) => s.filterCollectionIds);
   const setFilterCollectionIds = useStore((s) => s.setFilterCollectionIds);
@@ -192,7 +196,9 @@ export function FilterMenu() {
 
             {view.kind === "column" && (
               <FilterColumnView
+                key={view.column}
                 filter={draft ?? newFilter(view.column)}
+                scopeRecordings={scopeRecordings}
                 onBack={() => setView({ kind: "root" })}
                 onChange={commitDraft}
               />

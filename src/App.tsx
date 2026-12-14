@@ -133,18 +133,21 @@ export default function App() {
   const [isDetailCollapsed, setIsDetailCollapsed] = useState(false);
 
   const searchTerm = deferredSearchQuery.trim().toLowerCase();
+  const scopeRecordings = useMemo(
+    () =>
+      recordings.filter((r) =>
+        scope.kind === "collection"
+          ? r.status === "library" && memberships.get(scope.id)?.has(r.id)
+          : r.status === (scope.kind === "map" ? "library" : scope.kind),
+      ),
+    [recordings, memberships, scope],
+  );
   const visibleRecordings = useMemo(() => {
     const activeFilters = columnFilters.filter(isFilterActive);
     const collectionMembers = Array.from(filterCollectionIds, (id) =>
       memberships.get(id),
     );
-    return recordings.filter((r) => {
-      if (scope.kind === "collection") {
-        if (r.status !== "library" || !memberships.get(scope.id)?.has(r.id))
-          return false;
-      } else if (r.status !== (scope.kind === "map" ? "library" : scope.kind)) {
-        return false;
-      }
+    return scopeRecordings.filter((r) => {
       if (
         collectionMembers.length > 0 &&
         !collectionMembers.some((members) => members?.has(r.id))
@@ -156,9 +159,8 @@ export default function App() {
       return !searchTerm || matchesCatalogueSearch(r, searchTerm);
     });
   }, [
-    recordings,
+    scopeRecordings,
     memberships,
-    scope,
     filterCollectionIds,
     columnFilters,
     searchTerm,
@@ -299,6 +301,7 @@ export default function App() {
               </Suspense>
             ) : (
               <RecordingList
+                scopeRecordings={scopeRecordings}
                 visibleRecordings={visibleRecordings}
                 hasSearchQuery={searchTerm.length > 0}
                 onDisplayedIdsChange={handleDisplayedIdsChange}

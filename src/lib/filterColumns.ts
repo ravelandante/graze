@@ -8,6 +8,7 @@ export type FilterOperator =
   | "contains"
   | "is"
   | "is_any_of"
+  | "has_all_of"
   // number
   | "eq"
   | "gt"
@@ -33,8 +34,14 @@ export interface OperatorDef {
   unary?: boolean;
 }
 
-// Only the map applies this, since the menu has no way to enter several values.
+// Applied by picking existing values rather than from the operator list alone.
 export const IS_ANY_OF: OperatorDef = { id: "is_any_of", label: "is any of" };
+// Tags pick with all of, since a recording can carry several; other columns
+// hold one value, so all of two would match nothing.
+export const HAS_ALL_OF: OperatorDef = {
+  id: "has_all_of",
+  label: "has all of",
+};
 
 export const OPERATORS_BY_TYPE: Record<FilterType, OperatorDef[]> = {
   text: [
@@ -88,13 +95,33 @@ export interface FilterColumnConfig {
   type: FilterType;
   options?: SelectOption[];
   tableColumn: boolean;
+  /** Lists the values in use to pick from. */
+  pickOperator?: OperatorDef;
 }
 
 export const FILTER_COLUMNS: FilterColumnConfig[] = [
   { id: "title", label: "Title", type: "text", tableColumn: true },
-  { id: "tags", label: "Tags", type: "text", tableColumn: false },
-  { id: "location", label: "Location", type: "text", tableColumn: false },
-  { id: "mic", label: "Mic", type: "text", tableColumn: false },
+  {
+    id: "tags",
+    label: "Tags",
+    type: "text",
+    tableColumn: false,
+    pickOperator: HAS_ALL_OF,
+  },
+  {
+    id: "location",
+    label: "Location",
+    type: "text",
+    tableColumn: false,
+    pickOperator: IS_ANY_OF,
+  },
+  {
+    id: "mic",
+    label: "Mic",
+    type: "text",
+    tableColumn: false,
+    pickOperator: IS_ANY_OF,
+  },
   {
     id: "perspective",
     label: "Perspective",
@@ -212,6 +239,36 @@ export function isUnary(op: FilterOperator): boolean {
   return UNARY_OPERATORS.has(op);
 }
 
+export function isPickOperator(op: FilterOperator): boolean {
+  return op === "is_any_of" || op === "has_all_of";
+}
+
+export interface ValueCount {
+  value: string;
+  count: number;
+}
+
+// Values differing only in case are one value, as the filters match them.
+export function countValues(
+  recordings: Recording[],
+  column: RecordingColumn,
+): ValueCount[] {
+  const counts = new Map<string, ValueCount>();
+  for (const r of recordings) {
+    const raw = r[column];
+    const values = Array.isArray(raw) ? raw : raw ? [String(raw)] : [];
+    for (const value of new Set(values.map((v) => String(v)))) {
+      const key = value.toLowerCase();
+      const entry = counts.get(key);
+      if (entry) entry.count += 1;
+      else counts.set(key, { value, count: 1 });
+    }
+  }
+  return [...counts.values()].sort(
+    (a, b) => b.count - a.count || a.value.localeCompare(b.value),
+  );
+}
+
 function parseCount(value: string): number | null {
   return /^\d+$/.test(value.trim()) ? Number(value) : null;
 }
@@ -251,7 +308,7 @@ export function newFilter(column: RecordingColumn): ColumnFilter {
 /** filter narrows results only when it has a usable value or is unary */
 export function isFilterActive(f: ColumnFilter): boolean {
   if (isUnary(f.operator)) return true;
-  if (f.operator === "is_any_of") return Boolean(f.values?.length);
+  if (isPickOperator(f.operator)) return Boolean(f.values?.length);
   if (f.value.trim() === "") return false;
   if (f.operator === "in_the_last") return parseCount(f.value) !== null;
   // An incomplete duration (e.g. "1:") shouldn't filter until it parses.
@@ -291,6 +348,14 @@ export function matchesFilter(r: Recording, f: ColumnFilter): boolean {
     case "is_any_of": {
       const terms = new Set(f.values?.map((value) => value.toLowerCase()));
       return matchesText((value) => terms.has(value.toLowerCase()));
+    }
+    case "has_all_of": {
+      const have = new Set(
+        (Array.isArray(raw) ? raw : isEmpty ? [] : [raw]).map((value) =>
+          String(value).toLowerCase(),
+        ),
+      );
+      return (f.values ?? []).every((value) => have.has(value.toLowerCase()));
     }
 
     // number + duration
@@ -348,8 +413,11 @@ export function describeFilter(f: ColumnFilter): string {
     f.operator;
 
   if (isUnary(f.operator)) return `${label} ${opLabel}`;
-  if (f.operator === "is_any_of")
-    return `${label} ${IS_ANY_OF.label} ${f.values?.join(", ") ?? "…"}`;
+  if (isPickOperator(f.operator)) {
+    const pickLabel = (f.operator === "is_any_of" ? IS_ANY_OF : HAS_ALL_OF)
+      .label;
+    return `${label} ${pickLabel} ${f.values?.join(", ") ?? "…"}`;
+  }
   if (f.value.trim() === "") return `${label} ${opLabel} …`;
   if (f.operator === "in_the_last") {
     const unit = f.unit ?? "days";

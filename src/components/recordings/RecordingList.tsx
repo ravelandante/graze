@@ -12,6 +12,8 @@ import { FILTER_COLUMNS } from "@lib/filterColumns";
 import { useStore } from "@store";
 
 interface Props {
+  // Before filters, so the filter menu can list the values in use.
+  scopeRecordings: Recording[];
   visibleRecordings: Recording[];
   hasSearchQuery: boolean;
   onDisplayedIdsChange: (ids: number[]) => void;
@@ -23,6 +25,7 @@ const TABLE_COLUMNS = FILTER_COLUMNS.filter((c) => c.tableColumn).map((c) => ({
 }));
 
 export function RecordingList({
+  scopeRecordings,
   visibleRecordings,
   hasSearchQuery,
   onDisplayedIdsChange,
@@ -103,7 +106,7 @@ export function RecordingList({
         />
       </div>
       <div className="px-3 py-1.5 border-b border-zinc-800 flex items-center gap-1">
-        <FilterMenu />
+        <FilterMenu scopeRecordings={scopeRecordings} />
         <div className="ml-auto flex items-center gap-1">
           {isRejected && <EmptyRejectedButton />}
           {((isLibrary && hasAnyRecordings) ||

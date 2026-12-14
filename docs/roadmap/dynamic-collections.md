@@ -6,7 +6,7 @@ A dynamic collection saves a view, meaning the search, column filters, and colle
 
 - [x] [Match each search word separately](#match-each-search-word-separately)
 - [x] [Add relative dates](#add-relative-dates)
-- [ ] [Pick tags, location, and mic from existing values](#pick-tags-location-and-mic-from-existing-values)
+- [x] [Pick tags, location, and mic from existing values](#pick-tags-location-and-mic-from-existing-values)
 - [ ] [Filter by loudness, peak, and cataloguing](#filter-by-loudness-peak-and-cataloguing)
 - [ ] [Label collection filters as any of](#label-collection-filters-as-any-of)
 - [ ] [Save a view as a dynamic collection](#save-a-view-as-a-dynamic-collection)
