@@ -168,11 +168,11 @@ export default function MapView({
         setListedIds(new Set(leaves.map(({ properties }) => properties!.id)));
       } else {
         // Recordings at the same point stack, so every pin under the cursor is listed.
-        setListedIds(
-          features.length
-            ? new Set(features.map(({ properties }) => properties.id))
-            : null,
+        const ids = new Set<number>(
+          features.map(({ properties }) => properties.id),
         );
+        setListedIds(ids.size ? ids : null);
+        if (ids.size === 1) setSelectedRecordingId([...ids][0]);
       }
     }
     const pointer = () => (canvas.style.cursor = "pointer");
@@ -189,7 +189,7 @@ export default function MapView({
         map.off("mouseleave", layer, grab);
       }
     };
-  }, [map]);
+  }, [map, setSelectedRecordingId]);
 
   useEffect(() => {
     if (!listed) return;
