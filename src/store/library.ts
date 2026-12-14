@@ -32,6 +32,7 @@ import {
   updateRecordingStatuses,
   deleteRecordings,
   updateRecording,
+  setRecordingTitle,
   markCatalogueWritten,
   PEAK_FORMAT_PREFIX,
   type RecordingHash,
@@ -40,6 +41,7 @@ import {
 import { trimFile } from "@lib/audio";
 import { EMPTY_VIEW, currentView } from "@lib/dynamicCollections";
 import { loadOrganiseTemplate, loadSetting } from "@lib/settings";
+import { nextTitle } from "@lib/titles";
 import type { OrganiseResult, OrganiseTarget } from "@lib/organise";
 import {
   TRASH_NAME,
@@ -423,6 +425,48 @@ async function autoOrganiseRecordings(
       `Could not automatically organise the recordings. ${String(error)}`,
     );
   }
+}
+
+// For saves that change no field a title is made from, so only an empty Library title changes.
+async function saveAutomaticTitles(
+  store: StoreApi<AppState>,
+  ids: Iterable<number>,
+) {
+  const { recordings, titlePattern } = store.getState();
+  if (!titlePattern) return;
+  const targets = new Set(ids);
+  const titles = new Map<number, string | null>();
+  const failures: string[] = [];
+  for (const recording of recordings) {
+    if (!targets.has(recording.id)) continue;
+    const title = nextTitle(recording, recording, titlePattern);
+    if (title === recording.title) continue;
+    try {
+      await setRecordingTitle(recording.id, title);
+      titles.set(recording.id, title);
+    } catch (error) {
+      failures.push(`${recording.fileName}: ${String(error)}`);
+    }
+  }
+  if (titles.size) {
+    store.setState(({ recordings }) => ({
+      recordings: recordings.map((recording) =>
+        titles.has(recording.id)
+          ? {
+              ...recording,
+              title: titles.get(recording.id) ?? null,
+              catalogueDirty: true,
+            }
+          : recording,
+      ),
+    }));
+    scheduleCatalogueWrites(store);
+  }
+  if (failures.length)
+    flashStatus(
+      store,
+      `Could not save ${failures.length} automatic title(s). ${failures[0]}`,
+    );
 }
 
 function scheduleCatalogueWrites(store: StoreApi<AppState>) {
@@ -923,6 +967,13 @@ export const createLibrarySlice: StateCreator<
         flashStatus(store, `Could not update the recording. ${String(error)}`);
         return;
       }
+      // Before organising, so that the moved file is named after the title.
+      await saveAutomaticTitles(
+        store,
+        [...next]
+          .filter(([, { status }]) => status === "library")
+          .map(([id]) => id),
+      );
       if (decision === "keep") {
         await autoOrganiseRecordings(
           store,
@@ -1093,6 +1144,7 @@ export const createLibrarySlice: StateCreator<
         ),
       }));
       scheduleCatalogueWrites(store);
+      await saveAutomaticTitles(store, ids);
       return true;
     }),
 
@@ -1112,6 +1164,12 @@ export const createLibrarySlice: StateCreator<
             attached,
           },
         );
+        const changed = get()
+          .recordings.filter(
+            ({ id, tags }) =>
+              tagsById[id] && tags.length !== tagsById[id].length,
+          )
+          .map(({ id }) => id);
         set(({ recordings }) => ({
           recordings: recordings.map((recording) =>
             tagsById[recording.id]
@@ -1126,6 +1184,7 @@ export const createLibrarySlice: StateCreator<
           ),
         }));
         scheduleCatalogueWrites(store);
+        await saveAutomaticTitles(store, changed);
         return true;
       } catch (error) {
         flashStatus(store, `Could not update tags. ${String(error)}`);
@@ -1143,6 +1202,7 @@ export const createLibrarySlice: StateCreator<
         keyof RecordingDetails,
         string | null,
       ][];
+      const { titlePattern } = get();
       const saved = new Map<number, RecordingDetails>();
       const organiseTargets: OrganiseTarget[] = [];
       const failures: string[] = [];
@@ -1152,6 +1212,11 @@ export const createLibrarySlice: StateCreator<
           continue;
         const { id, title, notes, location, mic, perspective } = recording;
         const fields = { title, notes, location, mic, perspective, ...updates };
+        fields.title = nextTitle(
+          recording,
+          { ...recording, ...fields },
+          titlePattern,
+        );
         try {
           await updateRecording(id, fields);
           saved.set(id, fields);

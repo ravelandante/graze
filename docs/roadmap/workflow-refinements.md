@@ -6,7 +6,7 @@ Changes found by running a real recording workflow through Graze.
 
 - [x] [Type coordinates to pin](#type-coordinates-to-pin)
 - [x] [Add the title pattern](#add-the-title-pattern)
-- [ ] [Save automatic titles](#save-automatic-titles)
+- [x] [Save automatic titles](#save-automatic-titles)
 - [ ] [Retitle on pattern change](#retitle-on-pattern-change)
 - [ ] [Fill empty titles](#fill-empty-titles)
 - [ ] [Derive places from pins](#derive-places-from-pins)

@@ -123,3 +123,26 @@ function trimSeparators(text: string, side: "start" | "end"): string {
   }
   return chars.join("");
 }
+
+type Titled = TitleFields & Pick<Recording, "title" | "status">;
+
+// A title is automatic while it is empty in the Library or still equals what the pattern made from
+// the fields before the edit, so a typed title is never overwritten. Untitled Inbox recordings
+// stay untitled until they are kept.
+export function nextTitle(
+  before: Titled,
+  after: Titled,
+  pattern: string | null,
+): string | null {
+  if (!pattern) return after.title;
+  if (!after.title?.trim())
+    return after.status === "library"
+      ? (renderTitle(pattern, after) ?? after.title)
+      : after.title;
+  if (
+    after.title === before.title &&
+    before.title === renderTitle(pattern, before)
+  )
+    return renderTitle(pattern, after);
+  return after.title;
+}

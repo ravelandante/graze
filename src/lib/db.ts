@@ -155,6 +155,17 @@ export async function updateRecording(
   );
 }
 
+export async function setRecordingTitle(
+  id: number,
+  title: string | null,
+): Promise<void> {
+  const d = await getDb();
+  await d.execute(
+    "UPDATE recordings SET title = ?, catalogue_dirty = 1 WHERE id = ?",
+    [title, id],
+  );
+}
+
 export async function setRecordingsPoint(
   ids: number[],
   point: Point | null,
