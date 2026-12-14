@@ -186,7 +186,7 @@ export function FilterColumnView({
                     ? "date"
                     : "text"
               }
-              min={col.type === "number" ? 0 : undefined}
+              min={col.type === "number" && !col.signed ? 0 : undefined}
               value={filter.value}
               onChange={(e) => setValue(e.target.value)}
               placeholder={col.type === "text" ? "Value…" : undefined}

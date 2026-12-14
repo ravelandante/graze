@@ -1,5 +1,4 @@
-import type { RecordingColumn } from "@types";
-import { FILTER_COLUMNS } from "@lib/filterColumns";
+import { FILTER_COLUMNS, type FilterColumn } from "@lib/filterColumns";
 import { MenuSeparator } from "@components/common/menu";
 import { FilterRootRow } from "./FilterRootRow";
 
@@ -11,11 +10,11 @@ export function FilterRootView({
   onPickColumn,
   onClearAll,
 }: {
-  filteredColumns: Set<RecordingColumn>;
+  filteredColumns: Set<FilterColumn>;
   collectionActive: boolean;
   hasAnyFilter: boolean;
   onPickCollection: () => void;
-  onPickColumn: (column: RecordingColumn) => void;
+  onPickColumn: (column: FilterColumn) => void;
   onClearAll: () => void;
 }) {
   return (

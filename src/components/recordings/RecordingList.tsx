@@ -2,7 +2,11 @@ import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { ColumnVisibilityMenu } from "./ColumnVisibilityMenu";
 import { FilterMenu } from "./filters/FilterMenu";
-import type { Recording, RecordingColumnVisibility } from "@types";
+import type {
+  Recording,
+  RecordingColumn,
+  RecordingColumnVisibility,
+} from "@types";
 import { RecordingTableView } from "./RecordingTableView";
 import { ImportDialog } from "./ImportDialog";
 import { EmptyRejectedButton } from "./EmptyRejectedButton";
@@ -20,7 +24,8 @@ interface Props {
 }
 
 const TABLE_COLUMNS = FILTER_COLUMNS.filter((c) => c.tableColumn).map((c) => ({
-  id: c.id,
+  // Table columns are always recording fields.
+  id: c.id as RecordingColumn,
   label: c.label,
 }));
 

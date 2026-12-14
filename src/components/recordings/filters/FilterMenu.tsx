@@ -1,12 +1,14 @@
 import { ListFilterPlus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useStore } from "@store";
-import type { Recording, RecordingColumn } from "@types";
+import type { Recording } from "@types";
 import {
   describeFilter,
   isFilterActive,
+  getColumnConfig,
   newFilter,
   type ColumnFilter,
+  type FilterColumn,
 } from "@lib/filterColumns";
 import { MENU_PANEL } from "@components/common/menu";
 import { FilterRootView } from "./FilterRootView";
@@ -16,7 +18,7 @@ import { FilterColumnView } from "./FilterColumnView";
 type FilterView =
   | { kind: "root" }
   | { kind: "collection" }
-  | { kind: "column"; column: RecordingColumn };
+  | { kind: "column"; column: FilterColumn };
 
 export function FilterMenu({
   scopeRecordings,
@@ -78,7 +80,7 @@ export function FilterMenu({
     setFilterCollectionIds(next);
   }
 
-  function getFilter(column: RecordingColumn) {
+  function getFilter(column: FilterColumn) {
     return columnFilters.find((f) => f.column === column);
   }
 
@@ -96,17 +98,24 @@ export function FilterMenu({
     }
   }
 
-  function removeFilter(column: RecordingColumn) {
+  function removeFilter(column: FilterColumn) {
     setColumnFilters(columnFilters.filter((f) => f.column !== column));
     if (view.kind === "column" && view.column === column) handleClose();
   }
 
-  function openColumn(column: RecordingColumn) {
+  function openColumn(column: FilterColumn) {
+    // A flag has nothing to edit, so picking it toggles it.
+    if (getColumnConfig(column)?.type === "flag") {
+      if (getFilter(column)) removeFilter(column);
+      else setColumnFilters([...columnFilters, newFilter(column)]);
+      return;
+    }
     setDraft(getFilter(column) ?? newFilter(column));
     setView({ kind: "column", column });
   }
 
-  function editChip(column: RecordingColumn) {
+  function editChip(column: FilterColumn) {
+    if (getColumnConfig(column)?.type === "flag") return;
     setOpen(true);
     setDraft(getFilter(column) ?? newFilter(column));
     setView({ kind: "column", column });

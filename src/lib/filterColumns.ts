@@ -1,7 +1,11 @@
 import type { Recording, RecordingColumn } from "@types";
 import { PERSPECTIVE_OPTIONS } from "./catalogue";
 
-export type FilterType = "text" | "number" | "duration" | "date" | "select";
+export type FilterType =
+  "text" | "number" | "duration" | "date" | "select" | "flag";
+
+// Filters can also cover a property worked out from several fields.
+export type FilterColumn = RecordingColumn | "needsCataloguing";
 
 export type FilterOperator =
   // text + select
@@ -23,6 +27,8 @@ export type FilterOperator =
   | "on_or_after"
   | "in_the_last"
   | "this_year"
+  // flag
+  | "is_set"
   // unary (any type)
   | "is_empty"
   | "is_not_empty";
@@ -82,6 +88,7 @@ export const OPERATORS_BY_TYPE: Record<FilterType, OperatorDef[]> = {
     { id: "is", label: "is" },
     { id: "is_empty", label: "is empty", unary: true },
   ],
+  flag: [{ id: "is_set", label: "", unary: true }],
 };
 
 export interface SelectOption {
@@ -90,11 +97,15 @@ export interface SelectOption {
 }
 
 export interface FilterColumnConfig {
-  id: RecordingColumn;
+  id: FilterColumn;
   label: string;
   type: FilterType;
   options?: SelectOption[];
   tableColumn: boolean;
+  /** Works out the value when it isn't the recording field of the same id. */
+  read?: (r: Recording) => unknown;
+  /** Allows numbers below zero, as levels in decibels are. */
+  signed?: boolean;
   /** Lists the values in use to pick from. */
   pickOperator?: OperatorDef;
 }
@@ -163,10 +174,38 @@ export const FILTER_COLUMNS: FilterColumnConfig[] = [
     ],
     tableColumn: false,
   },
+  {
+    id: "loudnessLufs",
+    label: "Loudness (LUFS)",
+    type: "number",
+    tableColumn: false,
+    signed: true,
+  },
+  {
+    id: "samplePeak",
+    label: "Peak (dBFS)",
+    type: "number",
+    tableColumn: false,
+    signed: true,
+    // Stored as linear amplitude. Rounding keeps a full-scale peak from
+    // missing "≥ 0" through float error.
+    read: ({ samplePeak }) =>
+      samplePeak == null
+        ? null
+        : Math.round(20 * Math.log10(samplePeak) * 100) / 100,
+  },
+  {
+    id: "needsCataloguing",
+    label: "Needs cataloguing",
+    type: "flag",
+    tableColumn: false,
+    read: ({ title, tags, location }) =>
+      !title && tags.length === 0 && !location,
+  },
 ];
 
 export function getColumnConfig(
-  column: RecordingColumn,
+  column: FilterColumn,
 ): FilterColumnConfig | undefined {
   return FILTER_COLUMNS.find((c) => c.id === column);
 }
@@ -219,7 +258,7 @@ export type DateUnit = "days" | "weeks" | "months";
 export const DATE_UNITS: DateUnit[] = ["days", "weeks", "months"];
 
 export interface ColumnFilter {
-  column: RecordingColumn;
+  column: FilterColumn;
   operator: FilterOperator;
   value: string;
   // The values for is_any_of, kept apart because any separator could appear in a value.
@@ -249,13 +288,18 @@ export interface ValueCount {
 }
 
 // Values differing only in case are one value, as the filters match them.
+function readColumn(r: Recording, column: FilterColumn): unknown {
+  const read = getColumnConfig(column)?.read;
+  return read ? read(r) : r[column as RecordingColumn];
+}
+
 export function countValues(
   recordings: Recording[],
-  column: RecordingColumn,
+  column: FilterColumn,
 ): ValueCount[] {
   const counts = new Map<string, ValueCount>();
   for (const r of recordings) {
-    const raw = r[column];
+    const raw = readColumn(r, column);
     const values = Array.isArray(raw) ? raw : raw ? [String(raw)] : [];
     for (const value of new Set(values.map((v) => String(v)))) {
       const key = value.toLowerCase();
@@ -296,7 +340,7 @@ export function relativeDateStart(
   return localDay(new Date(y, m, d - count * (unit === "weeks" ? 7 : 1)));
 }
 
-export function newFilter(column: RecordingColumn): ColumnFilter {
+export function newFilter(column: FilterColumn): ColumnFilter {
   const col = getColumnConfig(column)!;
   return {
     column,
@@ -319,7 +363,7 @@ export function isFilterActive(f: ColumnFilter): boolean {
 }
 
 export function matchesFilter(r: Recording, f: ColumnFilter): boolean {
-  const raw = r[f.column];
+  const raw = readColumn(r, f.column);
   const isEmpty =
     raw == null || raw === "" || (Array.isArray(raw) && raw.length === 0);
   const term = f.value.toLowerCase();
@@ -339,6 +383,8 @@ export function matchesFilter(r: Recording, f: ColumnFilter): boolean {
       return isEmpty;
     case "is_not_empty":
       return !isEmpty;
+    case "is_set":
+      return raw === true;
 
     // text + select
     case "contains":
@@ -412,6 +458,7 @@ export function describeFilter(f: ColumnFilter): string {
       OPERATORS_BY_TYPE[col.type].find((o) => o.id === f.operator)?.label) ??
     f.operator;
 
+  if (col?.type === "flag") return label;
   if (isUnary(f.operator)) return `${label} ${opLabel}`;
   if (isPickOperator(f.operator)) {
     const pickLabel = (f.operator === "is_any_of" ? IS_ANY_OF : HAS_ALL_OF)
