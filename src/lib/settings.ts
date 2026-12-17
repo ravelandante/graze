@@ -17,6 +17,7 @@ type SettingMap = {
   autoTitles: boolean;
   autoOrganise: boolean;
   detailedMaps: boolean;
+  pinOpen: boolean;
 };
 
 export function loadImportDestination(): string {
