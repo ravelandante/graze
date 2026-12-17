@@ -3,7 +3,7 @@
 Milestone in progress. Follow-up to the [audit roadmap](../roadmap.md#playback-browsing-and-ui-reliability).
 
 - [x] [Bind playback to the selected recording](#bind-playback-to-the-selected-recording)
-- [ ] [Keep browsing available when the map fails](#keep-browsing-available-when-the-map-fails)
+- [x] [Keep browsing available when the map fails](#keep-browsing-available-when-the-map-fails)
 - [ ] [Preserve unsaved catalogue edits](#preserve-unsaved-catalogue-edits)
 - [ ] [Reconcile selection when the view changes](#reconcile-selection-when-the-view-changes)
 - [ ] [Keep keyboard focus with the active control](#keep-keyboard-focus-with-the-active-control)
@@ -26,6 +26,8 @@ A WebGL2 initialization error in the detail panel can clear the entire app on re
 Initialize the detail map only when the Pin section is open and can display a map. Catch initialization failures and display an inline fallback in both the detail panel and the Map view. Keep the detail panel's place search and coordinate entry available through the fallback. Use a map-local error boundary for failures while loading or rendering the map component.
 
 **Verification.** With WebGL2 disabled, select a recording, edit and save its metadata, and play it. Open the Pin section and the Map view and check that each shows the fallback. Pin a recording by entering coordinates. With WebGL2 available, confirm that a collapsed Pin section defers initialization and that reopening it and navigating between recordings still works.
+
+**Result.** Chromium with mocked Tauri IPC verified both fallbacks with WebGL2 disabled, a rejected basemap request, and rejected map component imports. Metadata save, playback, place search, and coordinate pinning still worked. With WebGL2 enabled and Graze's basemap assets, a collapsed Pin section and a mixed-point selection deferred initialization. Opening and reopening Pin worked, and switching between recordings with Pin open updated the marker. Frontend tests, lint, and the production build passed.
 
 ## Preserve unsaved catalogue edits
 

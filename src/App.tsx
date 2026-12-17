@@ -24,6 +24,7 @@ import { neighbourIds } from "./lib/neighbours";
 import { engine } from "./lib/playback";
 import { loadSetting } from "./lib/settings";
 import { CollectionSidebar } from "@components/collections/CollectionSidebar";
+import { MapBoundary, MapUnavailable } from "@components/map/MapBoundary";
 import { RecordingList } from "@components/recordings/RecordingList";
 import { RecordingDetail } from "@components/recordings/RecordingDetail";
 import { Playbar } from "@components/player/Playbar";
@@ -36,6 +37,18 @@ import { useTrimAudition } from "./hooks/useTrimAudition";
 
 // MapLibre is large, so it loads only when the map is first opened.
 const MapView = lazy(() => import("@components/map/MapView"));
+
+function MapViewUnavailable({
+  onDisplayedIdsChange,
+}: {
+  onDisplayedIdsChange: (ids: number[]) => void;
+}) {
+  useEffect(() => {
+    onDisplayedIdsChange([]);
+  }, [onDisplayedIdsChange]);
+
+  return <MapUnavailable hint="Open Library to browse recordings." />;
+}
 
 export default function App() {
   const recordings = useStore((s) => s.recordings);
@@ -296,9 +309,17 @@ export default function App() {
             className="flex flex-col"
           >
             {isMap ? (
-              <Suspense>
-                <MapView onDisplayedIdsChange={handleDisplayedIdsChange} />
-              </Suspense>
+              <MapBoundary
+                fallback={
+                  <MapViewUnavailable
+                    onDisplayedIdsChange={handleDisplayedIdsChange}
+                  />
+                }
+              >
+                <Suspense>
+                  <MapView onDisplayedIdsChange={handleDisplayedIdsChange} />
+                </Suspense>
+              </MapBoundary>
             ) : (
               <RecordingList
                 scopeRecordings={scopeRecordings}

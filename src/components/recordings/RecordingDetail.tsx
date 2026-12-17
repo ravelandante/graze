@@ -1,24 +1,14 @@
-import {
-  type FormEvent,
-  type Ref,
-  Suspense,
-  lazy,
-  useId,
-  useMemo,
-  useState,
-} from "react";
+import { type FormEvent, type Ref, useId, useMemo, useState } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useStore } from "@store";
 import { Modal } from "@components/common/Modal";
+import LocationPin from "@components/map/LocationPin";
 import { PERSPECTIVE_OPTIONS } from "@lib/catalogue";
 import { renderTitle } from "@lib/titles";
 import type { Recording, RecordingDetails } from "@types";
 import { CatalogueTextField } from "./CatalogueTextField";
 import { RecordingCollections } from "./RecordingCollections";
 import { RecordingTags } from "./RecordingTags";
-
-// MapLibre is large, so it loads only when a recording is first selected.
-const LocationPin = lazy(() => import("@components/map/LocationPin"));
 
 const fieldClass =
   "w-full bg-zinc-800 text-sm text-white px-3 py-2 rounded focus:outline-none focus:ring-1 focus:ring-zinc-500";
@@ -96,9 +86,7 @@ export function RecordingDetail({
         selection={selection}
         tagInputRef={tagInputRef}
       />
-      <Suspense>
-        <LocationPin selection={selection} />
-      </Suspense>
+      <LocationPin selection={selection} />
     </div>
   );
 }

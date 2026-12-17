@@ -1,22 +1,16 @@
-import { useEffect, useRef, useState } from "react";
-import { Marker, type MapMouseEvent } from "maplibre-gl";
+import { lazy, Suspense, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { useStore } from "@store";
-import { useBasemap } from "@hooks/useBasemap";
-import {
-  formatPoint,
-  recordingPlaces,
-  recordingPoint,
-  roundPoint,
-} from "@lib/locations";
+import { formatPoint, recordingPlaces, recordingPoint } from "@lib/locations";
 import { loadSetting, saveSetting } from "@lib/settings";
 import type { PinTarget, Point, Recording } from "@types";
+import { MapBoundary, MapUnavailable } from "./MapBoundary";
 import { PlaceSearch } from "./PlaceSearch";
 import { PlacesEditor } from "./PlacesEditor";
 
-type Target = "location" | "recordings";
+const LocationPinMap = lazy(() => import("./LocationPinMap"));
 
-const PIN = "#fbbf24";
+type Target = "location" | "recordings";
 
 function samePoint(a: Point | null, b: Point | null) {
   return a?.latitude === b?.latitude && a?.longitude === b?.longitude;
@@ -26,19 +20,12 @@ export default function LocationPin({ selection }: { selection: Recording[] }) {
   const locationPins = useStore((s) => s.locationPins);
   const pinLocation = useStore((s) => s.pinLocation);
   const setRecordingsPoint = useStore((s) => s.setRecordingsPoint);
-  const container = useRef<HTMLDivElement>(null);
-  const map = useBasemap(container);
   const [open, setOpen] = useState(() => loadSetting("pinOpen", true));
 
   function toggleOpen() {
     saveSetting("pinOpen", !open);
     setOpen(!open);
   }
-
-  // MapLibre only fits its canvas to the container when told to, and it was hidden.
-  useEffect(() => {
-    if (open) map?.resize();
-  }, [map, open]);
 
   const ids = selection.map(({ id }) => id);
   const key = ids.join(",");
@@ -67,45 +54,6 @@ export default function LocationPin({ selection }: { selection: Recording[] }) {
     else await setRecordingsPoint(ids, next);
   }
 
-  // Read by map handlers, which are registered once per map.
-  const latest = useRef(save);
-  latest.current = save;
-
-  useEffect(() => {
-    if (!map) return;
-    const place = (event: MapMouseEvent) =>
-      void latest.current(roundPoint(event.lngLat.wrap()));
-    map.on("click", place);
-    return () => {
-      map.off("click", place);
-    };
-  }, [map]);
-
-  const marker = useRef<Marker | null>(null);
-  useEffect(() => {
-    if (!map) return;
-    if (!point) {
-      marker.current?.remove();
-      marker.current = null;
-      return;
-    }
-    const lngLat: [number, number] = [point.longitude, point.latitude];
-    if (!marker.current) {
-      marker.current = new Marker({ draggable: true, color: PIN, scale: 0.7 })
-        .setLngLat(lngLat)
-        .addTo(map);
-      marker.current.on(
-        "dragend",
-        () =>
-          void latest.current(roundPoint(marker.current!.getLngLat().wrap())),
-      );
-    } else {
-      marker.current.setLngLat(lngLat);
-    }
-    if (!map.getBounds().contains(lngLat))
-      map.jumpTo({ center: lngLat, zoom: Math.max(map.getZoom(), 5) });
-  }, [map, point]);
-
   const mixed = point === undefined;
   const places = point ? recordingPlaces(selection[0]) : null;
   // Corrections go to wherever the shown places come from.
@@ -130,7 +78,6 @@ export default function LocationPin({ selection }: { selection: Recording[] }) {
           .filter(Boolean)
           .join(" · ");
 
-  // The map stays mounted while hidden, so it is not rebuilt between selections.
   return (
     <section className="flex flex-col gap-2 border-t border-zinc-800 px-6 py-3">
       <div className="flex items-center gap-2">
@@ -197,12 +144,22 @@ export default function LocationPin({ selection }: { selection: Recording[] }) {
             clearOnPick
           />
         )}
-        <div
-          className={`h-40 overflow-hidden rounded ${mixed ? "hidden" : ""}`}
-        >
-          {/* Sized rather than positioned, because MapLibre's unlayered stylesheet makes it relative. */}
-          <div ref={container} className="h-full w-full" />
-        </div>
+        {open && !mixed && (
+          <MapBoundary
+            fallback={
+              <div className="h-40">
+                <MapUnavailable hint="Search for a place or enter coordinates above." />
+              </div>
+            }
+          >
+            <Suspense fallback={<div className="h-40" />}>
+              <LocationPinMap
+                point={point}
+                onPick={(next) => void save(next)}
+              />
+            </Suspense>
+          </MapBoundary>
+        )}
         {places && (
           <PlacesEditor key={key} places={places} target={placesTarget} />
         )}
@@ -210,9 +167,6 @@ export default function LocationPin({ selection }: { selection: Recording[] }) {
           className={`flex items-center gap-2 text-xs text-zinc-500 ${mixed ? "hidden" : ""}`}
         >
           <span className="flex-1">
-            {point
-              ? "Click the map or drag the pin to move it."
-              : "Click the map to place a pin."}
             {point && (
               <span className="block select-text tabular-nums text-zinc-400">
                 {formatPoint(point)}
