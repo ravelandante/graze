@@ -18,8 +18,7 @@ import {
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useStore } from "./store";
 import { registerWatcherListener } from "./lib/watcher";
-import { isFilterActive, matchesFilter } from "./lib/filterColumns";
-import { matchesCatalogueSearch } from "./lib/catalogue";
+import { filterRecordings, recordingsInScope } from "./lib/recordingViews";
 import { shortcutsBlocked } from "./lib/shortcuts";
 import { neighbourIds } from "./lib/neighbours";
 import { engine } from "./lib/playback";
@@ -142,42 +141,27 @@ export default function App() {
   });
   const [isDetailCollapsed, setIsDetailCollapsed] = useState(false);
 
-  const searchTerm = deferredSearchQuery.trim().toLowerCase();
   const scopeRecordings = useMemo(
-    () =>
-      recordings.filter((r) =>
-        scope.kind === "collection"
-          ? r.status === "library" && memberships.get(scope.id)?.has(r.id)
-          : r.status ===
-            (scope.kind === "map" || scope.kind === "dynamic"
-              ? "library"
-              : scope.kind),
-      ),
+    () => recordingsInScope(recordings, scope, memberships),
     [recordings, memberships, scope],
   );
-  const visibleRecordings = useMemo(() => {
-    const activeFilters = columnFilters.filter(isFilterActive);
-    const collectionMembers = Array.from(filterCollectionIds, (id) =>
-      memberships.get(id),
-    );
-    return scopeRecordings.filter((r) => {
-      if (
-        collectionMembers.length > 0 &&
-        !collectionMembers.some((members) => members?.has(r.id))
-      )
-        return false;
-      for (const f of activeFilters) {
-        if (!matchesFilter(r, f)) return false;
-      }
-      return !searchTerm || matchesCatalogueSearch(r, searchTerm);
-    });
-  }, [
-    scopeRecordings,
-    memberships,
-    filterCollectionIds,
-    columnFilters,
-    searchTerm,
-  ]);
+  const visibleRecordings = useMemo(
+    () =>
+      filterRecordings(
+        scopeRecordings,
+        memberships,
+        filterCollectionIds,
+        columnFilters,
+        deferredSearchQuery,
+      ),
+    [
+      scopeRecordings,
+      memberships,
+      filterCollectionIds,
+      columnFilters,
+      deferredSearchQuery,
+    ],
+  );
 
   const {
     selected: playingRecording,
@@ -316,7 +300,7 @@ export default function App() {
               <RecordingList
                 scopeRecordings={scopeRecordings}
                 visibleRecordings={visibleRecordings}
-                hasSearchQuery={searchTerm.length > 0}
+                hasSearchQuery={deferredSearchQuery.trim().length > 0}
                 onDisplayedIdsChange={handleDisplayedIdsChange}
               />
             )}
