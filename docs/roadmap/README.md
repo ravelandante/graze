@@ -27,7 +27,7 @@ The [improvements plan](../improvements.md) describes the decisions, parked idea
 | [Waveform loading](waveform-loading.md) | Complete |
 | [Native playback](native-playback.md) | Complete |
 | [Dynamic collections](dynamic-collections.md) | In progress |
-| [Windows](windows.md) | Not started |
+| [Windows](windows.md) | In progress |
 | [Map](map.md) | Complete |
 | [Drift](drift.md) | Not started |
 | [Sound detection](sound-detection.md) | Not started |

@@ -1,0 +1,168 @@
+name: Draft release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: App version without the v prefix (for example, 0.1.0)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: draft-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  BASEMAP_RELEASE: basemap-20261213
+  NODE_VERSION: '22'
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Check release version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          node --input-type=module <<'JS'
+          import { execFileSync } from 'node:child_process';
+          import { readFileSync } from 'node:fs';
+
+          const version = process.env.VERSION;
+          if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
+            throw new Error('Use a version in major.minor.patch format, such as 0.1.0.');
+          }
+
+          const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
+          const lockfile = readJson('package-lock.json');
+          const cargo = JSON.parse(execFileSync('cargo', [
+            'metadata', '--no-deps', '--locked', '--format-version', '1',
+            '--manifest-path', 'src-tauri/Cargo.toml',
+          ], { encoding: 'utf8' }));
+          const manifestVersions = {
+            'package.json': readJson('package.json').version,
+            'package-lock.json': lockfile.version,
+            'package-lock.json root package': lockfile.packages[''].version,
+            'src-tauri/tauri.conf.json': readJson('src-tauri/tauri.conf.json').version,
+            'src-tauri/Cargo.toml': cargo.packages.find((pkg) => pkg.name === 'graze')?.version,
+          };
+          for (const [manifest, actual] of Object.entries(manifestVersions)) {
+            if (actual !== version) {
+              throw new Error(`${manifest} has version ${actual}, expected ${version}.`);
+            }
+          }
+          JS
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+
+  installers:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            platform: macos
+            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
+            target: universal-apple-darwin
+            bundle: dmg
+            installer: dmg/*.dmg
+          - os: windows-2025
+            platform: windows
+            rust-targets: x86_64-pc-windows-msvc
+            target: x86_64-pc-windows-msvc
+            bundle: nsis
+            installer: nsis/*-setup.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-targets }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: ${{ matrix.target }}
+
+      - name: Download basemap
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release download "$BASEMAP_RELEASE" --pattern world.pmtiles --dir src-tauri/resources
+
+      - run: npm ci
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+
+      - name: Build installer
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          BUNDLE: ${{ matrix.bundle }}
+        run: npm run tauri build -- --target "$TARGET" --bundles "$BUNDLE" -- --locked
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: graze-release-${{ matrix.platform }}
+          path: src-tauri/target/${{ matrix.target }}/release/bundle/${{ matrix.installer }}
+          if-no-files-found: error
+          overwrite: true
+
+  draft:
+    needs: installers
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: graze-release-*
+          path: installers
+
+      - name: Create draft release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          shopt -s nullglob
+          macos=(installers/graze-release-macos/*.dmg)
+          windows=(installers/graze-release-windows/*-setup.exe)
+          if [[ ${#macos[@]} -ne 1 || ${#windows[@]} -ne 1 || ! -s ${macos[0]} || ! -s ${windows[0]} ]]; then
+            echo 'Expected one nonempty macOS DMG and one nonempty Windows setup executable.' >&2
+            exit 1
+          fi
+
+          tag="v$VERSION"
+          refs=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$tag" --jq '.[].ref')
+          releases=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq "refs/tags/$tag" <<< "$refs" || grep -Fxq "$tag" <<< "$releases"; then
+            echo "A Git tag or GitHub Release already exists for $tag." >&2
+            exit 1
+          fi
+
+          gh release create "$tag" "${macos[0]}" "${windows[0]}" \
+            --draft --target "$GITHUB_SHA" --title "Graze $tag" \
+            --notes "Unsigned installers from commit $GITHUB_SHA for release verification." \
+            --generate-notes

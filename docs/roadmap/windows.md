@@ -1,6 +1,6 @@
 # Windows
 
-Milestone not started. Part of the [improvements](../improvements.md#windows).
+Milestone in progress. Part of the [improvements](../improvements.md#windows).
 
 Graze ships on Windows alongside macOS. Testing uses a separate Windows PC; there is no CI on every push. [Windows bring-up](windows-bring-up.md) adds its findings here as steps.
 
@@ -25,8 +25,14 @@ Run the verification of each completed milestone on the Windows PC, including na
 
 ## Build releases on demand
 
-A GitHub Actions workflow, started manually, builds the macOS and Windows installers and attaches them to a draft release. Code signing for each platform is decided here.
+- [x] Add a manual workflow that checks the release version and builds both installers before creating a draft GitHub Release.
+- [ ] Configure macOS signing and notarization and decide how to sign the Windows installer.
+- [ ] Run the workflow on GitHub and verify both installers on clean machines or VMs before publishing.
 
-The **Build** workflow in `.github/workflows/build.yml` is the starting point. It builds unsigned Windows, macOS, and Linux bundles as workflow artifacts for testing, optionally runs the Rust tests on each platform, and takes `world.pmtiles` from the `basemap-20261213` release because the basemap is not in git.
+Once [Draft release](../../.github/workflows/release.yml) is on the default branch, run it from GitHub Actions with the app version, for example `0.1.0`. When bumping the version, update `package.json`, `package-lock.json`, `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml`, and `src-tauri/Cargo.lock` together. The workflow checks the version, runs frontend lint and tests and Rust tests on both platforms, then builds the universal macOS DMG and the Windows x64 NSIS setup executable. It attaches both to the draft `v<version>` release for the exact commit selected when running the workflow.
 
-**Verification.** One run produces a macOS bundle and a Windows installer, and both install and launch on a clean machine or VM.
+If a release asset upload fails, use the run's installer artifacts to complete the existing draft after checking its target commit, or remove the incomplete draft before rerunning. The workflow rejects an existing release or Git tag for that version.
+
+The current installers lack distribution signatures. Review the notes and both assets before manually publishing a release. The separate [Build workflow](../../.github/workflows/build.yml) supplies workflow artifacts for testing on Windows, macOS, and Linux.
+
+**Verification.** Install and launch both bundles on clean machines or VMs. Import and play a recording, open the bundled map, and check conversion, trimming, and probing with the [required audio tools](../windows-setup.md).
