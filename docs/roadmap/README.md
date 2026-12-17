@@ -33,6 +33,7 @@ The [improvements plan](../improvements.md) describes the decisions, parked idea
 | [Sound detection](sound-detection.md) | Not started |
 | [Playback extras](playback-extras.md) | In progress |
 | [Workflow refinements](workflow-refinements.md) | Complete |
+| [Frontend tests](frontend-tests.md) | In progress |
 
 ## Audit
 

@@ -1,0 +1,48 @@
+import type { Recording } from "@types";
+
+export function recording(
+  id: number,
+  fields: Partial<Recording> = {},
+): Recording {
+  const fileName = `take-${id}.wav`;
+  return {
+    id,
+    libraryFolderId: 1,
+    filePath: `/library/${fileName}`,
+    fileName,
+    originalFileName: fileName,
+    title: null,
+    artist: null,
+    notes: null,
+    tags: [],
+    location: null,
+    mic: null,
+    perspective: null,
+    latitude: null,
+    longitude: null,
+    region: null,
+    country: null,
+    continent: null,
+    originator: null,
+    originatorReference: null,
+    timeReference: null,
+    bwfDescription: null,
+    recordedAt: "2026-06-15T06:30:00Z",
+    durationSeconds: 20,
+    sampleRate: 48000,
+    bitDepth: 24,
+    channels: 2,
+    format: "wav",
+    fileSizeBytes: 5760000,
+    fileVersion: "v1",
+    audioHash: `hash-${id}`,
+    loudnessLufs: null,
+    samplePeak: null,
+    importedAt: "2026-06-16T08:00:00Z",
+    status: "library",
+    catalogueDirty: false,
+    statusBeforeRejection: null,
+    presence: "present",
+    ...fields,
+  };
+}

@@ -9,7 +9,9 @@
     "lint": "eslint src",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@crabnebula/tauri-plugin-drag": "^2.1.0",
@@ -44,6 +46,7 @@
     "prettier": "^3.9.4",
     "typescript": "~5.8.3",
     "typescript-eslint": "^8.62.1",
-    "vite": "^7.0.4"
+    "vite": "^7.0.4",
+    "vitest": "^5.1.2"
   }
 }

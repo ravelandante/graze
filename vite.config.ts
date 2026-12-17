@@ -1,5 +1,5 @@
 import { fileURLToPath, URL } from "node:url";
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
@@ -10,6 +10,10 @@ const resolveSrc = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
 export default defineConfig(async () => ({
   plugins: [react(), tailwindcss()],
+
+  test: {
+    fsModuleCachePath: "node_modules/.vitest-cache",
+  },
 
   resolve: {
     alias: {
