@@ -48,11 +48,11 @@ Saving a new title pattern counts the recordings whose saved title equals what t
 
 ## Derive places from pins
 
-Pinning a location or a recording looks up the nearest gazetteer place and stores its region, country and continent with the pin. The gazetteer gains each country's continent from GeoNames' country file. A country or region can be renamed, for example United Kingdom to "UK", and the new name applies to every pin in it. Existing pins are filled in on upgrade.
+Pinning a location or a recording looks up the nearest gazetteer place and stores its region, country and continent with the pin. Moving the pin looks them up again. The gazetteer gains each country's continent and regions from GeoNames' country and region files. When the nearest place is more than 50 km away, the region is left empty, since a remote pin's nearest town may be in another region. The detail panel shows the places under the location, and the pinning panel shows them for the selected location. Existing pins are filled in on upgrade.
 
-Nearest place can choose the wrong country close to a border or at sea, which the edit corrects. Country outlines would avoid this at the cost of a few hundred KB, and wait until the error is felt.
+Nearest place can choose the wrong country close to a border or at sea. A pin's places can be corrected by picking a country from the gazetteer's list, which sets its continent, and one of that country's regions or none. The continent can also be changed, as for a pin in Siberia, which GeoNames places in Europe. Picking from lists keeps a typo from becoming a separate place in the filter. A corrected pin keeps its places when it is moved, unless the new nearest place is in another country. Corrections are stored in the database, like location pins, so a rebuild loses those on recordings' own points, whose places are then looked up again. Country outlines would avoid most corrections at the cost of a few hundred KB, and wait until the error is felt.
 
-**Verification.** Pinning Wicken Fen gives England, United Kingdom, Europe. A recording with its own point gets its own places. Unpinned recordings have none.
+**Verification.** Pinning Wicken Fen gives England, United Kingdom, Europe. A recording with its own point gets its own places. Unpinned recordings have none. A pin at sea far from land has a country and no region. A corrected pin keeps its correction when nudged.
 
 ## Browse by place
 
