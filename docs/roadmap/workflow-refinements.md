@@ -8,7 +8,7 @@ Changes found by running a real recording workflow through Graze.
 - [x] [Add the title pattern](#add-the-title-pattern)
 - [x] [Save automatic titles](#save-automatic-titles)
 - [x] [Retitle on pattern change](#retitle-on-pattern-change)
-- [ ] [Fill empty titles](#fill-empty-titles)
+- [x] [Fill empty titles](#fill-empty-titles)
 - [ ] [Derive places from pins](#derive-places-from-pins)
 - [ ] [Browse by place](#browse-by-place)
 

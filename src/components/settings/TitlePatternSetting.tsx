@@ -1,6 +1,11 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { DEFAULT_TITLE_PATTERN, loadSetting, saveSetting } from "@lib/settings";
-import { parseTitlePattern, renderTitle, retitles } from "@lib/titles";
+import {
+  emptyTitles,
+  parseTitlePattern,
+  renderTitle,
+  retitles,
+} from "@lib/titles";
 import { Modal } from "@components/common/Modal";
 import { useStore } from "@store";
 
@@ -8,7 +13,14 @@ export function TitlePatternSetting() {
   const titlePattern = useStore((s) => s.titlePattern);
   const setTitlePattern = useStore((s) => s.setTitlePattern);
   const retitleRecordings = useStore((s) => s.retitleRecordings);
+  const fillEmptyTitles = useStore((s) => s.fillEmptyTitles);
+  const recordings = useStore((s) => s.recordings);
   const [confirming, setConfirming] = useState<number | null>(null);
+  const [confirmingFill, setConfirmingFill] = useState(false);
+  const untitled = useMemo(
+    () => (titlePattern ? emptyTitles(recordings, titlePattern).size : 0),
+    [recordings, titlePattern],
+  );
   // Kept while the switch is off, so turning it back on restores the pattern.
   const [savedPattern, setSavedPattern] = useState(() =>
     loadSetting("titlePattern", DEFAULT_TITLE_PATTERN),
@@ -44,9 +56,7 @@ export function TitlePatternSetting() {
       onSubmit={(event) => {
         event.preventDefault();
         if (error || savedPattern === pattern) return;
-        const count = on
-          ? retitles(useStore.getState().recordings, savedPattern, pattern).size
-          : 0;
+        const count = on ? retitles(recordings, savedPattern, pattern).size : 0;
         if (count) setConfirming(count);
         else save(false);
       }}
@@ -122,13 +132,56 @@ export function TitlePatternSetting() {
           <p className="text-zinc-400">Add a recording to see an example.</p>
         )}
       </div>
-      <button
-        type="submit"
-        disabled={Boolean(error) || savedPattern === pattern}
-        className="rounded bg-zinc-800 px-3 py-1.5 text-xs font-medium text-white enabled:cursor-pointer enabled:hover:bg-zinc-700 disabled:opacity-50"
-      >
-        Save pattern
-      </button>
+      <div className="flex gap-2">
+        <button
+          type="submit"
+          disabled={Boolean(error) || savedPattern === pattern}
+          className="rounded bg-zinc-800 px-3 py-1.5 text-xs font-medium text-white enabled:cursor-pointer enabled:hover:bg-zinc-700 disabled:opacity-50"
+        >
+          Save pattern
+        </button>
+        <button
+          type="button"
+          disabled={!untitled}
+          onClick={() => setConfirmingFill(true)}
+          className="rounded bg-zinc-800 px-3 py-1.5 text-xs font-medium text-white enabled:cursor-pointer enabled:hover:bg-zinc-700 disabled:opacity-50"
+        >
+          Fill empty titles…
+        </button>
+      </div>
+      {confirmingFill && (
+        <Modal
+          title="Fill empty titles"
+          onClose={() => setConfirmingFill(false)}
+        >
+          <p className="text-sm text-zinc-300">
+            Give {untitled} untitled Library recording
+            {untitled === 1 ? "" : "s"} {untitled === 1 ? "its" : "their"}{" "}
+            automatic title
+            {untitled === 1 ? "" : "s"}?
+          </p>
+          <div className="mt-4 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirmingFill(false)}
+              className="rounded px-3 py-1.5 text-sm text-zinc-300 hover:bg-zinc-800"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              autoFocus
+              onClick={() => {
+                setConfirmingFill(false);
+                void fillEmptyTitles();
+              }}
+              className="rounded bg-zinc-700 px-3 py-1.5 text-sm text-white hover:bg-zinc-600"
+            >
+              Fill titles
+            </button>
+          </div>
+        </Modal>
+      )}
       {confirming !== null && (
         <Modal title="Update titles" onClose={() => setConfirming(null)}>
           <p className="text-sm text-zinc-300">

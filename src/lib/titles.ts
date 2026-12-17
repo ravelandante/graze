@@ -162,3 +162,17 @@ export function retitles(
   }
   return titles;
 }
+
+// Untitled Library recordings with what the pattern makes of them, leaving out those it can't title.
+export function emptyTitles(
+  recordings: (TitleFields & Pick<Recording, "id" | "title" | "status">)[],
+  pattern: string,
+): Map<number, string> {
+  const titles = new Map<number, string>();
+  for (const recording of recordings) {
+    if (recording.status !== "library" || recording.title?.trim()) continue;
+    const title = renderTitle(pattern, recording);
+    if (title) titles.set(recording.id, title);
+  }
+  return titles;
+}

@@ -41,7 +41,7 @@ import {
 import { trimFile } from "@lib/audio";
 import { EMPTY_VIEW, currentView } from "@lib/dynamicCollections";
 import { loadOrganiseTemplate, loadSetting } from "@lib/settings";
-import { nextTitle, retitles } from "@lib/titles";
+import { emptyTitles, nextTitle, retitles } from "@lib/titles";
 import type { OrganiseResult, OrganiseTarget } from "@lib/organise";
 import {
   TRASH_NAME,
@@ -466,6 +466,31 @@ async function saveTitles(
     ),
   }));
   scheduleCatalogueWrites(store);
+}
+
+async function saveAndOrganiseTitles(
+  store: StoreApi<AppState>,
+  titles: Map<number, string | null>,
+) {
+  const { recordings } = store.getState();
+  try {
+    await saveTitles(store, titles);
+  } catch (error) {
+    flashStatus(store, `Could not save the titles. ${String(error)}`);
+    return;
+  }
+  await autoOrganiseRecordings(
+    store,
+    recordings
+      .filter(
+        ({ id, status, presence }) =>
+          titles.has(id) && status === "library" && presence === "present",
+      )
+      .map(({ id, title, location, mic }) => ({
+        id,
+        previous: { title, location, mic },
+      })),
+  );
 }
 
 function scheduleCatalogueWrites(store: StoreApi<AppState>) {
@@ -1121,27 +1146,15 @@ export const createLibrarySlice: StateCreator<
   },
 
   retitleRecordings: (from, to) =>
+    reconcile(store, () =>
+      saveAndOrganiseTitles(store, retitles(get().recordings, from, to)),
+    ),
+
+  fillEmptyTitles: () =>
     reconcile(store, async () => {
-      const { recordings } = get();
-      const titles = retitles(recordings, from, to);
-      try {
-        await saveTitles(store, titles);
-      } catch (error) {
-        flashStatus(store, `Could not save the titles. ${String(error)}`);
-        return;
-      }
-      await autoOrganiseRecordings(
-        store,
-        recordings
-          .filter(
-            ({ id, status, presence }) =>
-              titles.has(id) && status === "library" && presence === "present",
-          )
-          .map(({ id, title, location, mic }) => ({
-            id,
-            previous: { title, location, mic },
-          })),
-      );
+      const { recordings, titlePattern } = get();
+      if (!titlePattern) return;
+      await saveAndOrganiseTitles(store, emptyTitles(recordings, titlePattern));
     }),
 
   setRecordingsPoint: (ids, point) =>
