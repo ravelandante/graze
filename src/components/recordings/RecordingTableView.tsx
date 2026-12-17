@@ -128,6 +128,10 @@ const columns = [
   }),
   textCol("fileName", "Filename", 200, 80, (v) => v),
   textCol("originator", "Device", 150, 60, (v) => v ?? "—"),
+  textCol("location", "Location", 150, 60, (v) => v ?? "—"),
+  textCol("region", "Region", 120, 60, (v) => v || "—"),
+  textCol("country", "Country", 120, 60, (v) => v ?? "—"),
+  textCol("continent", "Continent", 100, 60, (v) => v ?? "—"),
   numericCol(
     "recordedAt",
     "Recorded At",

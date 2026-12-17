@@ -200,6 +200,7 @@ export function FilterColumnView({
             picked={picked}
             // Typed text both filters and narrows the list to pick from.
             query={isPicking ? narrow : filter.value}
+            ungrouped={col.group && "Not pinned"}
             onToggle={toggleValue}
           />
         )}

@@ -108,6 +108,8 @@ export interface FilterColumnConfig {
   signed?: boolean;
   /** Lists the values in use to pick from. */
   pickOperator?: OperatorDef;
+  /** Heads the picked values with what they belong to, such as a location's country. */
+  group?: (r: Recording) => string;
 }
 
 export const FILTER_COLUMNS: FilterColumnConfig[] = [
@@ -123,7 +125,32 @@ export const FILTER_COLUMNS: FilterColumnConfig[] = [
     id: "location",
     label: "Location",
     type: "text",
-    tableColumn: false,
+    tableColumn: true,
+    pickOperator: IS_ANY_OF,
+    group: ({ region, country }) =>
+      [region, country].filter(Boolean).join(", "),
+  },
+  {
+    id: "region",
+    label: "Region",
+    type: "text",
+    tableColumn: true,
+    pickOperator: IS_ANY_OF,
+    group: ({ country }) => country ?? "",
+  },
+  {
+    id: "country",
+    label: "Country",
+    type: "text",
+    tableColumn: true,
+    pickOperator: IS_ANY_OF,
+    group: ({ continent }) => continent ?? "",
+  },
+  {
+    id: "continent",
+    label: "Continent",
+    type: "text",
+    tableColumn: true,
     pickOperator: IS_ANY_OF,
   },
   {
@@ -285,6 +312,9 @@ export function isPickOperator(op: FilterOperator): boolean {
 export interface ValueCount {
   value: string;
   count: number;
+  // From the first recording with the value, since a location's recordings can have their own
+  // points elsewhere.
+  group?: string;
 }
 
 // Values differing only in case are one value, as the filters match them.
@@ -298,6 +328,7 @@ export function countValues(
   column: FilterColumn,
 ): ValueCount[] {
   const counts = new Map<string, ValueCount>();
+  const group = getColumnConfig(column)?.group;
   for (const r of recordings) {
     const raw = readColumn(r, column);
     const values = Array.isArray(raw) ? raw : raw ? [String(raw)] : [];
@@ -305,11 +336,16 @@ export function countValues(
       const key = value.toLowerCase();
       const entry = counts.get(key);
       if (entry) entry.count += 1;
-      else counts.set(key, { value, count: 1 });
+      else counts.set(key, { value, count: 1, group: group?.(r) });
     }
   }
+  // Values without a group, such as unpinned locations, come last.
   return [...counts.values()].sort(
-    (a, b) => b.count - a.count || a.value.localeCompare(b.value),
+    (a, b) =>
+      Number(!a.group) - Number(!b.group) ||
+      (a.group ?? "").localeCompare(b.group ?? "") ||
+      b.count - a.count ||
+      a.value.localeCompare(b.value),
   );
 }
 

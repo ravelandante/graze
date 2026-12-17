@@ -94,7 +94,7 @@ export default function LocationPin({ selection }: { selection: Recording[] }) {
   }, [map, point]);
 
   const mixed = point === undefined;
-  const places = point ? recordingPlaces(selection[0], locationPins) : null;
+  const places = point ? recordingPlaces(selection[0]) : null;
   // Corrections go to wherever the shown places come from.
   const placesTarget: PinTarget | null = selection.every(
     ({ latitude }) => latitude !== null,

@@ -34,7 +34,13 @@ function getDb(): Promise<Database> {
 const RECORDINGS_SELECT = `
     SELECT
       id, status, presence, title, notes, location, mic, perspective, artist,
-      latitude, longitude, region, country, continent,
+      latitude, longitude,
+      CASE WHEN latitude IS NOT NULL THEN region
+        ELSE (SELECT region FROM locations WHERE name = recordings.location) END AS region,
+      CASE WHEN latitude IS NOT NULL THEN country
+        ELSE (SELECT country FROM locations WHERE name = recordings.location) END AS country,
+      CASE WHEN latitude IS NOT NULL THEN continent
+        ELSE (SELECT continent FROM locations WHERE name = recordings.location) END AS continent,
       originator, channels, format, catalogue_dirty AS catalogueDirty,
       (SELECT json_group_array(t.name ORDER BY t.name)
        FROM recording_tags rt JOIN tags t ON t.id = rt.tag_id

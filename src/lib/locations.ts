@@ -11,18 +11,39 @@ export function recordingPoint(
   return (recording.location && pins.get(recording.location)) || null;
 }
 
-// Like the point, a recording's own places override its location's.
-export function recordingPlaces(
-  recording: Recording,
+export function recordingPlaces({
+  region,
+  country,
+  continent,
+}: Recording): Places | null {
+  return country === null
+    ? null
+    : { region: region ?? "", country, continent: continent ?? "" };
+}
+
+// Like the point, a recording's own places override its location's. The same array comes back
+// when nothing changed, so that views of the recordings are not worked out again.
+export function withLocationPlaces(
+  recordings: Recording[],
   pins: Map<string, Places>,
-): Places | null {
-  if (recording.latitude !== null) {
-    const { region, country, continent } = recording;
-    return country === null
-      ? null
-      : { region: region ?? "", country, continent: continent ?? "" };
-  }
-  return (recording.location && pins.get(recording.location)) || null;
+): Recording[] {
+  let changed = false;
+  const next = recordings.map((recording) => {
+    if (recording.latitude !== null) return recording;
+    const pin = recording.location ? pins.get(recording.location) : undefined;
+    const region = pin?.region ?? null;
+    const country = pin?.country ?? null;
+    const continent = pin?.continent ?? null;
+    if (
+      recording.region === region &&
+      recording.country === country &&
+      recording.continent === continent
+    )
+      return recording;
+    changed = true;
+    return { ...recording, region, country, continent };
+  });
+  return changed ? next : recordings;
 }
 
 export interface Country {

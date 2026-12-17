@@ -59,12 +59,17 @@ export function RecordingList({
 
   const [columnVisibility, setColumnVisibility] =
     useState<RecordingColumnVisibility>(() =>
-      loadSetting("tableColumnVisibility", {
+      // Saved visibility predates later columns, which start hidden too.
+      ({
         channels: false,
         format: false,
         bitDepth: false,
         sampleRate: false,
         importedAt: false,
+        region: false,
+        country: false,
+        continent: false,
+        ...loadSetting("tableColumnVisibility", {}),
       }),
     );
 

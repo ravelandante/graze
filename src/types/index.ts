@@ -25,7 +25,8 @@ export interface Recording {
   // The recording's own point, which overrides its location's pin.
   latitude: number | null;
   longitude: number | null;
-  // The own point's places, null without one.
+  // The own point's places, or else the location pin's, null without either. Kept in step with
+  // the pins by withLocationPlaces.
   region: string | null;
   country: string | null;
   continent: string | null;

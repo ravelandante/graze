@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { sep } from "@tauri-apps/api/path";
 import type { StateCreator, StoreApi } from "zustand";
-import type { Places, Recording, RecordingDetails } from "@types";
+import type { Pin, Places, Recording, RecordingDetails } from "@types";
 import {
   setCollectionMembership,
   deleteCollection as dbDeleteCollection,
@@ -40,6 +40,7 @@ import {
   type RecordingInsert,
 } from "@lib/db";
 import { trimFile } from "@lib/audio";
+import { withLocationPlaces } from "@lib/locations";
 import { EMPTY_VIEW, currentView } from "@lib/dynamicCollections";
 import { loadOrganiseTemplate, loadSetting } from "@lib/settings";
 import { emptyTitles, nextTitle, retitles } from "@lib/titles";
@@ -83,7 +84,17 @@ async function refreshRecordingPaths(
 }
 
 async function refreshLocationPins(store: StoreApi<AppState>) {
-  store.setState({ locationPins: await fetchLocationPins() });
+  setLocationPins(store, await fetchLocationPins());
+}
+
+function setLocationPins(
+  store: StoreApi<AppState>,
+  locationPins: Map<string, Pin>,
+) {
+  store.setState(({ recordings }) => ({
+    locationPins,
+    recordings: withLocationPlaces(recordings, locationPins),
+  }));
 }
 
 async function scanRecordings(
@@ -1133,12 +1144,10 @@ export const createLibrarySlice: StateCreator<
   pinLocation: async (name, point) => {
     try {
       const places = await setLocationPin(name, point);
-      set(({ locationPins }) => {
-        const next = new Map(locationPins);
-        if (point && places) next.set(name, { ...point, ...places });
-        else next.delete(name);
-        return { locationPins: next };
-      });
+      const next = new Map(get().locationPins);
+      if (point && places) next.set(name, { ...point, ...places });
+      else next.delete(name);
+      setLocationPins(store, next);
       return true;
     } catch (error) {
       flashStatus(store, `Could not pin ${name}. ${String(error)}`);
@@ -1156,16 +1165,13 @@ export const createLibrarySlice: StateCreator<
     }
     if (!saved) return true;
     if (target.kind === "location") {
-      set(({ locationPins }) => {
-        const pin = locationPins.get(target.name);
-        if (!pin) return {};
-        return {
-          locationPins: new Map(locationPins).set(target.name, {
-            ...pin,
-            ...saved,
-          }),
-        };
-      });
+      const { locationPins } = get();
+      const pin = locationPins.get(target.name);
+      if (pin)
+        setLocationPins(
+          store,
+          new Map(locationPins).set(target.name, { ...pin, ...saved }),
+        );
     } else {
       const ids = new Set(target.ids);
       set(({ recordings }) => ({
@@ -1202,19 +1208,23 @@ export const createLibrarySlice: StateCreator<
         return false;
       }
       const targets = new Set(ids);
-      set(({ recordings }) => ({
-        recordings: recordings.map((recording) =>
-          targets.has(recording.id)
-            ? {
-                ...recording,
-                latitude: point?.latitude ?? null,
-                longitude: point?.longitude ?? null,
-                region: places?.region ?? null,
-                country: places?.country ?? null,
-                continent: places?.continent ?? null,
-                catalogueDirty: true,
-              }
-            : recording,
+      set(({ recordings, locationPins }) => ({
+        // Without its own point, a recording falls back to its location's places.
+        recordings: withLocationPlaces(
+          recordings.map((recording) =>
+            targets.has(recording.id)
+              ? {
+                  ...recording,
+                  latitude: point?.latitude ?? null,
+                  longitude: point?.longitude ?? null,
+                  region: places?.region ?? null,
+                  country: places?.country ?? null,
+                  continent: places?.continent ?? null,
+                  catalogueDirty: true,
+                }
+              : recording,
+          ),
+          locationPins,
         ),
       }));
       scheduleCatalogueWrites(store);
