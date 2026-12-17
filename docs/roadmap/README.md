@@ -45,3 +45,4 @@ The [audit roadmap](../roadmap.md) describes each finding and its verification c
 | [Library synchronization](library-synchronization.md) | Complete |
 | [Audio editing, playback, and waveforms](audio-editing-playback-and-waveforms.md) | Complete |
 | [Large-library performance](large-library-performance.md) | Complete |
+| [Playback, browsing, and UI reliability](playback-browsing-and-ui-reliability.md) | In progress |

@@ -16,6 +16,7 @@ import type { TrimAudition } from "@hooks/useTrimAudition";
 
 interface Props {
   recording: Recording | null;
+  canPlay: boolean;
   audition: TrimAudition | null;
   isPlaying: boolean;
   isLooping: boolean;
@@ -32,6 +33,7 @@ interface Props {
 
 export function PlayControls({
   recording,
+  canPlay,
   audition,
   isPlaying,
   isLooping,
@@ -75,7 +77,7 @@ export function PlayControls({
         </div>
         <span className="text-xs tabular-nums text-zinc-500 shrink-0">
           {recording
-            ? `${formatTime(currentTime)} / ${formatTime(recording.durationSeconds ?? 0)}`
+            ? `${formatTime(canPlay ? currentTime : 0)} / ${formatTime(recording.durationSeconds ?? 0)}`
             : "0:00 / 0:00"}
         </span>
       </div>
@@ -84,7 +86,7 @@ export function PlayControls({
       <div className="flex items-center gap-3">
         <button
           onClick={onStop}
-          disabled={!recording}
+          disabled={!canPlay}
           className="text-zinc-400 hover:text-white disabled:opacity-30 disabled:cursor-not-allowed"
           title="Stop"
         >
@@ -93,7 +95,7 @@ export function PlayControls({
 
         <button
           onClick={onTogglePlay}
-          disabled={!recording}
+          disabled={!canPlay}
           aria-label={isPlaying ? "Pause" : "Play"}
           className="w-9 h-9 flex items-center justify-center rounded-full bg-white text-zinc-900 hover:bg-zinc-200 disabled:opacity-30 disabled:cursor-not-allowed"
         >

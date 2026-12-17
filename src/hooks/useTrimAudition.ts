@@ -8,6 +8,7 @@ import {
 import {
   engine,
   getPlaybackState,
+  isRecordingLoaded,
   onTransport,
   playbackPosition,
 } from "@lib/playback";
@@ -64,6 +65,7 @@ export function useTrimAudition(
   isLooping: boolean,
 ) {
   const active = useRef<{
+    recording: Recording;
     mode: Mode;
     span: TrimRegion;
     resumeAt: number;
@@ -71,17 +73,15 @@ export function useTrimAudition(
   const loopPreference = useRef(isLooping);
   const [audition, setAudition] = useState<TrimAudition | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const filePath = recordingKey ? recording?.filePath : undefined;
-  const durationSeconds = recording?.durationSeconds;
-
   const stop = useCallback((restore = true) => {
     const session = active.current;
     if (!session) return false;
     active.current = null;
     setAudition(null);
-    void engine.setRange(null);
+    const canRestore = isRecordingLoaded(session.recording);
+    if (canRestore) void engine.setRange(null);
     void engine.setLoop(loopPreference.current);
-    if (restore) {
+    if (restore && canRestore) {
       void engine.pause();
       void engine.seek(session.resumeAt);
     }
@@ -90,10 +90,12 @@ export function useTrimAudition(
 
   const start = useCallback(
     (mode: Mode, span: TrimRegion) => {
-      if (!filePath || span.end <= span.start) return;
+      if (!recording || !isRecordingLoaded(recording) || span.end <= span.start)
+        return;
       const resumeAt =
         active.current?.resumeAt ?? playbackPosition.currentTime();
-      active.current = { mode, span, resumeAt };
+      const session = { recording, mode, span, resumeAt };
+      active.current = session;
       setError(null);
       setAudition({ mode, currentTime: playbackPosition.currentTime });
       void engine.pause();
@@ -101,11 +103,12 @@ export function useTrimAudition(
       void engine.setLoop(mode === "preview" && loopPreference.current);
       void engine.seek(span.start);
       void engine.play().catch((error: unknown) => {
+        if (active.current !== session) return;
         stop();
         setError(`Could not play the trim audition. ${String(error)}`);
       });
     },
-    [filePath, stop],
+    [recording, stop],
   );
 
   const toggle = useCallback(() => {
@@ -121,7 +124,7 @@ export function useTrimAudition(
 
   useEffect(() => {
     const unlisten = engine.onState((event) => {
-      if (event.state === "ended") stop();
+      if (event.state === "ended" || event.state === "error") stop();
     });
     return () => void unlisten.then((stopListening) => stopListening());
   }, [stop]);
@@ -130,12 +133,19 @@ export function useTrimAudition(
 
   useLayoutEffect(() => {
     loopPreference.current = isLooping;
-    if (active.current?.mode === "preview") void engine.setLoop(isLooping);
+    const session = active.current;
+    if (session?.mode === "preview" && isRecordingLoaded(session.recording))
+      void engine.setLoop(isLooping);
   }, [isLooping]);
 
   useLayoutEffect(() => {
     const session = active.current;
-    if (!session || session.mode !== "preview") return;
+    if (
+      !session ||
+      session.mode !== "preview" ||
+      !isRecordingLoaded(session.recording)
+    )
+      return;
     if (region?.start === session.span.start && region.end === session.span.end)
       return;
     const time = playbackPosition.currentTime();
@@ -148,8 +158,11 @@ export function useTrimAudition(
   }, [region, stop]);
 
   const duration = useCallback(
-    () => durationSeconds ?? getPlaybackState().duration ?? NaN,
-    [durationSeconds],
+    () =>
+      isRecordingLoaded(recording)
+        ? (recording?.durationSeconds ?? getPlaybackState().duration ?? NaN)
+        : NaN,
+    [recording],
   );
   useCutShortcuts(region, recordingKey, duration, start);
 

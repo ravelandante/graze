@@ -46,6 +46,7 @@ enum PlaybackEvent {
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PositionReading {
+    request: u64,
     seconds: f64,
     /// Milliseconds since the Unix epoch at which `seconds` is heard. `None`
     /// holds the position, as nothing is on its way to the listener.
@@ -63,8 +64,12 @@ enum Message {
     Load {
         path: PathBuf,
         version: String,
-        autoplay: bool,
+        request: u64,
         reply: Reply<bool>,
+    },
+    Unload {
+        request: u64,
+        reply: Reply<()>,
     },
     Preload(Vec<(PathBuf, String)>),
     Play(Reply<()>),
@@ -94,6 +99,7 @@ impl Playback {
             messages: sender.clone(),
             output: None,
             track: None,
+            request: 0,
             playing: false,
             positions: None,
             gain_db: None,
@@ -135,24 +141,42 @@ fn allowed_path(app: &AppHandle, file_path: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Loads a recording at its start, playing it when `autoplay` is set and
-/// pausing otherwise. Returns false when the file no longer has `version`.
+/// Loads a paused recording at its start. Returns false when the file no
+/// longer has `version`.
 #[tauri::command]
 pub async fn playback_load(
     app: AppHandle,
     playback: tauri::State<'_, Playback>,
     file_path: String,
     version: String,
-    autoplay: bool,
+    request: u64,
 ) -> Result<bool, String> {
-    let path = allowed_path(&app, &file_path)?;
+    let path = match allowed_path(&app, &file_path) {
+        Ok(path) => path,
+        Err(error) => {
+            playback
+                .request(|reply| Message::Unload { request, reply })
+                .await?;
+            return Err(error);
+        }
+    };
     playback
         .request(|reply| Message::Load {
             path,
             version,
-            autoplay,
+            request,
             reply,
         })
+        .await
+}
+
+#[tauri::command]
+pub async fn playback_unload(
+    playback: tauri::State<'_, Playback>,
+    request: u64,
+) -> Result<(), String> {
+    playback
+        .request(|reply| Message::Unload { request, reply })
         .await
 }
 
@@ -258,6 +282,7 @@ struct Engine {
     messages: Sender<Message>,
     output: Option<Output>,
     track: Option<Track>,
+    request: u64,
     playing: bool,
     positions: Option<Channel<PositionReading>>,
     gain_db: Option<f32>,
@@ -291,10 +316,16 @@ impl Engine {
                 Some(Message::Load {
                     path,
                     version,
-                    autoplay,
+                    request,
                     reply,
                 }) => {
-                    let _ = reply.send(self.load(&path, &version, autoplay));
+                    self.request = request;
+                    let _ = reply.send(self.load(&path, &version));
+                }
+                Some(Message::Unload { request, reply }) => {
+                    self.request = request;
+                    self.unload();
+                    let _ = reply.send(Ok(()));
                 }
                 Some(Message::Preload(wanted)) => self.preloads.want(wanted),
                 Some(Message::Play(reply)) => {
@@ -355,6 +386,7 @@ impl Engine {
             (Some(output), Some(track)) => {
                 let position = output.position();
                 PositionReading {
+                    request: self.request,
                     seconds: track.recording_time(position.seconds),
                     heard_at: position.heard_at_ms,
                     playing: self.playing,
@@ -364,6 +396,7 @@ impl Engine {
                 }
             }
             _ => PositionReading {
+                request: self.request,
                 seconds: 0.0,
                 heard_at: None,
                 playing: self.playing,
@@ -400,33 +433,23 @@ impl Engine {
         }
     }
 
-    fn load(&mut self, path: &Path, version: &str, autoplay: bool) -> Result<bool, String> {
-        // Moving from one playing recording to the next keeps the output
-        // running, because restarting a stream can take tens of milliseconds.
-        if autoplay && self.playing {
-            self.track = None;
-        } else {
-            self.unload();
-        }
+    fn load(&mut self, path: &Path, version: &str) -> Result<bool, String> {
+        self.unload();
         let preloaded = self
             .preloads
             .take(path, version)
             .filter(|track| track.is_looping() == self.looping);
         let track = match preloaded {
             Some(track) => track,
-            None => match self.open(path, version) {
-                Ok(Some(track)) => track,
-                result => {
-                    self.unload();
-                    return result.map(|_| false);
-                }
-            },
+            None => {
+                let Some(track) = self.open(path, version)? else {
+                    return Ok(false);
+                };
+                track
+            }
         };
         self.output()?.restart(track.start_seconds(), None);
         self.track = Some(track);
-        if autoplay {
-            self.play()?;
-        }
         Ok(true)
     }
 
@@ -624,6 +647,19 @@ impl Engine {
     }
 
     fn emit(&self, event: PlaybackEvent) {
-        let _ = self.app.emit("playback:state", event);
+        #[derive(Clone, Serialize)]
+        struct StateEvent {
+            request: u64,
+            #[serde(flatten)]
+            event: PlaybackEvent,
+        }
+
+        let _ = self.app.emit(
+            "playback:state",
+            StateEvent {
+                request: self.request,
+                event,
+            },
+        );
     }
 }

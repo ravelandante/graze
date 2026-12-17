@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { AudioWaveform, ChevronDown, ChevronUp, Layers } from "lucide-react";
 import { loadSetting, saveSetting } from "@lib/settings";
+import { player, useTimelineDuration } from "@lib/playback";
 import { Waveform } from "./Waveform";
 import { Spectrogram } from "./Spectrogram";
 import { PlayControls } from "./PlayControls";
@@ -12,6 +13,9 @@ import { useStore } from "@store";
 
 interface Props {
   recording: Recording | null;
+  canPlay: boolean;
+  playbackError: string | null;
+  onRetryPlayback: () => void;
   trim: ReturnType<typeof useTrim>;
   onSetTrimPoint: (edge: "start" | "end") => void;
   applyingTrim: boolean;
@@ -34,6 +38,9 @@ const COMPACT_HEIGHT = 32;
 
 export function Playbar({
   recording,
+  canPlay,
+  playbackError,
+  onRetryPlayback,
   trim,
   onSetTrimPoint,
   applyingTrim,
@@ -144,7 +151,10 @@ export function Playbar({
   }
 
   const showTrim = expanded && recordingPresence === "present";
-  const trimEditable = showTrim && playbarMode === "waveform" && !applyingTrim;
+  const trimEditable =
+    canPlay && showTrim && playbarMode === "waveform" && !applyingTrim;
+  const timelineDuration = useTimelineDuration(recording);
+  const audition = canPlay ? trimAudition.audition : null;
   const editTrimPoint = (edge: keyof TrimRegion, time: number) =>
     trim.setPoint(edge, time, true);
   const nudgeStepRef = useRef<(() => number) | null>(null);
@@ -262,10 +272,18 @@ export function Playbar({
                     peaks={peaks}
                     filePath={recording.filePath}
                     fileVersion={peakVersion}
-                    duration={recording.durationSeconds ?? undefined}
+                    timelineDuration={timelineDuration}
+                    onSeek={
+                      canPlay
+                        ? (time) =>
+                            void player
+                              .seek(recording, time)
+                              .catch(() => undefined)
+                        : undefined
+                    }
                     trimRegion={trim.region}
                     trimEditable={trimEditable}
-                    audition={trimAudition.audition}
+                    audition={audition}
                     onSetTrimRegion={trim.setRegion}
                     onEditPoint={editTrimPoint}
                     nudgeStepRef={nudgeStepRef}
@@ -303,7 +321,8 @@ export function Playbar({
                   key={recording.filePath}
                   recording={recording}
                   height={displayHeight}
-                  audition={trimAudition.audition}
+                  canSeek={canPlay}
+                  audition={audition}
                 />
               </div>
             )}
@@ -328,11 +347,25 @@ export function Playbar({
           getNudgeStep={() => nudgeStepRef.current?.() ?? 0.001}
           onClear={() => trim.setRegion(null)}
           onApply={scope === "rejected" ? undefined : onApplyTrim}
-          isPreviewing={trimAudition.audition?.mode === "preview"}
+          isPreviewing={audition?.mode === "preview"}
           onPreview={trimAudition.toggle}
         />
       )}
 
+      {playbackError && (
+        <div className="flex items-center gap-2 px-3 py-1 text-xs text-red-300">
+          <p role="alert">
+            Could not load {recording?.fileName}. {playbackError}
+          </p>
+          <button
+            type="button"
+            onClick={onRetryPlayback}
+            className="shrink-0 rounded bg-zinc-800 px-2 py-1 text-zinc-300 hover:bg-zinc-700"
+          >
+            Retry playback
+          </button>
+        </div>
+      )}
       {trimAudition.error && (
         <p role="status" className="px-3 py-1 text-xs text-red-300">
           {trimAudition.error}
@@ -341,8 +374,9 @@ export function Playbar({
 
       <PlayControls
         recording={recording}
-        audition={trimAudition.audition}
-        isPlaying={isPlaying || trimAudition.audition !== null}
+        canPlay={canPlay}
+        audition={audition}
+        isPlaying={isPlaying || audition !== null}
         isLooping={isLooping}
         isAutoplay={isAutoplay}
         isLevelMatching={isLevelMatching}

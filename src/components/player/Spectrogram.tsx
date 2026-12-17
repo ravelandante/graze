@@ -9,17 +9,15 @@ import { SPECTROGRAM_BANDS, SPECTROGRAM_COLUMNS } from "@lib/spectrogram";
 interface Props {
   recording: Recording;
   height: number;
+  canSeek: boolean;
   audition: TrimAudition | null;
 }
 
-export function Spectrogram({ recording, height, audition }: Props) {
+export function Spectrogram({ recording, height, canSeek, audition }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
   const { status, data, retry } = useSpectrogram(recording, true);
-  const duration = useTimelineDuration(
-    recording.filePath,
-    recording.durationSeconds,
-  );
+  const duration = useTimelineDuration(recording);
 
   useEffect(() => {
     const context = canvasRef.current?.getContext("2d");
@@ -65,7 +63,8 @@ export function Spectrogram({ recording, height, audition }: Props) {
   function handleClick(e: React.MouseEvent) {
     const rect = e.currentTarget.getBoundingClientRect();
     const ratio = (e.clientX - rect.left) / rect.width;
-    if (duration > 0) void player.seek(ratio * duration).catch(() => undefined);
+    if (duration > 0)
+      void player.seek(recording, ratio * duration).catch(() => undefined);
   }
 
   if (recording.presence !== "present") {
@@ -102,11 +101,11 @@ export function Spectrogram({ recording, height, audition }: Props) {
         ref={canvasRef}
         width={SPECTROGRAM_COLUMNS}
         height={SPECTROGRAM_BANDS}
-        className="block h-full w-full cursor-pointer"
+        className={`block h-full w-full${canSeek ? " cursor-pointer" : ""}`}
         // Inherit once ready: an explicit "visible" would override the
         // Playbar hiding this view.
         style={{ visibility: status === "ready" ? undefined : "hidden" }}
-        onClick={handleClick}
+        onClick={canSeek ? handleClick : undefined}
       />
       <div
         ref={cursorRef}

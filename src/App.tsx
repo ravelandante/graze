@@ -165,6 +165,9 @@ export default function App() {
 
   const {
     selected: playingRecording,
+    canPlay,
+    playbackError,
+    retryPlayback,
     isPlaying,
     isLooping,
     isAutoplay,
@@ -353,6 +356,9 @@ export default function App() {
       )}
       <Playbar
         recording={playingRecording ?? null}
+        canPlay={canPlay}
+        playbackError={playbackError}
+        onRetryPlayback={retryPlayback}
         trim={trim}
         onSetTrimPoint={setTrimPoint}
         applyingTrim={

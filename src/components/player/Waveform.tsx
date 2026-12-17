@@ -10,12 +10,7 @@ import {
 import type { TrimAudition } from "@hooks/useTrimAudition";
 import type { TrimRegion } from "@hooks/useTrim";
 import { WaveformTrimRegion } from "./WaveformTrimRegion";
-import {
-  playbackPosition,
-  player,
-  usePlaybackState,
-  useTimelineDuration,
-} from "@lib/playback";
+import { playbackPosition } from "@lib/playback";
 import type { PlaybackPosition } from "@lib/playbackPosition";
 import { useWaveformViewport } from "./useWaveformViewport";
 import { ZoomedWaveform } from "./ZoomedWaveform";
@@ -35,7 +30,8 @@ interface Props {
   sourceKey: string;
   filePath: string;
   fileVersion: string | null;
-  duration?: number;
+  timelineDuration: number;
+  onSeek?: (time: number) => void;
   trimRegion: TrimRegion | null;
   trimEditable: boolean;
   audition: TrimAudition | null;
@@ -45,17 +41,14 @@ interface Props {
   nudgeStepRef: Ref<() => number>;
 }
 
-function seek(time: number) {
-  void player.seek(time).catch(() => undefined);
-}
-
 export function Waveform({
   height = 64,
   peaks,
   sourceKey,
   filePath,
   fileVersion,
-  duration,
+  timelineDuration,
+  onSeek,
   trimRegion,
   trimEditable,
   audition,
@@ -72,8 +65,6 @@ export function Waveform({
     null,
   );
   const [width, setWidth] = useState(0);
-  const timelineDuration = useTimelineDuration(filePath, duration);
-  const { error } = usePlaybackState();
 
   useLayoutEffect(() => {
     const element = waveformRef.current;
@@ -142,7 +133,7 @@ export function Waveform({
     return () => cancelAnimationFrame(frame);
   }, [position, timelineDuration]);
 
-  const editable = trimEditable && !error;
+  const editable = trimEditable;
   const viewport = useWaveformViewport(
     waveformRef,
     sourceKey,
@@ -166,12 +157,12 @@ export function Waveform({
       data-waveform-zoomed={viewport ? "" : undefined}
       // The trim layer handles clicks while it is editable.
       onClick={
-        editable || timelineDuration <= 0
+        editable || !onSeek || timelineDuration <= 0
           ? undefined
           : (event) => {
               const rect = event.currentTarget.getBoundingClientRect();
               const fraction = (event.clientX - rect.left) / rect.width;
-              seek(Math.max(0, Math.min(1, fraction)) * timelineDuration);
+              onSeek(Math.max(0, Math.min(1, fraction)) * timelineDuration);
             }
       }
     >
@@ -216,7 +207,7 @@ export function Waveform({
           onSetRegion={onSetTrimRegion}
           onEditPoint={onEditPoint}
           getNudgeStep={getNudgeStep}
-          onSeek={(fraction) => seek(fraction * timelineDuration)}
+          onSeek={(fraction) => onSeek?.(fraction * timelineDuration)}
         />
       )}
     </div>

@@ -271,6 +271,7 @@ pub fn run() {
             compute_peaks,
             peaks::read_peaks,
             playback::playback_load,
+            playback::playback_unload,
             playback::playback_output_devices,
             playback::playback_play,
             playback::playback_preload,

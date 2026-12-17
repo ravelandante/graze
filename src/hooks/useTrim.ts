@@ -1,5 +1,9 @@
 import { useCallback, useState } from "react";
-import { getPlaybackState, playbackPosition } from "@lib/playback";
+import {
+  getPlaybackState,
+  isRecordingLoaded,
+  playbackPosition,
+} from "@lib/playback";
 import type { Recording } from "@types";
 
 export interface TrimRegion {
@@ -41,13 +45,11 @@ export function useTrim(recording: Recording | null) {
       position = playbackPosition.currentTime(),
       keepOrder = false,
     ) => {
-      // The playhead belongs to this recording only once the engine has loaded it.
-      const { loaded, duration: loadedDuration } = getPlaybackState();
-      const duration = recording?.durationSeconds ?? loadedDuration;
+      const playback = getPlaybackState();
+      const duration = recording?.durationSeconds ?? playback.duration;
       if (
         source === null ||
-        loaded?.filePath !== recording?.filePath ||
-        loaded?.version !== recording?.fileVersion ||
+        !isRecordingLoaded(recording, playback) ||
         duration == null ||
         !Number.isFinite(duration) ||
         !Number.isFinite(position) ||

@@ -116,6 +116,11 @@ This roadmap captures the 14 correctness and performance findings from the Decem
 
 Frontend lint and production build passed. The Rust test command passed with zero tests. The audit used temporary SQLite, Rust, FFmpeg, and frontend harnesses for the reproductions above. Native watcher delivery, end-to-end desktop interaction, and large-library UI responsiveness remain to be verified.
 
+## Playback, browsing, and UI reliability
+
+- **Status.** In progress. [Milestone and verification criteria](roadmap/playback-browsing-and-ui-reliability.md)
+- **Scope.** Keep playback and recording selection aligned, isolate map failures, preserve unsaved catalogue edits, fix keyboard focus and shortcuts, and reduce background waveform updates to the recordings list. The follow-up audit reviewed `4f1f158`.
+
 ## Issues
 
 - **Replay after a trim ends.** Resolved. Playback stops at the end of the trim segment as expected. Pressing Play again should start playback from the beginning of the segment, but it did not because the stop position could read just short of the trim end.

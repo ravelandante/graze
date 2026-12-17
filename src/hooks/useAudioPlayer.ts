@@ -3,6 +3,7 @@ import { levelMatchGainDb } from "@lib/levelMatch";
 import {
   engine,
   getPlaybackState,
+  isRecordingLoaded,
   player,
   usePlaybackState,
 } from "@lib/playback";
@@ -10,13 +11,16 @@ import { loadSetting, saveSetting } from "@lib/settings";
 import { useStore, type AppState } from "@store";
 import type { Recording } from "@types";
 
-export function useAudioPlayer() {
-  const selected = useStore((state) =>
-    state.recordings.find(
-      (recording) => recording.id === state.selectedRecordingId,
-    ),
+function selectedRecording(state: AppState) {
+  return state.recordings.find(
+    (recording) => recording.id === state.selectedRecordingId,
   );
-  const { isPlaying } = usePlaybackState();
+}
+
+export function useAudioPlayer() {
+  const selected = useStore(selectedRecording);
+  const playback = usePlaybackState();
+  const canPlay = isRecordingLoaded(selected, playback);
   const [isLooping, setIsLooping] = useState(() =>
     loadSetting("isLooping", false),
   );
@@ -76,8 +80,8 @@ export function useAudioPlayer() {
   useLayoutEffect(() => {
     let seen: Pick<AppState, "recordings" | "selectedRecordingId"> | null =
       null;
-    let loadedKey: string | null = null;
-    let loadedId: number | undefined;
+    let previous: (Recording & { fileVersion: string }) | undefined;
+    let previousShouldPlay = false;
     function sync(state: AppState) {
       if (
         seen?.recordings === state.recordings &&
@@ -85,26 +89,34 @@ export function useAudioPlayer() {
       ) {
         return;
       }
+      const firstSync = seen === null;
       seen = state;
-      const recording = state.recordings.find(
-        (row) => row.id === state.selectedRecordingId,
-      );
+      const recording = selectedRecording(state);
       const playable = isPlayable(recording) ? recording : undefined;
-      const key = playable
-        ? JSON.stringify([playable.id, playable.filePath, playable.fileVersion])
-        : null;
-      if (key === loadedKey) return;
+      const forcePlay =
+        requestedId.current !== null && requestedId.current === recording?.id;
+      requestedId.current = null;
+      if (
+        !firstSync &&
+        previous?.id === playable?.id &&
+        previous?.filePath === playable?.filePath &&
+        previous?.fileVersion === playable?.fileVersion
+      ) {
+        return;
+      }
+      const { isPlaying, loaded, error } = getPlaybackState();
       // A reloaded recording keeps playing or paused; a new one follows Autoplay.
       const shouldPlay =
-        requestedId.current === recording?.id ||
-        (loadedId !== undefined && loadedId === recording?.id
-          ? getPlaybackState().isPlaying
+        forcePlay ||
+        (previous && previous.id === playable?.id
+          ? isPlaying || (!loaded && !error && previousShouldPlay)
           : autoplay.current);
-      requestedId.current = null;
-      loadedKey = key;
-      loadedId = recording?.id;
+      previous = playable;
+      previousShouldPlay = shouldPlay;
       if (!playable) {
-        void engine.pause();
+        void engine
+          .unload()
+          .catch((error) => console.warn("Could not unload:", error));
         return;
       }
       void engine
@@ -116,15 +128,35 @@ export function useAudioPlayer() {
   }, []);
 
   const togglePlay = useCallback(() => {
-    void (getPlaybackState().isPlaying ? engine.pause() : player.play()).catch(
-      (error) => console.warn("Could not play:", error),
-    );
+    const recording = selectedRecording(useStore.getState());
+    if (!isRecordingLoaded(recording)) return;
+    void (
+      getPlaybackState().isPlaying ? engine.pause() : player.play(recording)
+    ).catch((error) => console.warn("Could not play:", error));
   }, []);
 
   const stop = useCallback(() => {
+    const recording = selectedRecording(useStore.getState());
+    if (!isRecordingLoaded(recording)) return;
     void engine.pause();
-    void player.seek(0).catch(() => undefined);
+    void player.seek(recording, 0).catch(() => undefined);
   }, []);
+
+  function retryPlayback() {
+    const recording = selectedRecording(useStore.getState());
+    if (
+      !isPlayable(recording) ||
+      recording.id !== selected?.id ||
+      recording.filePath !== selected.filePath ||
+      recording.fileVersion !== selected.fileVersion ||
+      !getPlaybackState().error
+    ) {
+      return;
+    }
+    void engine
+      .load(recording.filePath, recording.fileVersion, autoplay.current)
+      .catch((error) => console.warn("Could not retry playback:", error));
+  }
 
   function toggleLoop() {
     setIsLooping(!isLooping);
@@ -148,7 +180,10 @@ export function useAudioPlayer() {
 
   return {
     selected,
-    isPlaying,
+    canPlay,
+    isPlaying: canPlay && playback.isPlaying,
+    playbackError: isPlayable(selected) ? playback.error : null,
+    retryPlayback,
     isLooping,
     isAutoplay,
     isLevelMatching,

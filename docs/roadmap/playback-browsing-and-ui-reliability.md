@@ -1,0 +1,60 @@
+# Playback, browsing, and UI reliability
+
+Milestone in progress. Follow-up to the [audit roadmap](../roadmap.md#playback-browsing-and-ui-reliability).
+
+- [x] [Bind playback to the selected recording](#bind-playback-to-the-selected-recording)
+- [ ] [Keep browsing available when the map fails](#keep-browsing-available-when-the-map-fails)
+- [ ] [Preserve unsaved catalogue edits](#preserve-unsaved-catalogue-edits)
+- [ ] [Reconcile selection when the view changes](#reconcile-selection-when-the-view-changes)
+- [ ] [Keep keyboard focus with the active control](#keep-keyboard-focus-with-the-active-control)
+- [ ] [Batch waveform summary updates](#batch-waveform-summary-updates)
+
+## Bind playback to the selected recording
+
+Selecting a missing or offline take pauses the old track but leaves it loaded. Pressing Play can resume that track under the new take's name.
+
+Unload the native track and reset the playhead when the selection is empty or unavailable. Enable Play, Stop, and Seek only when the selected recording's path and file version match the track the engine has finished loading. Apply the same check to shortcuts, waveform seeking, and trim audition. If loading fails, surface the error alongside the selected recording and offer a retry for that recording.
+
+**Verification.** Switch from a playable take to a missing or offline take and try Play by mouse and keyboard. Repeat while an earlier load is still pending and after the selected file changes version. Confirm that only the matching take can play, including after reconnecting an offline folder or retrying a failed load. Check ordinary play, pause, stop, seek, Autoplay, and trim audition with a playable file in the desktop app.
+
+**Result.** A Chromium fixture with mocked Tauri IPC passed Play, Space, Stop, waveform seek, trim preview, Autoplay, unload on empty or unavailable selection, stale load rejection, reconnect, file version changes, and retry. Frontend tests, lint, and the production build passed. All 108 Rust tests passed across two runs, with the macOS Trash test rerun outside the sandbox. Physical audio output and native watcher delivery remain to be verified in the desktop app.
+
+## Keep browsing available when the map fails
+
+A WebGL2 initialization error in the detail panel can clear the entire app on recording selection.
+
+Initialize the detail map only when the Pin section is open and can display a map. Catch initialization failures and display an inline fallback in both the detail panel and the Map view. Keep the detail panel's place search and coordinate entry available through the fallback. Use a map-local error boundary for failures while loading or rendering the map component.
+
+**Verification.** With WebGL2 disabled, select a recording, edit and save its metadata, and play it. Open the Pin section and the Map view and check that each shows the fallback. Pin a recording by entering coordinates. With WebGL2 available, confirm that a collapsed Pin section defers initialization and that reopening it and navigating between recordings still works.
+
+## Preserve unsaved catalogue edits
+
+The metadata editor holds its draft locally and remounts when the selection changes, which discards typed edits.
+
+Keep drafts in memory for the session, keyed by the exact set of recording IDs being edited. Restore the draft when the user returns to that selection, including after sorting or filtering. Save applies to those IDs and clears the draft after a successful save. Cancel explicitly discards it. Keep failed or partially saved drafts available for retry and drop drafts for selections containing a recording removed from the library.
+
+**Verification.** Type notes, switch recordings or scopes, then return and check that the text is restored. Repeat with a multi-selection, change the sort order, and confirm a different selection has its own draft. Check Save, Cancel, and a partially failed save. Confirm that a draft for a multi-selection never applies to a subset automatically.
+
+## Reconcile selection when the view changes
+
+The detail panel filters its selection to the current view while the playbar keeps using the old active recording. Switching from Library to Inbox can leave the old Library take playing beside an empty detail panel.
+
+Reconcile the active recording and multi-selection together against the current view's displayed IDs once its results are ready. Preserve the active take if it remains visible. If it leaves the view, clear the active take and stop playback without automatically choosing a replacement. Keep any other selected IDs that are still visible. Use the same selection for the rows, detail panel, playbar, and trim, including when opening or closing a Map results list.
+
+**Verification.** While playing a Library take, switch to Inbox, a regular collection, a dynamic collection, and Map. Confirm playback stops when the take leaves the view and continues when it stays visible. Repeat with search, filters, a sort change, and a mixed selection. Check that Next and the arrow keys use the current displayed order and that trim cannot act on a hidden take.
+
+## Keep keyboard focus with the active control
+
+The global Space shortcut intercepts the normal activation of focused buttons. Settings also opens without moving focus into the dialog.
+
+Let focused interactive controls handle the keys they use for activation or navigation. Keep Graze's playback, trim, and triage shortcuts available when browsing the list, including when a row has focus. In the shared modal, move focus to a meaningful initial control, make the background inert, keep Tab and Shift+Tab inside the dialog, and restore focus to the opener on close. A native modal dialog can provide the focus containment and inert background.
+
+**Verification.** Tab to Settings and open it with Space without changing playback. Check Tab, Shift+Tab, Escape, and focus restoration, including when Settings is opened by shortcut. Repeat with a confirmation dialog and verify that its cancel action receives initial focus. In the recordings list, verify that Space, arrow keys, and triage shortcuts still work and that text fields and sliders keep their usual keys.
+
+## Batch waveform summary updates
+
+Every completed waveform job copies the recordings array and invalidates its ID index. With native decoding and rendering excluded, a benchmark at `4f1f158` took 0.19 s for 2,000 results and 4.04 s for 8,000.
+
+Keep the two-worker queue and the selected recording's priority. Publish the selected waveform as soon as it is ready. Collect completed loudness and peak summaries and apply them to the latest recordings array in short batches. Recheck the recording ID, path, and file version before applying each summary so a watcher update or deletion can supersede queued work. Keep file-version and cache bookkeeping current without copying the recordings array for each job.
+
+**Verification.** Rerun the mocked 2,000- and 8,000-result benchmarks and record elapsed time, recordings-array updates, and ID-index rebuilds. Confirm that array updates and rebuilds happen per batch. In a large library fixture, check search and selection responsiveness during peak generation, prompt display of the selected waveform, and eventual refresh of loudness and peak filters. Verify that stale results and deleted recordings stay out of the batch.
