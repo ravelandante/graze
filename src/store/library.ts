@@ -56,6 +56,10 @@ import {
   normalizeFolderPath,
 } from "@lib/paths";
 import type { AppState, LibrarySlice } from "./types";
+import {
+  filterCatalogueDrafts,
+  retainCatalogueDrafts,
+} from "./catalogueDrafts";
 
 async function refreshRecordingPaths(
   store: StoreApi<AppState>,
@@ -281,6 +285,10 @@ function withoutRecordings(state: AppState, idSet: Set<number>) {
   }
   return {
     recordings: state.recordings.filter((r) => !idSet.has(r.id)),
+    catalogueDrafts: filterCatalogueDrafts(
+      state.catalogueDrafts,
+      (id) => !idSet.has(id),
+    ),
     peakVersions: nextPeakVersions,
     peaksCache: nextPeaksCache,
     peakErrorId:
@@ -701,6 +709,10 @@ export const createLibrarySlice: StateCreator<
         libraryLoaded: true,
         libraryFolders,
         recordings,
+        catalogueDrafts: retainCatalogueDrafts(
+          get().catalogueDrafts,
+          recordings,
+        ),
         collections,
         dynamicCollections,
         memberships,
@@ -886,12 +898,17 @@ export const createLibrarySlice: StateCreator<
       const relocated = { ...folder, path: folderPath };
       const offlineLibraryPaths = new Set(get().offlineLibraryPaths);
       offlineLibraryPaths.delete(folder.path);
+      const recordings = await fetchRecordings();
       set({
         libraryFolders: get().libraryFolders.map((f) =>
           f.id === id ? relocated : f,
         ),
         offlineLibraryPaths,
-        recordings: await fetchRecordings(),
+        recordings,
+        catalogueDrafts: retainCatalogueDrafts(
+          get().catalogueDrafts,
+          recordings,
+        ),
       });
       await invoke("watch_paths", { paths: [folderPath] });
       const known = get().recordings.filter(
@@ -1121,6 +1138,10 @@ export const createLibrarySlice: StateCreator<
         );
         return {
           recordings: state.recordings.filter(({ id }) => !removed.has(id)),
+          catalogueDrafts: filterCatalogueDrafts(
+            state.catalogueDrafts,
+            (id) => !removed.has(id),
+          ),
           memberships,
           recordingMemberships: invertMemberships(memberships),
           selectedIds,
@@ -1354,7 +1375,8 @@ export const createLibrarySlice: StateCreator<
     reconcile(store, async () => {
       const targets = new Set(ids);
       const recordings = get().recordings.filter(({ id }) => targets.has(id));
-      if (recordings.length === 0) return false;
+      if (targets.size === 0 || recordings.length !== targets.size)
+        return false;
 
       const changes = Object.entries(updates) as [
         keyof RecordingDetails,

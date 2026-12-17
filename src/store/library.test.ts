@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import * as db from "@lib/db";
 import { recording } from "../test/recording";
 import { useStore } from ".";
+import { catalogueDraftKey } from "./catalogueDrafts";
 
 vi.mock("@tauri-apps/api/core");
 vi.mock("@lib/db");
@@ -196,6 +197,77 @@ it("writes a catalogue edit and its latest tags together while keeping a custom 
   expect(state().recordings).toMatchObject([
     { fileVersion: "v2", catalogueDirty: false },
   ]);
+});
+
+it("keeps an exact-selection draft after a partial save and retries outstanding changes", async () => {
+  const first = recording(1);
+  const second = recording(2);
+  useStore.setState({ recordings: [first, second], titlePattern: null });
+  const key = catalogueDraftKey([first.id, second.id]);
+  const updates = vi.mocked(db.updateRecording);
+  let finishFirstWrite!: () => void;
+  const firstWrite = new Promise<void>((resolve) => {
+    finishFirstWrite = resolve;
+  });
+  updates
+    .mockReturnValueOnce(firstWrite)
+    .mockRejectedValueOnce(new Error("Read-only database"))
+    .mockResolvedValue(undefined);
+
+  state().editCatalogueDraft([second.id, first.id], "notes", "Pair draft");
+  const saving = state().saveCatalogueDraft(key);
+  expect(state().catalogueDrafts.get(key)?.status).toBe("saving");
+  await state().saveCatalogueDraft(key);
+  state().editCatalogueDraft([first.id], "notes", "Single draft");
+  finishFirstWrite();
+  await saving;
+
+  expect(state().recordings.map(({ notes }) => notes)).toEqual([
+    "Pair draft",
+    null,
+  ]);
+  expect(state().catalogueDrafts.get(key)).toMatchObject({
+    changes: { notes: "Pair draft" },
+    status: "failed",
+  });
+
+  await state().saveCatalogueDraft(key);
+  expect(updates.mock.calls.map(([id]) => id)).toEqual([
+    first.id,
+    second.id,
+    second.id,
+  ]);
+  expect(state().recordings.map(({ notes }) => notes)).toEqual([
+    "Pair draft",
+    "Pair draft",
+  ]);
+  expect(state().catalogueDrafts.has(key)).toBe(false);
+  expect(state().catalogueDrafts.get(String(first.id))?.changes.notes).toBe(
+    "Single draft",
+  );
+});
+
+it("discards drafts containing a removed recording without saving them to the remaining subset", async () => {
+  const removed = recording(1, { status: "rejected" });
+  const kept = recording(2);
+  useStore.setState({ recordings: [removed, kept] });
+  nativeReplies({
+    trash_recordings: [{ path: removed.filePath, error: null }],
+  });
+  const key = catalogueDraftKey([removed.id, kept.id]);
+  state().editCatalogueDraft([removed.id, kept.id], "notes", "Pair draft");
+  state().editCatalogueDraft([kept.id], "notes", "Single draft");
+
+  const removing = state().emptyRejected();
+  const saving = state().saveCatalogueDraft(key);
+  await Promise.all([removing, saving]);
+
+  expect(state().catalogueDrafts.has(key)).toBe(false);
+  expect(state().catalogueDrafts.get(String(kept.id))?.changes.notes).toBe(
+    "Single draft",
+  );
+  expect(state().recordings).toEqual([kept]);
+  expect(db.updateRecording).not.toHaveBeenCalled();
 });
 
 it("applies a location pin to recordings that inherit it while preserving their own pins", async () => {

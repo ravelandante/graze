@@ -4,7 +4,7 @@ Milestone in progress. Follow-up to the [audit roadmap](../roadmap.md#playback-b
 
 - [x] [Bind playback to the selected recording](#bind-playback-to-the-selected-recording)
 - [x] [Keep browsing available when the map fails](#keep-browsing-available-when-the-map-fails)
-- [ ] [Preserve unsaved catalogue edits](#preserve-unsaved-catalogue-edits)
+- [x] [Preserve unsaved catalogue edits](#preserve-unsaved-catalogue-edits)
 - [ ] [Reconcile selection when the view changes](#reconcile-selection-when-the-view-changes)
 - [ ] [Keep keyboard focus with the active control](#keep-keyboard-focus-with-the-active-control)
 - [ ] [Batch waveform summary updates](#batch-waveform-summary-updates)
@@ -36,6 +36,8 @@ The metadata editor holds its draft locally and remounts when the selection chan
 Keep drafts in memory for the session, keyed by the exact set of recording IDs being edited. Restore the draft when the user returns to that selection, including after sorting or filtering. Save applies to those IDs and clears the draft after a successful save. Cancel explicitly discards it. Keep failed or partially saved drafts available for retry and drop drafts for selections containing a recording removed from the library.
 
 **Verification.** Type notes, switch recordings or scopes, then return and check that the text is restored. Repeat with a multi-selection, change the sort order, and confirm a different selection has its own draft. Check Save, Cancel, and a partially failed save. Confirm that a draft for a multi-selection never applies to a subset automatically.
+
+**Result.** Chromium with mocked Tauri IPC verified draft restoration across scopes, selection order, sorting, and filtering. It also verified that a pending save survives navigation, a partial save retains the draft for retry, a successful save clears it, and Cancel restores committed values. Store tests verified that retry skips already saved recordings and a queued removal discards affected drafts without saving to a subset. All 19 frontend tests, lint, and the production build passed.
 
 ## Reconcile selection when the view changes
 

@@ -13,6 +13,7 @@ import type {
   Scope,
   TriageDecision,
 } from "@types";
+import type { CatalogueDraftSlice } from "./catalogueDrafts";
 
 export interface UiSlice {
   selectedRecordingId: number | null;
@@ -133,4 +134,7 @@ export interface AudioSlice {
   startPeakComputation: (targets?: Recording[]) => Promise<void>;
 }
 
-export type AppState = UiSlice & LibrarySlice & AudioSlice;
+export type AppState = UiSlice &
+  LibrarySlice &
+  AudioSlice &
+  CatalogueDraftSlice;

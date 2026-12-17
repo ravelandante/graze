@@ -1,6 +1,7 @@
 import { type FormEvent, type Ref, useId, useMemo, useState } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useStore } from "@store";
+import { catalogueDraftKey } from "@store/catalogueDrafts";
 import { Modal } from "@components/common/Modal";
 import LocationPin from "@components/map/LocationPin";
 import { PERSPECTIVE_OPTIONS } from "@lib/catalogue";
@@ -78,11 +79,15 @@ export function RecordingDetail({
       </div>
     );
   }
+  const ids = selection.map(({ id }) => id);
+  const draftKey = catalogueDraftKey(ids);
   // The pin sits outside the keyed editor so its map survives selection changes.
   return (
     <div className="flex-1 flex flex-col overflow-hidden">
       <RecordingEditor
-        key={selection.map(({ id }) => id).join(",")}
+        key={draftKey}
+        draftKey={draftKey}
+        ids={ids}
         selection={selection}
         tagInputRef={tagInputRef}
       />
@@ -92,19 +97,24 @@ export function RecordingDetail({
 }
 
 function RecordingEditor({
+  draftKey,
+  ids,
   selection,
   tagInputRef,
 }: {
+  draftKey: string;
+  ids: number[];
   selection: Recording[];
   tagInputRef?: Ref<HTMLInputElement>;
 }) {
-  const saveRecordings = useStore((s) => s.saveRecordings);
+  const draft = useStore((s) => s.catalogueDrafts.get(draftKey));
+  const editCatalogueDraft = useStore((s) => s.editCatalogueDraft);
+  const discardCatalogueDraft = useStore((s) => s.discardCatalogueDraft);
+  const saveCatalogueDraft = useStore((s) => s.saveCatalogueDraft);
   const forgetMissingRecordings = useStore((s) => s.forgetMissingRecordings);
   const recordings = useStore((s) => s.recordings);
   const titlePattern = useStore((s) => s.titlePattern);
   const formId = useId();
-  const [draft, setDraft] = useState<Partial<RecordingDetails>>({});
-  const [saving, setSaving] = useState(false);
   const [forgetIds, setForgetIds] = useState<number[]>([]);
   const [forgetting, setForgetting] = useState(false);
   const locations = useMemo(
@@ -113,23 +123,20 @@ function RecordingEditor({
   );
   const mics = useMemo(() => suggestions(recordings, "mic"), [recordings]);
 
-  const ids = selection.map(({ id }) => id);
+  const saving = draft?.status === "saving";
+  const saveFailed = draft?.status === "failed";
   const multiple = selection.length > 1;
   const missing = selection.filter(({ presence }) => presence === "missing");
   const offline = selection.filter(
     ({ presence }) => presence === "offline",
   ).length;
-  const changes = Object.entries(draft);
-  const dirty = selection.some((recording) =>
-    changes.some(
-      ([field, value]) => recording[field as keyof RecordingDetails] !== value,
-    ),
-  );
   const filePath = sharedValue(selection, "filePath");
   const recordedAt = sharedValue(selection, "recordedAt");
 
   function fieldValue(field: keyof RecordingDetails) {
-    return field in draft ? draft[field] : sharedValue(selection, field);
+    return draft && field in draft.changes
+      ? draft.changes[field]
+      : sharedValue(selection, field);
   }
 
   // Follows the location as it is typed, so the title it will get is visible before saving.
@@ -142,7 +149,7 @@ function RecordingEditor({
       : null;
 
   function edit(field: keyof RecordingDetails, value: string) {
-    setDraft((current) => ({ ...current, [field]: value || null }));
+    editCatalogueDraft(ids, field, value || null);
   }
 
   function clearMixed(field: keyof RecordingDetails, label: string) {
@@ -160,13 +167,9 @@ function RecordingEditor({
     );
   }
 
-  async function handleSave(event: FormEvent<HTMLFormElement>) {
+  function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!dirty || saving) return;
-    setSaving(true);
-    const saved = await saveRecordings(ids, draft);
-    if (saved) setDraft({});
-    setSaving(false);
+    void saveCatalogueDraft(draftKey);
   }
 
   async function confirmForget() {
@@ -398,13 +401,15 @@ function RecordingEditor({
         </details>
       </div>
       {/* Outside the scrolling area, so saving never needs a scroll down to the form's end. */}
-      {dirty && (
+      {draft && (
         <div className="flex items-center gap-2 border-t border-zinc-800 px-6 py-2">
-          <span className="flex-1 text-xs text-zinc-400">Unsaved changes</span>
+          <span className="flex-1 text-xs text-zinc-400">
+            {saveFailed ? "Save incomplete. Draft kept." : "Unsaved changes"}
+          </span>
           <button
             type="button"
             disabled={saving}
-            onClick={() => setDraft({})}
+            onClick={() => discardCatalogueDraft(draftKey)}
             className="rounded px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
           >
             Cancel
@@ -415,7 +420,7 @@ function RecordingEditor({
             disabled={saving}
             className="rounded bg-zinc-700 px-4 py-1.5 text-xs text-white hover:bg-zinc-600"
           >
-            {saving ? "Saving…" : "Save"}
+            {saving ? "Saving…" : saveFailed ? "Retry save" : "Save"}
           </button>
         </div>
       )}
