@@ -8,6 +8,8 @@ const TOKENS = [
   "date",
   "time",
   "location",
+  "region",
+  "country",
   "device",
   "mic",
   "original",
@@ -19,6 +21,8 @@ export type TitleFields = Pick<
   Recording,
   | "recordedAt"
   | "location"
+  | "region"
+  | "country"
   | "originator"
   | "mic"
   | "fileName"
@@ -84,6 +88,8 @@ export function renderTitle(
     date,
     time,
     location: recording.location?.trim() ?? "",
+    region: recording.region ?? "",
+    country: recording.country ?? "",
     device: recording.originator?.trim() ?? "",
     mic: recording.mic?.trim() ?? "",
     original: dot > 0 ? name.slice(0, dot) : name,

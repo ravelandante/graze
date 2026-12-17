@@ -44,7 +44,11 @@ import { withLocationPlaces } from "@lib/locations";
 import { EMPTY_VIEW, currentView } from "@lib/dynamicCollections";
 import { loadOrganiseTemplate, loadSetting } from "@lib/settings";
 import { emptyTitles, nextTitle, retitles } from "@lib/titles";
-import type { OrganiseResult, OrganiseTarget } from "@lib/organise";
+import {
+  NAME_FIELDS,
+  type OrganiseResult,
+  type OrganiseTarget,
+} from "@lib/organise";
 import {
   TRASH_NAME,
   findOverlappingFolder,
@@ -460,6 +464,57 @@ async function saveAutomaticTitles(
   }
 }
 
+// After fields or places change, automatic titles are rendered from the new fields and files are
+// organised from what their names were made of before.
+async function followEdits(
+  store: StoreApi<AppState>,
+  before: Map<number, Recording>,
+) {
+  const { recordings, titlePattern } = store.getState();
+  const titles = new Map<number, string | null>();
+  for (const recording of recordings) {
+    const previous = before.get(recording.id);
+    if (!previous) continue;
+    const title = nextTitle(previous, recording, titlePattern);
+    if (title !== recording.title) titles.set(recording.id, title);
+  }
+  try {
+    await saveTitles(store, titles);
+  } catch (error) {
+    flashStatus(store, `Could not save automatic titles. ${String(error)}`);
+    return;
+  }
+  const targets: OrganiseTarget[] = [];
+  for (const recording of store.getState().recordings) {
+    const previous = before.get(recording.id);
+    if (
+      previous &&
+      recording.status === "library" &&
+      recording.presence === "present" &&
+      NAME_FIELDS.some((field) => previous[field] !== recording[field])
+    ) {
+      const { title, location, mic, region, country } = previous;
+      targets.push({
+        id: recording.id,
+        previous: { title, location, mic, region, country },
+      });
+    }
+  }
+  await autoOrganiseRecordings(store, targets);
+}
+
+// The recordings that take a location's pin, before it changes.
+function usingPin(store: StoreApi<AppState>, name: string) {
+  return new Map(
+    store
+      .getState()
+      .recordings.filter(
+        ({ location, latitude }) => location === name && latitude === null,
+      )
+      .map((recording) => [recording.id, recording]),
+  );
+}
+
 async function saveTitles(
   store: StoreApi<AppState>,
   titles: Map<number, string | null>,
@@ -498,9 +553,9 @@ async function saveAndOrganiseTitles(
         ({ id, status, presence }) =>
           titles.has(id) && status === "library" && presence === "present",
       )
-      .map(({ id, title, location, mic }) => ({
+      .map(({ id, title, location, mic, region, country }) => ({
         id,
-        previous: { title, location, mic },
+        previous: { title, location, mic, region, country },
       })),
   );
 }
@@ -1141,49 +1196,63 @@ export const createLibrarySlice: StateCreator<
       }
     }),
 
-  pinLocation: async (name, point) => {
-    try {
-      const places = await setLocationPin(name, point);
+  pinLocation: (name, point) =>
+    reconcile(store, async () => {
+      const before = usingPin(store, name);
+      let places: Places | null;
+      try {
+        places = await setLocationPin(name, point);
+      } catch (error) {
+        flashStatus(store, `Could not pin ${name}. ${String(error)}`);
+        return false;
+      }
       const next = new Map(get().locationPins);
       if (point && places) next.set(name, { ...point, ...places });
       else next.delete(name);
       setLocationPins(store, next);
+      await followEdits(store, before);
       return true;
-    } catch (error) {
-      flashStatus(store, `Could not pin ${name}. ${String(error)}`);
-      return false;
-    }
-  },
+    }),
 
-  correctPlaces: async (target, places) => {
-    let saved: Places | null;
-    try {
-      saved = await dbCorrectPlaces(target, places);
-    } catch (error) {
-      flashStatus(store, `Could not correct the places. ${String(error)}`);
-      return false;
-    }
-    if (!saved) return true;
-    if (target.kind === "location") {
-      const { locationPins } = get();
-      const pin = locationPins.get(target.name);
-      if (pin)
-        setLocationPins(
-          store,
-          new Map(locationPins).set(target.name, { ...pin, ...saved }),
-        );
-    } else {
-      const ids = new Set(target.ids);
-      set(({ recordings }) => ({
-        recordings: recordings.map((recording) =>
-          ids.has(recording.id) && recording.latitude !== null
-            ? { ...recording, ...saved }
-            : recording,
-        ),
-      }));
-    }
-    return true;
-  },
+  correctPlaces: (target, places) =>
+    reconcile(store, async () => {
+      let saved: Places | null;
+      try {
+        saved = await dbCorrectPlaces(target, places);
+      } catch (error) {
+        flashStatus(store, `Could not correct the places. ${String(error)}`);
+        return false;
+      }
+      if (!saved) return true;
+      const before =
+        target.kind === "location"
+          ? usingPin(store, target.name)
+          : new Map(
+              get()
+                .recordings.filter(({ id }) => target.ids.includes(id))
+                .map((recording) => [recording.id, recording]),
+            );
+      if (target.kind === "location") {
+        const { locationPins } = get();
+        const pin = locationPins.get(target.name);
+        if (pin)
+          setLocationPins(
+            store,
+            new Map(locationPins).set(target.name, { ...pin, ...saved }),
+          );
+      } else {
+        const ids = new Set(target.ids);
+        set(({ recordings }) => ({
+          recordings: recordings.map((recording) =>
+            ids.has(recording.id) && recording.latitude !== null
+              ? { ...recording, ...saved }
+              : recording,
+          ),
+        }));
+      }
+      await followEdits(store, before);
+      return true;
+    }),
 
   retitleRecordings: (from, to) =>
     reconcile(store, () =>
@@ -1200,6 +1269,12 @@ export const createLibrarySlice: StateCreator<
   setRecordingsPoint: (ids, point) =>
     reconcile(store, async () => {
       if (ids.length === 0) return false;
+      const targets = new Set(ids);
+      const before = new Map(
+        get()
+          .recordings.filter(({ id }) => targets.has(id))
+          .map((recording) => [recording.id, recording]),
+      );
       let places: Places | null;
       try {
         places = await dbSetRecordingsPoint(ids, point);
@@ -1207,7 +1282,6 @@ export const createLibrarySlice: StateCreator<
         flashStatus(store, `Could not save the point. ${String(error)}`);
         return false;
       }
-      const targets = new Set(ids);
       set(({ recordings, locationPins }) => ({
         // Without its own point, a recording falls back to its location's places.
         recordings: withLocationPlaces(
@@ -1228,7 +1302,7 @@ export const createLibrarySlice: StateCreator<
         ),
       }));
       scheduleCatalogueWrites(store);
-      await saveAutomaticTitles(store, ids);
+      await followEdits(store, before);
       return true;
     }),
 
@@ -1288,7 +1362,7 @@ export const createLibrarySlice: StateCreator<
       ][];
       const { titlePattern } = get();
       const saved = new Map<number, RecordingDetails>();
-      const organiseTargets: OrganiseTarget[] = [];
+      const before = new Map<number, Recording>();
       const failures: string[] = [];
       set({ status: "Saving…" });
       for (const recording of recordings) {
@@ -1296,23 +1370,17 @@ export const createLibrarySlice: StateCreator<
           continue;
         const { id, title, notes, location, mic, perspective } = recording;
         const fields = { title, notes, location, mic, perspective, ...updates };
-        fields.title = nextTitle(
-          recording,
-          { ...recording, ...fields },
-          titlePattern,
-        );
+        // A new location's places are known once its pin is read back, so followEdits titles it.
+        if (!("location" in updates))
+          fields.title = nextTitle(
+            recording,
+            { ...recording, ...fields },
+            titlePattern,
+          );
         try {
           await updateRecording(id, fields);
           saved.set(id, fields);
-          if (
-            recording.status === "library" &&
-            recording.presence === "present" &&
-            (title !== fields.title ||
-              location !== fields.location ||
-              mic !== fields.mic)
-          ) {
-            organiseTargets.push({ id, previous: { title, location, mic } });
-          }
+          before.set(id, recording);
         } catch (error) {
           failures.push(`${recording.fileName}: ${String(error)}`);
         }
@@ -1328,7 +1396,7 @@ export const createLibrarySlice: StateCreator<
       if (saved.size) scheduleCatalogueWrites(store);
       // Renaming a location's last recording moves its pin to the new name.
       if ("location" in updates && saved.size) await refreshLocationPins(store);
-      await autoOrganiseRecordings(store, organiseTargets);
+      await followEdits(store, before);
       if (failures.length) {
         const summary =
           recordings.length === 1

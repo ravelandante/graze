@@ -12,9 +12,14 @@ use tauri_plugin_sql::DbInstances;
 
 pub(crate) mod moves;
 
+// A recording without its own point takes its location pin's places.
 const RECORDING_NAMES: &str =
     "r.file_name, COALESCE(r.original_file_name, r.file_name) AS original_file_name,
-     r.recorded_at, r.title, r.location, r.originator, r.mic";
+     r.recorded_at, r.title, r.location, r.originator, r.mic,
+     CASE WHEN r.latitude IS NOT NULL THEN r.region
+       ELSE (SELECT region FROM locations WHERE name = r.location) END AS region,
+     CASE WHEN r.latitude IS NOT NULL THEN r.country
+       ELSE (SELECT country FROM locations WHERE name = r.location) END AS country";
 
 #[derive(Clone, Copy)]
 enum Token {
@@ -24,6 +29,8 @@ enum Token {
     Time,
     Title,
     Location,
+    Region,
+    Country,
     Device,
     Mic,
     Original,
@@ -43,6 +50,8 @@ struct RecordingName<'a> {
     recorded_at: Option<&'a str>,
     title: Option<&'a str>,
     location: Option<&'a str>,
+    region: Option<&'a str>,
+    country: Option<&'a str>,
     device: Option<&'a str>,
     mic: Option<&'a str>,
 }
@@ -55,6 +64,8 @@ impl<'a> RecordingName<'a> {
             recorded_at: row.get("recorded_at"),
             title: row.get("title"),
             location: row.get("location"),
+            region: row.get("region"),
+            country: row.get("country"),
             device: row.get("originator"),
             mic: row.get("mic"),
         }
@@ -90,6 +101,8 @@ impl<'a> Template<'a> {
                     "time" => Token::Time,
                     "title" => Token::Title,
                     "location" => Token::Location,
+                    "region" => Token::Region,
+                    "country" => Token::Country,
                     "device" => Token::Device,
                     "mic" => Token::Mic,
                     "original" => Token::Original,
@@ -127,6 +140,8 @@ impl<'a> Template<'a> {
             Token::Time => &time,
             Token::Title => title,
             Token::Location => recording.location.unwrap_or("").trim(),
+            Token::Region => recording.region.unwrap_or(""),
+            Token::Country => recording.country.unwrap_or(""),
             Token::Device => recording.device.unwrap_or("").trim(),
             Token::Mic => recording.mic.unwrap_or("").trim(),
             Token::Original => original,
@@ -370,6 +385,8 @@ mod tests {
             recorded_at: Some("2026-06-01T02:03:04Z"),
             title: Some("Waves"),
             location: Some("Coast"),
+            region: Some("Eastern Cape"),
+            country: Some("South Africa"),
             device: Some("Tascam"),
             mic: Some("XY"),
         }
@@ -383,10 +400,10 @@ mod tests {
     fn renders_all_tokens_and_preserves_the_file_extension() {
         assert_eq!(
             render(
-                "{year}/{month}/{date} {time} {location} – {title} ({device} {mic}) {original}",
+                "{country}/{region}/{year}/{month}/{date} {time} {location} – {title} ({device} {mic}) {original}",
                 recording()
             ),
-            Path::new("2026/06/2026-06-01 02-03 Coast – Waves (Tascam XY) DR-05.001.WAV")
+            Path::new("South Africa/Eastern Cape/2026/06/2026-06-01 02-03 Coast – Waves (Tascam XY) DR-05.001.WAV")
         );
     }
 
@@ -394,9 +411,13 @@ mod tests {
     fn collapses_empty_tokens_and_folders() {
         let mut example = recording();
         example.location = None;
+        example.region = Some("");
         example.mic = Some(" ");
         assert_eq!(
-            render("{year}/{mic}/{date} {location} – {title}_{mic}", example),
+            render(
+                "{year}/{mic}/{region}/{date} {location} – {title}_{mic}",
+                example
+            ),
             Path::new("2026/2026-06-01 – Waves.WAV")
         );
         assert_eq!(

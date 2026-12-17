@@ -39,6 +39,8 @@ struct EditableNameFields {
     title: Option<String>,
     location: Option<String>,
     mic: Option<String>,
+    region: Option<String>,
+    country: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -175,6 +177,8 @@ async fn plan_moves(
                     title: previous.title.as_deref(),
                     location: previous.location.as_deref(),
                     mic: previous.mic.as_deref(),
+                    region: previous.region.as_deref(),
+                    country: previous.country.as_deref(),
                     ..recording
                 };
                 if template.render(before) == relative {
@@ -599,6 +603,8 @@ mod tests {
                         title: Some("Waves".into()),
                         location: Some("Nature".into()),
                         mic: None,
+                        region: None,
+                        country: None,
                     }),
                 }]
             };
@@ -613,6 +619,48 @@ mod tests {
                 paths(&pool).await,
                 [edited_path.to_str().unwrap(), other.to_str().unwrap()]
             );
+        });
+    }
+
+    #[test]
+    fn moves_a_recording_when_its_location_pin_changes_country() {
+        block_on(async {
+            let dir = tempfile::tempdir().unwrap();
+            let pool = open_db(dir.path()).await;
+            let root = dir.path().join("library");
+            let folder = add_folder(&pool, &root).await;
+            let from = root.join("Nature").join("Waves.wav");
+            let id = add_recording(&pool, folder, &from, "library", "present", "Waves").await;
+            sqlx::query(
+                "INSERT INTO locations (name, latitude, longitude, region, country, continent)
+                 VALUES ('Nature', 52.3, 0.29, 'England', 'United Kingdom', 'Europe')",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            let target = |country: Option<&str>| {
+                vec![OrganiseTarget {
+                    id,
+                    previous: Some(EditableNameFields {
+                        title: Some("Waves".into()),
+                        location: Some("Nature".into()),
+                        mic: None,
+                        region: country.map(|_| "England".into()),
+                        country: country.map(String::from),
+                    }),
+                }]
+            };
+            let run =
+                |targets| organise_targets(&pool, "{country}/{title}".into(), targets, PEAK_PREFIX);
+            assert!(run(target(Some("United Kingdom")))
+                .await
+                .unwrap()
+                .moved
+                .is_empty());
+            let result = run(target(None)).await.unwrap();
+            assert!(result.issues.is_empty(), "{:?}", result.issues);
+            assert_eq!(result.moved.len(), 1);
+            assert!(root.join("United Kingdom").join("Waves.wav").is_file());
         });
     }
 
@@ -636,6 +684,8 @@ mod tests {
                     title: Some("Waves".into()),
                     location: Some("Nature".into()),
                     mic: None,
+                    region: None,
+                    country: None,
                 }),
             }];
             let result = organise_targets(&pool, TEMPLATE.into(), targets, PEAK_PREFIX)

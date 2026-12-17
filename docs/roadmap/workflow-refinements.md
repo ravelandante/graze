@@ -1,6 +1,6 @@
 # Workflow refinements
 
-Milestone in progress. Part of the [improvements](../improvements.md#workflow-refinements).
+Milestone complete. Part of the [improvements](../improvements.md#workflow-refinements).
 
 Changes found by running a real recording workflow through Graze.
 
@@ -10,7 +10,7 @@ Changes found by running a real recording workflow through Graze.
 - [x] [Retitle on pattern change](#retitle-on-pattern-change)
 - [x] [Fill empty titles](#fill-empty-titles)
 - [x] [Derive places from pins](#derive-places-from-pins)
-- [ ] [Browse by place](#browse-by-place)
+- [x] [Browse by place](#browse-by-place)
 
 ## Type coordinates to pin
 

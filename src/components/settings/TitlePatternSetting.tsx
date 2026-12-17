@@ -102,7 +102,7 @@ export function TitlePatternSetting() {
           Available tokens are{" "}
           <code>
             {
-              "{year} {month} {date} {time} {location} {device} {mic} {original}"
+              "{year} {month} {date} {time} {location} {region} {country} {device} {mic} {original}"
             }
           </code>
           . Empty tokens are left out with their separators.
