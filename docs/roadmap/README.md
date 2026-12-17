@@ -34,6 +34,7 @@ The [improvements plan](../improvements.md) describes the decisions, parked idea
 | [Playback extras](playback-extras.md) | In progress |
 | [Workflow refinements](workflow-refinements.md) | Complete |
 | [Frontend tests](frontend-tests.md) | Complete |
+| [Desktop app icon](desktop-app-icon.md) | Complete |
 
 ## Audit
 
