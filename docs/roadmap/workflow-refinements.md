@@ -56,6 +56,6 @@ Nearest place can choose the wrong country close to a border or at sea. A pin's 
 
 ## Browse by place
 
-The location filter drills down from continent to country, region and location. Continent, Country and Region are table columns, and `{region}` and `{country}` are path template and title pattern tokens. A filter on a country can be saved as a dynamic collection.
+A recording's places are its own point's, or else its location pin's. Continent, Country and Region are filters that pick from the values in use, like Location, so that they combine with other filters, and the Location filter groups its locations by country and region. Location, Region, Country and Continent are table columns. `{region}` and `{country}` are path template and title pattern tokens. Pinning a location or a recording, correcting its places or removing its pin retitles automatic titles and organises files as a location edit does, so a correction can move every recording at a location when the template uses these tokens. A filter on a country can be saved as a dynamic collection.
 
-**Verification.** Filtering on Europe lists every recording pinned in Europe, and a dynamic collection for a country gains a recording when it is pinned there.
+**Verification.** Filtering on Europe lists every recording pinned in Europe, including those using their location's pin, and a dynamic collection for a country gains a recording when it is pinned there. With `{country}` in the title pattern, correcting a location's country retitles its recordings' automatic titles and leaves typed ones.
