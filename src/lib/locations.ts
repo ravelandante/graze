@@ -25,6 +25,24 @@ export function recordingPlaces(
   return (recording.location && pins.get(recording.location)) || null;
 }
 
+export interface Country {
+  name: string;
+  continent: string;
+  regions: string[];
+}
+
+let countries: Promise<Country[]> | undefined;
+
+// The gazetteer's countries never change while Graze runs.
+export function fetchCountries(): Promise<Country[]> {
+  return (countries ??= invoke<Country[]>("countries").catch(
+    (error: unknown) => {
+      countries = undefined;
+      throw error;
+    },
+  ));
+}
+
 export function formatPlaces({ region, country, continent }: Places): string {
   return [region, country, continent].filter(Boolean).join(", ");
 }

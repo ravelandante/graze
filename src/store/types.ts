@@ -5,6 +5,8 @@ import type {
   Collection,
   LibraryFolder,
   Pin,
+  PinTarget,
+  Places,
   Point,
   Recording,
   RecordingDetails,
@@ -108,6 +110,8 @@ export interface LibrarySlice {
   ) => Promise<boolean>;
   pinLocation: (name: string, point: Point | null) => Promise<boolean>;
   setRecordingsPoint: (ids: number[], point: Point | null) => Promise<boolean>;
+  // Without places, the correction is dropped.
+  correctPlaces: (target: PinTarget, places: Places | null) => Promise<boolean>;
   // Saves the titles that still follow the previous pattern from the new one.
   retitleRecordings: (from: string, to: string) => Promise<void>;
   fillEmptyTitles: () => Promise<void>;

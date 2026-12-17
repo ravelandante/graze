@@ -2,6 +2,7 @@ use crate::catalogue::Point;
 use crate::gazetteer::{self, Places};
 use crate::peaks;
 use crate::relink::relink_recordings;
+use serde::Deserialize;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection, Executor, SqliteConnection, SqlitePool};
 use std::collections::BTreeMap;
@@ -11,7 +12,7 @@ use tauri_plugin_sql::{DbInstances, DbPool};
 
 // The redesign started a new file so the pre-redesign graze.db is never read or altered.
 const DATABASE_FILE: &str = "library.db";
-const SCHEMA_VERSION: i64 = 12;
+const SCHEMA_VERSION: i64 = 13;
 const POINT_COLUMNS: [&str; 2] = [
     "latitude REAL CHECK (latitude BETWEEN -90 AND 90)",
     "longitude REAL CHECK ((longitude IS NULL) = (latitude IS NULL) AND longitude BETWEEN -180 AND 180)",
@@ -31,23 +32,31 @@ const LOCATIONS_SCHEMA: &str = "CREATE TABLE locations (
     BEGIN
         UPDATE locations SET name = new.location WHERE name = old.location;
     END;";
-// Points are moved by the scan as well as by pinning, so places are cleared here whichever path
-// moved one, and fill_places looks them up again.
 const PLACES_SCHEMA: &str = "ALTER TABLE locations ADD COLUMN region TEXT;
     ALTER TABLE locations ADD COLUMN country TEXT;
     ALTER TABLE locations ADD COLUMN continent TEXT;
     ALTER TABLE recordings ADD COLUMN region TEXT;
     ALTER TABLE recordings ADD COLUMN country TEXT;
-    ALTER TABLE recordings ADD COLUMN continent TEXT;
+    ALTER TABLE recordings ADD COLUMN continent TEXT;";
+// Points are moved by the scan as well as by pinning, so a moved point is marked stale here
+// whichever path moved it, and fill_places looks it up again. A corrected pin keeps its places
+// while its nearest place stays in the same country, which nearest_country remembers.
+const PLACE_LOOKUP_SCHEMA: &str =
+    "ALTER TABLE locations ADD COLUMN places_stale INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE locations ADD COLUMN places_corrected INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE locations ADD COLUMN nearest_country TEXT;
+    ALTER TABLE recordings ADD COLUMN places_stale INTEGER NOT NULL DEFAULT 1;
+    ALTER TABLE recordings ADD COLUMN places_corrected INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE recordings ADD COLUMN nearest_country TEXT;
     CREATE TRIGGER location_places_follow_pin AFTER UPDATE OF latitude, longitude ON locations
     WHEN old.latitude IS NOT new.latitude OR old.longitude IS NOT new.longitude
     BEGIN
-        UPDATE locations SET region = NULL, country = NULL, continent = NULL WHERE name = new.name;
+        UPDATE locations SET places_stale = 1 WHERE name = new.name;
     END;
     CREATE TRIGGER recording_places_follow_point AFTER UPDATE OF latitude, longitude ON recordings
     WHEN old.latitude IS NOT new.latitude OR old.longitude IS NOT new.longitude
     BEGIN
-        UPDATE recordings SET region = NULL, country = NULL, continent = NULL WHERE id = new.id;
+        UPDATE recordings SET places_stale = 1 WHERE id = new.id;
     END;";
 // A dynamic collection's members are computed from its saved view, a JSON search and
 // filters read by src/lib/dynamicCollections.ts, so it has no membership table.
@@ -121,12 +130,11 @@ async fn save_location_pin(
     .execute(&mut *transaction)
     .await?;
     fill_places(&mut transaction).await?;
-    let places = sqlx::query_as("SELECT region, country, continent FROM locations WHERE name = ?")
-        .bind(name)
-        .fetch_one(&mut *transaction)
+    let places = PinTarget::Location { name: name.into() }
+        .places(&mut transaction)
         .await?;
     transaction.commit().await?;
-    Ok(Some(places_from_row(places)))
+    Ok(places)
 }
 
 #[tauri::command]
@@ -141,7 +149,6 @@ pub async fn set_recordings_point(
         .map_err(|error| error.to_string())
 }
 
-// Every recording gets the same point, so the first one's places are everyone's.
 async fn save_recordings_point(
     pool: &SqlitePool,
     ids: &[i64],
@@ -158,80 +165,163 @@ async fn save_recordings_point(
     .execute(&mut *transaction)
     .await?;
     fill_places(&mut transaction).await?;
-    let places = match (point, ids.first()) {
-        (Some(_), Some(id)) => Some(places_from_row(
-            sqlx::query_as("SELECT region, country, continent FROM recordings WHERE id = ?")
-                .bind(id)
-                .fetch_one(&mut *transaction)
-                .await?,
-        )),
-        _ => None,
-    };
+    let places = PinTarget::Recordings { ids: ids.to_vec() }
+        .places(&mut transaction)
+        .await?;
     transaction.commit().await?;
     Ok(places)
 }
 
-fn places_from_row((region, country, continent): (String, String, String)) -> Places {
-    Places {
-        region,
-        country,
-        continent,
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub(crate) enum PinTarget {
+    Location { name: String },
+    Recordings { ids: Vec<i64> },
+}
+
+impl PinTarget {
+    // The pinned rows as a table and a condition with one parameter. Recordings without their own
+    // point use their location's places, so they are left out.
+    fn rows(&self) -> (&'static str, &'static str, String) {
+        match self {
+            Self::Location { name } => ("locations", "name = ?", name.clone()),
+            Self::Recordings { ids } => (
+                "recordings",
+                "id IN (SELECT value FROM json_each(?)) AND latitude IS NOT NULL",
+                serde_json::json!(ids).to_string(),
+            ),
+        }
     }
+
+    // The rows share a point, so the first one's places are everyone's.
+    async fn places(
+        &self,
+        connection: &mut SqliteConnection,
+    ) -> Result<Option<Places>, sqlx::Error> {
+        let (table, condition, parameter) = self.rows();
+        let row: Option<(String, String, String)> = sqlx::query_as(&format!(
+            "SELECT region, country, continent FROM {table} WHERE {condition} LIMIT 1"
+        ))
+        .bind(parameter)
+        .fetch_optional(&mut *connection)
+        .await?;
+        Ok(row.map(|(region, country, continent)| Places {
+            region,
+            country,
+            continent,
+        }))
+    }
+}
+
+// Without places, the correction is dropped and the nearest place's are looked up again.
+#[tauri::command]
+pub async fn correct_places(
+    instances: tauri::State<'_, DbInstances>,
+    target: PinTarget,
+    places: Option<Places>,
+) -> Result<Option<Places>, String> {
+    if places
+        .as_ref()
+        .is_some_and(|places| !gazetteer::is_known(places))
+    {
+        return Err("Pick the places from the lists".into());
+    }
+    let pool = library_pool(&instances).await?;
+    save_places_correction(&pool, &target, places.as_ref())
+        .await
+        .map_err(|error| error.to_string())
+}
+
+async fn save_places_correction(
+    pool: &SqlitePool,
+    target: &PinTarget,
+    places: Option<&Places>,
+) -> Result<Option<Places>, sqlx::Error> {
+    let (table, condition, parameter) = target.rows();
+    let mut transaction = pool.begin().await?;
+    match places {
+        Some(places) => {
+            sqlx::query(&format!(
+                "UPDATE {table} SET region = ?, country = ?, continent = ?, places_corrected = 1
+                 WHERE {condition}"
+            ))
+            .bind(&places.region)
+            .bind(&places.country)
+            .bind(&places.continent)
+            .bind(parameter)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        None => {
+            sqlx::query(&format!(
+                "UPDATE {table} SET places_corrected = 0, places_stale = 1 WHERE {condition}"
+            ))
+            .bind(parameter)
+            .execute(&mut *transaction)
+            .await?;
+            fill_places(&mut transaction).await?;
+        }
+    }
+    let places = target.places(&mut transaction).await?;
+    transaction.commit().await?;
+    Ok(places)
 }
 
 // The nearest town is looked up off the async threads, since the first lookup also decompresses
 // and indexes the gazetteer.
 pub(crate) async fn fill_places(connection: &mut SqliteConnection) -> Result<(), sqlx::Error> {
-    let locations: Vec<(String, f64, f64)> =
-        sqlx::query_as("SELECT name, latitude, longitude FROM locations WHERE country IS NULL")
-            .fetch_all(&mut *connection)
-            .await?;
-    let recordings: Vec<(i64, f64, f64)> = sqlx::query_as(
-        "SELECT id, latitude, longitude FROM recordings
-         WHERE latitude IS NOT NULL AND country IS NULL",
+    // Location pins always have a point, so only recordings lose theirs.
+    sqlx::query(
+        "UPDATE recordings SET region = NULL, country = NULL, continent = NULL,
+            places_corrected = 0, nearest_country = NULL, places_stale = 0
+         WHERE places_stale AND latitude IS NULL",
     )
-    .fetch_all(&mut *connection)
+    .execute(&mut *connection)
     .await?;
-    if locations.is_empty() && recordings.is_empty() {
+    let mut stale = Vec::new();
+    for table in ["locations", "recordings"] {
+        let rows: Vec<(i64, f64, f64)> = sqlx::query_as(&format!(
+            "SELECT rowid, latitude, longitude FROM {table} WHERE places_stale"
+        ))
+        .fetch_all(&mut *connection)
+        .await?;
+        stale.extend(rows.into_iter().map(|row| (table, row)));
+    }
+    if stale.is_empty() {
         return Ok(());
     }
-    let (locations, recordings) = tauri::async_runtime::spawn_blocking(move || {
-        let look_up = |latitude, longitude| {
-            gazetteer::places_at(&Point {
-                latitude,
-                longitude,
+    let found = tauri::async_runtime::spawn_blocking(move || {
+        stale
+            .into_iter()
+            .map(|(table, (rowid, latitude, longitude))| {
+                let places = gazetteer::places_at(&Point {
+                    latitude,
+                    longitude,
+                });
+                (table, rowid, places)
             })
-        };
-        (
-            locations
-                .into_iter()
-                .map(|(name, latitude, longitude)| (name, look_up(latitude, longitude)))
-                .collect::<Vec<_>>(),
-            recordings
-                .into_iter()
-                .map(|(id, latitude, longitude)| (id, look_up(latitude, longitude)))
-                .collect::<Vec<_>>(),
-        )
+            .collect::<Vec<_>>()
     })
     .await
     .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
-    for (name, places) in locations {
-        sqlx::query("UPDATE locations SET region = ?, country = ?, continent = ? WHERE name = ?")
-            .bind(places.region)
-            .bind(places.country)
-            .bind(places.continent)
-            .bind(name)
-            .execute(&mut *connection)
-            .await?;
-    }
-    for (id, places) in recordings {
-        sqlx::query("UPDATE recordings SET region = ?, country = ?, continent = ? WHERE id = ?")
-            .bind(places.region)
-            .bind(places.country)
-            .bind(places.continent)
-            .bind(id)
-            .execute(&mut *connection)
-            .await?;
+    // SET reads the row as it was, so each CASE compares against the previous nearest country.
+    for (table, rowid, places) in found {
+        sqlx::query(&format!(
+            "UPDATE {table} SET
+                region = CASE WHEN places_corrected AND nearest_country IS ?2 THEN region ELSE ?3 END,
+                country = CASE WHEN places_corrected AND nearest_country IS ?2 THEN country ELSE ?2 END,
+                continent = CASE WHEN places_corrected AND nearest_country IS ?2 THEN continent ELSE ?4 END,
+                places_corrected = places_corrected AND nearest_country IS ?2,
+                nearest_country = ?2,
+                places_stale = 0
+             WHERE rowid = ?1"
+        ))
+        .bind(rowid)
+        .bind(places.country)
+        .bind(places.region)
+        .bind(places.continent)
+        .execute(&mut *connection)
+        .await?;
     }
     Ok(())
 }
@@ -578,6 +668,17 @@ pub(crate) async fn migrate(path: &Path) -> Result<(), Box<dyn std::error::Error
     if matches!(version, 1..=11) {
         transaction.execute(PLACES_SCHEMA).await?;
     }
+    if version == 12 {
+        transaction
+            .execute(
+                "DROP TRIGGER location_places_follow_pin;
+                 DROP TRIGGER recording_places_follow_point;",
+            )
+            .await?;
+    }
+    if matches!(version, 1..=12) {
+        transaction.execute(PLACE_LOOKUP_SCHEMA).await?;
+    }
     // Also fills in existing pins on upgrade.
     fill_places(&mut transaction).await?;
     if version != SCHEMA_VERSION {
@@ -742,7 +843,8 @@ async fn create_schema(connection: &mut SqliteConnection) -> Result<(), sqlx::Er
         );
         {LOCATIONS_SCHEMA}
         {DYNAMIC_COLLECTIONS_SCHEMA}
-        {PLACES_SCHEMA}", POINT_COLUMNS[0], POINT_COLUMNS[1])
+        {PLACES_SCHEMA}
+        {PLACE_LOOKUP_SCHEMA}", POINT_COLUMNS[0], POINT_COLUMNS[1])
             .as_str(),
         )
         .await?;
@@ -757,6 +859,12 @@ mod tests {
     // Rolls a fresh database back to version 11, before places.
     const DROP_PLACES: &str = "DROP TRIGGER location_places_follow_pin;
         DROP TRIGGER recording_places_follow_point;
+        ALTER TABLE recordings DROP COLUMN places_stale;
+        ALTER TABLE recordings DROP COLUMN places_corrected;
+        ALTER TABLE recordings DROP COLUMN nearest_country;
+        ALTER TABLE locations DROP COLUMN places_stale;
+        ALTER TABLE locations DROP COLUMN places_corrected;
+        ALTER TABLE locations DROP COLUMN nearest_country;
         ALTER TABLE recordings DROP COLUMN region;
         ALTER TABLE recordings DROP COLUMN country;
         ALTER TABLE recordings DROP COLUMN continent;
@@ -1105,12 +1213,11 @@ mod tests {
             .await
             .unwrap();
             migrate(&path).await.unwrap();
-            let location: (String, String, String) =
-                sqlx::query_as("SELECT region, country, continent FROM locations")
-                    .fetch_one(&mut connection)
-                    .await
-                    .unwrap();
-            assert_eq!(places_from_row(location), wicken_fen());
+            let location = PinTarget::Location { name: "Fen".into() }
+                .places(&mut connection)
+                .await
+                .unwrap();
+            assert_eq!(location, Some(wicken_fen()));
             let recordings: Vec<(Option<String>, Option<String>)> =
                 sqlx::query_as("SELECT country, continent FROM recordings ORDER BY file_name")
                     .fetch_all(&mut connection)
@@ -1182,6 +1289,113 @@ mod tests {
                     .await
                     .unwrap();
             assert_eq!(countries, [None, Some("South Africa".into())]);
+        });
+    }
+
+    #[test]
+    fn keeps_a_correction_while_the_pin_stays_in_its_country() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_FILE);
+        block_on(async {
+            migrate(&path).await.unwrap();
+            let pool = sqlx::sqlite::SqlitePoolOptions::new()
+                .connect_with(SqliteConnectOptions::new().filename(&path))
+                .await
+                .unwrap();
+            sqlx::raw_sql(
+                "INSERT INTO library_folders (path) VALUES ('/library');
+                 INSERT INTO recordings (library_folder_id, file_path, file_name, location)
+                 VALUES (1, '/library/a.wav', 'a.wav', 'Fen');",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            let fen = PinTarget::Location { name: "Fen".into() };
+            let at = |latitude, longitude| Point {
+                latitude,
+                longitude,
+            };
+            let wales = Places {
+                region: "Wales".into(),
+                country: "United Kingdom".into(),
+                continent: "Europe".into(),
+            };
+            save_location_pin(&pool, "Fen", Some(&at(52.3074, 0.2905)))
+                .await
+                .unwrap();
+
+            let corrected = save_places_correction(&pool, &fen, Some(&wales))
+                .await
+                .unwrap();
+            assert_eq!(corrected.as_ref(), Some(&wales));
+            let nudged = save_location_pin(&pool, "Fen", Some(&at(52.31, 0.29)))
+                .await
+                .unwrap();
+            assert_eq!(nudged.as_ref(), Some(&wales));
+            let moved = save_location_pin(&pool, "Fen", Some(&at(-33.96, 25.6)))
+                .await
+                .unwrap();
+            assert_eq!(moved.unwrap().country, "South Africa");
+
+            save_location_pin(&pool, "Fen", Some(&at(52.3074, 0.2905)))
+                .await
+                .unwrap();
+            save_places_correction(&pool, &fen, Some(&wales))
+                .await
+                .unwrap();
+            let restored = save_places_correction(&pool, &fen, None).await.unwrap();
+            assert_eq!(restored, Some(wicken_fen()));
+
+            // A recording without its own point shows its location's places, which stay put.
+            let unpinned = PinTarget::Recordings { ids: vec![1] };
+            let corrected = save_places_correction(&pool, &unpinned, Some(&wales))
+                .await
+                .unwrap();
+            assert_eq!(corrected, None);
+            let country: Option<String> = sqlx::query_scalar("SELECT country FROM recordings")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(country, None);
+        });
+    }
+
+    #[test]
+    fn keeps_version_12_places_when_upgrading() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DATABASE_FILE);
+        block_on(async {
+            migrate(&path).await.unwrap();
+            let mut connection = open(&path).await;
+            sqlx::raw_sql(
+                "DROP TRIGGER location_places_follow_pin;
+                 DROP TRIGGER recording_places_follow_point;
+                 ALTER TABLE recordings DROP COLUMN places_stale;
+                 ALTER TABLE recordings DROP COLUMN places_corrected;
+                 ALTER TABLE recordings DROP COLUMN nearest_country;
+                 ALTER TABLE locations DROP COLUMN places_stale;
+                 ALTER TABLE locations DROP COLUMN places_corrected;
+                 ALTER TABLE locations DROP COLUMN nearest_country;
+                 CREATE TRIGGER location_places_follow_pin AFTER UPDATE OF latitude ON locations
+                 BEGIN SELECT 1; END;
+                 CREATE TRIGGER recording_places_follow_point AFTER UPDATE OF latitude ON recordings
+                 BEGIN SELECT 1; END;
+                 PRAGMA user_version = 12;
+                 INSERT INTO locations (name, latitude, longitude, region, country, continent)
+                 VALUES ('Fen', 52.3074, 0.2905, 'England', 'United Kingdom', 'Europe');",
+            )
+            .execute(&mut connection)
+            .await
+            .unwrap();
+            migrate(&path).await.unwrap();
+            assert_eq!(version(&mut connection).await, SCHEMA_VERSION);
+            let row: (String, bool, bool) = sqlx::query_as(
+                "SELECT nearest_country, places_stale, places_corrected FROM locations",
+            )
+            .fetch_one(&mut connection)
+            .await
+            .unwrap();
+            assert_eq!(row, ("United Kingdom".into(), false, false));
         });
     }
 

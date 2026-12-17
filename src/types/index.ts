@@ -68,6 +68,9 @@ export interface Places {
 
 export type Pin = Point & Places;
 
+export type PinTarget =
+  { kind: "location"; name: string } | { kind: "recordings"; ids: number[] };
+
 export type RecordingDetails = Pick<
   Recording,
   "title" | "notes" | "location" | "mic" | "perspective"

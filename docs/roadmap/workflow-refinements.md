@@ -9,7 +9,7 @@ Changes found by running a real recording workflow through Graze.
 - [x] [Save automatic titles](#save-automatic-titles)
 - [x] [Retitle on pattern change](#retitle-on-pattern-change)
 - [x] [Fill empty titles](#fill-empty-titles)
-- [ ] [Derive places from pins](#derive-places-from-pins)
+- [x] [Derive places from pins](#derive-places-from-pins)
 - [ ] [Browse by place](#browse-by-place)
 
 ## Type coordinates to pin

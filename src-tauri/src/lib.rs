@@ -254,6 +254,8 @@ pub fn run() {
             database::upsert_recordings,
             database::pin_location,
             database::set_recordings_point,
+            database::correct_places,
+            gazetteer::countries,
             gazetteer::suggest_places,
             library::allow_library_folders,
             library::create_library_folder,

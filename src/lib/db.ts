@@ -5,6 +5,7 @@ import type {
   Collection,
   LibraryFolder,
   Pin,
+  PinTarget,
   Places,
   Point,
   Recording,
@@ -180,6 +181,15 @@ export async function setRecordingsPoint(
 ): Promise<Places | null> {
   await getDb();
   return invoke<Places | null>("set_recordings_point", { ids, point });
+}
+
+// Without places, the correction is dropped and the nearest place's come back.
+export async function correctPlaces(
+  target: PinTarget,
+  places: Places | null,
+): Promise<Places | null> {
+  await getDb();
+  return invoke<Places | null>("correct_places", { target, places });
 }
 
 export async function fetchLocationPins(): Promise<Map<string, Pin>> {

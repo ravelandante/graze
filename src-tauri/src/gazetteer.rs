@@ -1,8 +1,7 @@
 use crate::catalogue::Point;
 use crate::coordinates;
 use flate2::read::GzDecoder;
-use serde::Serialize;
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
 use std::io::Read;
 use std::sync::LazyLock;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
@@ -18,11 +17,15 @@ const REGION_RADIUS_KM: f64 = 50.0;
 
 static GAZETTEER: LazyLock<Gazetteer> = LazyLock::new(|| {
     let mut gazetteer = Gazetteer::parse(&decompress(DATA));
-    gazetteer.continents = decompress(COUNTRIES)
+    gazetteer.countries = decompress(COUNTRIES)
         .lines()
         .filter_map(|line| {
             let mut fields = line.split('\t');
-            Some((fields.next()?.into(), fields.next()?.into()))
+            Some(Country {
+                name: fields.next()?.into(),
+                continent: fields.next()?.into(),
+                regions: fields.map(String::from).collect(),
+            })
         })
         .collect();
     gazetteer
@@ -48,7 +51,7 @@ pub(crate) struct Place {
 
 // Empty strings rather than options, because a looked-up pin always has a country and a far
 // one has no region.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Places {
     pub region: String,
     pub country: String,
@@ -63,7 +66,15 @@ struct Gazetteer {
     // Unit vectors of the places, so the nearest is the largest dot product, with no trigonometry
     // per place when filling thousands of pins on upgrade.
     vectors: Vec<[f64; 3]>,
-    continents: HashMap<String, String>,
+    // Sorted by name.
+    countries: Vec<Country>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub(crate) struct Country {
+    name: String,
+    continent: String,
+    regions: Vec<String>,
 }
 
 impl Gazetteer {
@@ -101,7 +112,7 @@ impl Gazetteer {
             places,
             keys,
             vectors,
-            continents: HashMap::new(),
+            countries: Vec::new(),
         }
     }
 
@@ -124,11 +135,28 @@ impl Gazetteer {
             },
             country: place.country.clone(),
             continent: self
-                .continents
-                .get(&place.country)
-                .cloned()
+                .country(&place.country)
+                .map(|country| country.continent.clone())
                 .unwrap_or_default(),
         }
+    }
+
+    fn country(&self, name: &str) -> Option<&Country> {
+        self.countries
+            .binary_search_by(|country| country.name.as_str().cmp(name))
+            .ok()
+            .map(|index| &self.countries[index])
+    }
+
+    // A correction is picked from these lists, so that a typo never becomes a place of its own.
+    fn is_known(&self, places: &Places) -> bool {
+        self.country(&places.country).is_some_and(|country| {
+            (places.region.is_empty() || country.regions.contains(&places.region))
+                && self
+                    .countries
+                    .iter()
+                    .any(|other| other.continent == places.continent)
+        })
     }
 
     // Exact matches win outright, so a prefix match never crowds out the place that was named.
@@ -163,6 +191,17 @@ impl Gazetteer {
 
 pub(crate) fn places_at(point: &Point) -> Places {
     GAZETTEER.places_at(point)
+}
+
+pub(crate) fn is_known(places: &Places) -> bool {
+    GAZETTEER.is_known(places)
+}
+
+#[tauri::command]
+pub async fn countries() -> Result<Vec<Country>, String> {
+    tauri::async_runtime::spawn_blocking(|| GAZETTEER.countries.clone())
+        .await
+        .map_err(|error| error.to_string())
 }
 
 fn unit_vector(latitude: f64, longitude: f64) -> [f64; 3] {
@@ -276,6 +315,22 @@ mod tests {
         );
         // Across the antimeridian from Fiji's Labasa.
         assert_eq!(places(-16.43, -179.9).1, "Fiji");
+    }
+
+    #[test]
+    fn knows_only_listed_places() {
+        let known = |region: &str, country: &str, continent: &str| {
+            is_known(&Places {
+                region: region.into(),
+                country: country.into(),
+                continent: continent.into(),
+            })
+        };
+        assert!(known("Wales", "United Kingdom", "Europe"));
+        assert!(known("", "Russia", "Asia"));
+        assert!(!known("Wales", "Ireland", "Europe"));
+        assert!(!known("", "Englnad", "Europe"));
+        assert!(!known("", "Ireland", "Atlantis"));
     }
 
     #[test]

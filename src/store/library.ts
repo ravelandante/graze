@@ -24,6 +24,7 @@ import {
   fetchLocationPins,
   setLocationPin,
   setRecordingsPoint as dbSetRecordingsPoint,
+  correctPlaces as dbCorrectPlaces,
   fetchRecordings,
   fetchRecordingsByPaths,
   insertCollection,
@@ -1143,6 +1144,39 @@ export const createLibrarySlice: StateCreator<
       flashStatus(store, `Could not pin ${name}. ${String(error)}`);
       return false;
     }
+  },
+
+  correctPlaces: async (target, places) => {
+    let saved: Places | null;
+    try {
+      saved = await dbCorrectPlaces(target, places);
+    } catch (error) {
+      flashStatus(store, `Could not correct the places. ${String(error)}`);
+      return false;
+    }
+    if (!saved) return true;
+    if (target.kind === "location") {
+      set(({ locationPins }) => {
+        const pin = locationPins.get(target.name);
+        if (!pin) return {};
+        return {
+          locationPins: new Map(locationPins).set(target.name, {
+            ...pin,
+            ...saved,
+          }),
+        };
+      });
+    } else {
+      const ids = new Set(target.ids);
+      set(({ recordings }) => ({
+        recordings: recordings.map((recording) =>
+          ids.has(recording.id) && recording.latitude !== null
+            ? { ...recording, ...saved }
+            : recording,
+        ),
+      }));
+    }
+    return true;
   },
 
   retitleRecordings: (from, to) =>
