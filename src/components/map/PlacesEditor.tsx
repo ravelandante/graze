@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Pencil } from "lucide-react";
 import { useStore } from "@store";
 import { fetchCountries, formatPlaces, type Country } from "@lib/locations";
 import type { PinTarget, Places } from "@types";
@@ -47,9 +48,11 @@ export function PlacesEditor({
           <button
             type="button"
             onClick={() => void startEditing()}
-            className="rounded px-2 py-0.5 text-zinc-300 hover:bg-zinc-800"
+            aria-label="Correct places"
+            title="Correct places"
+            className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
           >
-            Correct…
+            <Pencil size={12} strokeWidth={1.5} />
           </button>
         )}
       </div>
