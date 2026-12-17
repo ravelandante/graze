@@ -31,5 +31,6 @@ Walk through every feature on the Windows PC and list each problem in the [Windo
 - Organise and Import, including file names that are invalid on Windows.
 - Shortcuts, menus, fonts, and WebView2 rendering.
 - Playback, noted briefly, since the engine replaces it.
+- Whether playback follows a change of the system's default output, which cpal does only on some backends. If it does not, the engine has to reopen the output as it does when a chosen device is unplugged.
 
 **Verification.** The Windows track document lists the findings as steps.

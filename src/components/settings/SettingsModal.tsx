@@ -8,6 +8,7 @@ import { useStore } from "@store";
 import { ImportDestinationSetting } from "./ImportDestinationSetting";
 import { LibraryFolderList } from "./LibraryFolderList";
 import { OrganiseTemplateSetting } from "./OrganiseTemplateSetting";
+import { OutputDeviceSetting } from "./OutputDeviceSetting";
 import { TitlePatternSetting } from "./TitlePatternSetting";
 
 const SECTIONS = [
@@ -144,39 +145,47 @@ function PlaybackSection() {
   const { min, max } = LEVEL_MATCH_TARGET;
 
   return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between gap-4">
-        <label
-          htmlFor="level-match-target"
-          className="text-sm font-semibold text-white"
+    <div className="space-y-5">
+      <OutputDeviceSetting />
+      <div className="space-y-1">
+        <div className="flex items-center justify-between gap-4">
+          <label
+            htmlFor="level-match-target"
+            className="text-sm font-semibold text-white"
+          >
+            Level match target (LUFS)
+          </label>
+          <input
+            id="level-match-target"
+            type="number"
+            min={min}
+            max={max}
+            step={1}
+            required
+            defaultValue={target}
+            aria-describedby="level-match-target-description"
+            className="w-24 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-right text-sm text-white"
+            onChange={({ currentTarget }) => {
+              if (currentTarget.validity.valid) {
+                setTarget(currentTarget.valueAsNumber);
+              }
+            }}
+            onBlur={({ currentTarget }) => {
+              currentTarget.value = String(
+                useStore.getState().levelMatchTarget,
+              );
+            }}
+          />
+        </div>
+        <p
+          id="level-match-target-description"
+          className="text-xs text-zinc-500"
         >
-          Level match target (LUFS)
-        </label>
-        <input
-          id="level-match-target"
-          type="number"
-          min={min}
-          max={max}
-          step={1}
-          required
-          defaultValue={target}
-          aria-describedby="level-match-target-description"
-          className="w-24 rounded border border-zinc-700 bg-zinc-950 px-2 py-1 text-right text-sm text-white"
-          onChange={({ currentTarget }) => {
-            if (currentTarget.validity.valid) {
-              setTarget(currentTarget.valueAsNumber);
-            }
-          }}
-          onBlur={({ currentTarget }) => {
-            currentTarget.value = String(useStore.getState().levelMatchTarget);
-          }}
-        />
+          With Level match on, each recording plays at this loudness, from {min}{" "}
+          to {max}. Boosts stop at +12 dB and a limiter keeps peaks from
+          clipping. Files are never changed.
+        </p>
       </div>
-      <p id="level-match-target-description" className="text-xs text-zinc-500">
-        With Level match on, each recording plays at this loudness, from {min}{" "}
-        to {max}. Boosts stop at +12 dB and a limiter keeps peaks from clipping.
-        Files are never changed.
-      </p>
     </div>
   );
 }

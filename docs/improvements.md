@@ -130,7 +130,7 @@ Running a real recording workflow through Graze asked for three changes. The pla
 
 ### Playback extras
 
-- **Status.** Not started. [Track document](roadmap/playback-extras.md)
+- **Status.** In progress. [Track document](roadmap/playback-extras.md)
 - **Scope.** Output device selection, varispeed and pitch, and scrubbing.
 
 ### Workflow refinements

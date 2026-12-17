@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { PlaybackPosition } from "./playbackPosition";
+import { loadSetting } from "./settings";
 
 export interface PositionReading {
   seconds: number;
@@ -19,6 +20,13 @@ export interface PlaybackRange {
   start: number;
   end: number;
   fadeSeconds: number;
+}
+
+export interface OutputDevices {
+  defaultName: string | null;
+  devices: { id: string; name: string }[];
+  /** Null follows the system default, as after the chosen device was unplugged. */
+  chosen: string | null;
 }
 
 export type EngineState =
@@ -104,6 +112,9 @@ positions.onmessage = (reading) => {
   if (reading.duration !== state.duration)
     update({ duration: reading.duration });
 };
+void invoke("playback_set_output", {
+  id: loadSetting("outputDevice", null)?.id ?? null,
+});
 void invoke("playback_subscribe", { channel: positions });
 
 void listen<EngineState>("playback:state", ({ payload }) => {
@@ -186,6 +197,12 @@ export const engine = {
   setRange: (range: PlaybackRange | null) =>
     send<void>("playback_set_range", { range }),
   setLoop: (looping: boolean) => send<void>("playback_set_loop", { looping }),
+  /** Null follows the system default. */
+  setOutput: (id: string | null) => send<void>("playback_set_output", { id }),
+  outputDevices: () => invoke<OutputDevices>("playback_output_devices"),
+  /** The chosen device was unplugged, and playback moved to the system default. */
+  onOutputLost: (handler: () => void) =>
+    listen("playback:output-lost", () => handler()),
   onState: (handler: (state: EngineState) => void) =>
     listen<EngineState>("playback:state", (event) => handler(event.payload)),
 };

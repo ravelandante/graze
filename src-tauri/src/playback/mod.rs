@@ -16,7 +16,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::file_version;
 use convert::Converter;
-use output::Output;
+use output::{Output, OutputDevices};
 use preload::Preloads;
 use source::Source;
 use track::{Range, Track};
@@ -77,7 +77,10 @@ enum Message {
     SetGain(Option<f32>),
     SetRange(Option<Range>),
     SetLoop(bool),
-    OutputError(cpal::Error),
+    SetOutput(Option<String>),
+    ChosenOutput(Reply<Option<String>>),
+    /// An error from the output opened as the given one in sequence.
+    OutputError(u64, cpal::Error),
 }
 
 /// Plays recordings on a thread of its own, which owns the output stream.
@@ -95,6 +98,8 @@ impl Playback {
             positions: None,
             gain_db: None,
             looping: false,
+            device: None,
+            outputs_opened: 0,
             preloads: Preloads::default(),
             last_reading: Instant::now(),
         };
@@ -201,6 +206,33 @@ pub fn playback_set_loop(playback: tauri::State<'_, Playback>, looping: bool) {
     let _ = playback.0.send(Message::SetLoop(looping));
 }
 
+/// Plays through the device with `id`, or follows the system default for `None`.
+#[tauri::command]
+pub fn playback_set_output(playback: tauri::State<'_, Playback>, id: Option<String>) {
+    let _ = playback.0.send(Message::SetOutput(id));
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputChoice {
+    #[serde(flatten)]
+    devices: OutputDevices,
+    /// The device playback is meant to use, which is `None` after the chosen
+    /// one was unplugged.
+    chosen: Option<String>,
+}
+
+#[tauri::command]
+pub async fn playback_output_devices(
+    playback: tauri::State<'_, Playback>,
+) -> Result<OutputChoice, String> {
+    let chosen = playback.request(Message::ChosenOutput).await?;
+    let devices = tauri::async_runtime::spawn_blocking(output::output_devices)
+        .await
+        .map_err(|error| error.to_string())??;
+    Ok(OutputChoice { devices, chosen })
+}
+
 #[tauri::command]
 pub async fn playback_play(playback: tauri::State<'_, Playback>) -> Result<(), String> {
     playback.request(Message::Play).await
@@ -230,6 +262,9 @@ struct Engine {
     positions: Option<Channel<PositionReading>>,
     gain_db: Option<f32>,
     looping: bool,
+    /// The chosen output device's id, or `None` to follow the system default.
+    device: Option<String>,
+    outputs_opened: u64,
     preloads: Preloads,
     last_reading: Instant,
 }
@@ -285,7 +320,21 @@ impl Engine {
                     self.looping = looping;
                     self.change(|track| track.set_looping(looping));
                 }
-                Some(Message::OutputError(error)) => self.output_error(error),
+                Some(Message::SetOutput(id)) => {
+                    if id != self.device {
+                        self.device = id;
+                        self.reopen_output();
+                    }
+                }
+                Some(Message::ChosenOutput(reply)) => {
+                    let _ = reply.send(Ok(self.device.clone()));
+                }
+                // A replaced output can still report errors, such as an unplugged device's.
+                Some(Message::OutputError(opened, error)) => {
+                    if opened == self.outputs_opened {
+                        self.output_error(error);
+                    }
+                }
                 None => {}
             }
             let ended = self.check_ended();
@@ -427,14 +476,46 @@ impl Engine {
     fn output(&mut self) -> Result<&mut Output, String> {
         if self.output.is_none() {
             let messages = self.messages.clone();
-            let output = Output::open(move |error| {
-                let _ = messages.send(Message::OutputError(error));
+            self.outputs_opened += 1;
+            let opened = self.outputs_opened;
+            let output = Output::open(self.device.as_deref(), move |error| {
+                let _ = messages.send(Message::OutputError(opened, error));
             })?;
             output.set_gain(self.gain_db);
             self.output = Some(output);
             self.preloads.clear();
         }
         Ok(self.output.as_mut().unwrap())
+    }
+
+    /// Moves to the chosen device. The loaded recording carries on from where
+    /// it was, converted for the new device.
+    fn reopen_output(&mut self) {
+        let Some(old) = self.output.take() else {
+            return;
+        };
+        let seconds = self
+            .track
+            .as_ref()
+            .map(|track| track.recording_time(old.position().seconds));
+        drop(old);
+        let result = (|| {
+            let output = self.output()?;
+            let (sample_rate, channels) = (output.sample_rate, output.channels);
+            if let (Some(track), Some(seconds)) = (&mut self.track, seconds) {
+                track.convert_for(sample_rate, channels)?;
+                let start = track.seek(seconds)?;
+                let output = self.output.as_mut().unwrap();
+                output.restart(start, None);
+                if self.playing {
+                    output.set_playing(true)?;
+                }
+            }
+            Ok(())
+        })();
+        if let Err(message) = result {
+            self.fail(message);
+        }
     }
 
     fn play(&mut self) -> Result<(), String> {
@@ -515,6 +596,14 @@ impl Engine {
             // Playing on through the speakers after headphones are unplugged would be a surprise.
             cpal::ErrorKind::DeviceChanged => {
                 let _ = self.pause();
+            }
+            // A chosen device was unplugged, so playback moves to the system
+            // default until the device is chosen again.
+            cpal::ErrorKind::DeviceNotAvailable if self.device.is_some() => {
+                let _ = self.pause();
+                self.device = None;
+                self.reopen_output();
+                let _ = self.app.emit("playback:output-lost", ());
             }
             cpal::ErrorKind::Xrun | cpal::ErrorKind::RealtimeDenied => {}
             _ => {

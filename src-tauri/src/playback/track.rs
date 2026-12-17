@@ -62,6 +62,17 @@ impl Track {
         self.looping
     }
 
+    /// Converts for a different output from the next seek on.
+    pub fn convert_for(&mut self, sample_rate: u32, channels: usize) -> Result<(), String> {
+        self.converter = Converter::new(
+            self.source.sample_rate,
+            self.source.channels,
+            sample_rate,
+            channels,
+        )?;
+        Ok(())
+    }
+
     /// Decodes until at least `samples` are pending, so that playback can start
     /// from memory. Decoding later carries on from where this stops.
     pub fn decode_ahead(&mut self, samples: usize) -> Result<(), String> {
@@ -336,6 +347,19 @@ mod tests {
         track.set_looping(true);
         assert_eq!(track.seek(0.5).unwrap(), 0.1);
         assert!(!track.decoded_all);
+    }
+
+    #[test]
+    fn carries_on_from_a_seek_after_converting_for_another_output() {
+        let mut track = track(30_000, false);
+        track.seek(0.0).unwrap();
+        decode(&mut track, 4_800);
+        track.convert_for(48_000, 2).unwrap();
+        track.seek(0.25).unwrap();
+        let played = decode(&mut track, usize::MAX);
+        assert_eq!(played.len(), (30_000 - 12_000) * 2);
+        let left: Vec<f32> = played.iter().step_by(2).copied().collect();
+        assert_eq!(frames(&left), (12_000..30_000).collect::<Vec<_>>());
     }
 
     #[test]

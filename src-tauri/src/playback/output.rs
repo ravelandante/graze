@@ -5,6 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, StreamConfig};
 use rtrb::{Consumer, Producer, RingBuffer};
+use serde::Serialize;
 
 use super::level::Level;
 
@@ -107,7 +108,53 @@ pub struct Position {
     pub heard_at_ms: Option<f64>,
 }
 
-/// The default output device, fed through a lock-free ring buffer.
+#[derive(Serialize)]
+pub struct OutputDevice {
+    id: String,
+    name: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputDevices {
+    default_name: Option<String>,
+    devices: Vec<OutputDevice>,
+}
+
+fn device_name(device: &cpal::Device) -> Option<String> {
+    device
+        .description()
+        .ok()
+        .map(|description| description.name().to_string())
+}
+
+pub fn output_devices() -> Result<OutputDevices, String> {
+    let host = cpal::default_host();
+    let devices = host
+        .output_devices()
+        .map_err(|error| error.to_string())?
+        .filter_map(|device| {
+            Some(OutputDevice {
+                id: device.id().ok()?.to_string(),
+                name: device_name(&device)?,
+            })
+        })
+        .collect();
+    Ok(OutputDevices {
+        default_name: host.default_output_device().as_ref().and_then(device_name),
+        devices,
+    })
+}
+
+/// The chosen device while it is connected, and otherwise the system default.
+fn find_device(id: Option<&str>) -> Option<cpal::Device> {
+    let host = cpal::default_host();
+    id.and_then(|id| id.parse().ok())
+        .and_then(|id| host.device_by_id(&id))
+        .or_else(|| host.default_output_device())
+}
+
+/// An output device, fed through a lock-free ring buffer.
 pub struct Output {
     stream: cpal::Stream,
     playing: Arc<AtomicBool>,
@@ -128,10 +175,13 @@ pub struct Output {
 }
 
 impl Output {
-    pub fn open(on_error: impl FnMut(cpal::Error) + Send + 'static) -> Result<Self, String> {
-        let device = cpal::default_host()
-            .default_output_device()
-            .ok_or("No audio output device")?;
+    /// Opens the device with `id`, or the system default for `None` or a
+    /// device that is not connected.
+    pub fn open(
+        id: Option<&str>,
+        on_error: impl FnMut(cpal::Error) + Send + 'static,
+    ) -> Result<Self, String> {
+        let device = find_device(id).ok_or("No audio output device")?;
         let supported = device
             .default_output_config()
             .map_err(|error| error.to_string())?;

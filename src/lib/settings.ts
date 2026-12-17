@@ -18,6 +18,8 @@ type SettingMap = {
   autoOrganise: boolean;
   detailedMaps: boolean;
   pinOpen: boolean;
+  /** Null follows the system default. The name shows while the device is not connected. */
+  outputDevice: { id: string; name: string } | null;
 };
 
 export function loadImportDestination(): string {

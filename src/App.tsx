@@ -23,6 +23,7 @@ import { matchesCatalogueSearch } from "./lib/catalogue";
 import { shortcutsBlocked } from "./lib/shortcuts";
 import { neighbourIds } from "./lib/neighbours";
 import { engine } from "./lib/playback";
+import { loadSetting } from "./lib/settings";
 import { CollectionSidebar } from "@components/collections/CollectionSidebar";
 import { RecordingList } from "@components/recordings/RecordingList";
 import { RecordingDetail } from "@components/recordings/RecordingDetail";
@@ -54,6 +55,7 @@ export default function App() {
   const reconcileWatchPaths = useStore((s) => s.reconcileWatchPaths);
   const isSettingsOpen = useStore((s) => s.isSettingsOpen);
   const setSettingsOpen = useStore((s) => s.setSettingsOpen);
+  const setStatus = useStore((s) => s.setStatus);
   const needsSetup = useStore(
     (s) => s.libraryLoaded && s.libraryFolders.length === 0,
   );
@@ -103,6 +105,14 @@ export default function App() {
     reconcileWatchPaths,
     startupAttempt,
   ]);
+
+  useEffect(() => {
+    const unlisten = engine.onOutputLost(() => {
+      const name = loadSetting("outputDevice", null)?.name ?? "The output";
+      setStatus(`${name} disconnected. Playing through the system default.`);
+    });
+    return () => void unlisten.then((stop) => stop());
+  }, [setStatus]);
 
   useEffect(() => {
     // The conventional settings shortcut on both macOS and Windows.
