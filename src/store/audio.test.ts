@@ -54,6 +54,7 @@ afterEach(() => {
 });
 
 it("replaces a stale waveform with peaks for the current file version", async () => {
+  vi.useFakeTimers();
   const current = recording(1, { fileVersion: "v2" });
   const newPeaks = [
     [0.1, 0.8],
@@ -74,15 +75,82 @@ it("replaces a stale waveform with peaks for the current file version", async ()
   state().setSelectedRecordingId(current.id);
 
   await state().loadPeaks(current.id);
+  await vi.advanceTimersByTimeAsync(0);
 
-  await vi.waitFor(() =>
-    expect(state().peaksCache.get(current.id)).toEqual(newPeaks),
-  );
+  expect(state().peaksCache.get(current.id)).toEqual(newPeaks);
   expect(db.fetchPeaks).toHaveBeenCalledWith(current.id, "v2");
   expect(state().peakVersions.get(current.id)).toBe("v2");
+  expect(state().recordings[0]).toBe(current);
+
+  await vi.runAllTimersAsync();
+
   expect(state().recordings).toMatchObject([
     { loudnessLufs: -21, samplePeak: 0.8 },
   ]);
+});
+
+it("batches completed summaries and skips recordings changed or removed before the flush", async () => {
+  vi.useFakeTimers();
+  const rows = Array.from({ length: 7 }, (_, index) => recording(index + 1));
+  const [first, second, moved, replaced, offline, changed, deleted] = rows;
+  const summary = { loudnessLufs: -24, samplePeak: 0.7 };
+  const compute = vi.fn().mockResolvedValue(summary);
+  let changedVersion = "v1";
+  native.mockImplementation(async (command, args) => {
+    if (command === "file_versions")
+      return (args as { paths: string[] }).paths.map((path) =>
+        path === changed.filePath ? changedVersion : "v1",
+      );
+    if (command === "compute_peaks") return compute(args);
+    throw new Error(`Unexpected command: ${command}`);
+  });
+  useStore.setState({ recordings: rows });
+
+  await state().startPeakComputation(rows);
+  await vi.advanceTimersByTimeAsync(0);
+  await state().startPeakComputation(rows);
+  expect(compute).toHaveBeenCalledTimes(rows.length);
+  expect(state().recordings).toBe(rows);
+
+  const peaks = [[0.2, 0.7]];
+  vi.mocked(db.fetchPeaks).mockResolvedValue(peaks);
+  state().setSelectedRecordingId(second.id);
+  await state().loadPeaks(second.id);
+  expect(state().peaksCache.get(second.id)).toEqual(peaks);
+  expect(state().peakVersions.get(second.id)).toBe("v1");
+  expect(state().recordings).toBe(rows);
+
+  changedVersion = "v2";
+  await state().checkPeakSources([changed]);
+  const latest = [
+    { ...first, title: "edited while the results were queued" },
+    second,
+    { ...moved, filePath: "/library/moved.wav" },
+    { ...replaced, fileVersion: "v2" },
+    { ...offline, presence: "offline" as const },
+    changed,
+  ];
+  useStore.setState({ recordings: latest });
+  const updates = vi.fn();
+  const unsubscribe = useStore.subscribe((current, previous) => {
+    if (current.recordings !== previous.recordings) updates();
+  });
+  await vi.runAllTimersAsync();
+  unsubscribe();
+
+  expect(updates).toHaveBeenCalledTimes(1);
+  expect(state().recordings).toEqual([
+    { ...latest[0], ...summary },
+    { ...second, ...summary },
+    ...latest.slice(2),
+  ]);
+  expect(state().peakVersions).toEqual(
+    new Map([
+      [first.id, "v1"],
+      [second.id, "v1"],
+    ]),
+  );
+  expect(state().recordings.some(({ id }) => id === deleted.id)).toBe(false);
 });
 
 it("commits a sample-bounded trim and refreshes the selected recording", async () => {

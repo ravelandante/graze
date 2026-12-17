@@ -7,7 +7,7 @@ Milestone in progress. Follow-up to the [audit roadmap](../roadmap.md#playback-b
 - [x] [Preserve unsaved catalogue edits](#preserve-unsaved-catalogue-edits)
 - [ ] [Reconcile selection when the view changes](#reconcile-selection-when-the-view-changes)
 - [ ] [Keep keyboard focus with the active control](#keep-keyboard-focus-with-the-active-control)
-- [ ] [Batch waveform summary updates](#batch-waveform-summary-updates)
+- [x] [Batch waveform summary updates](#batch-waveform-summary-updates)
 
 ## Bind playback to the selected recording
 
@@ -62,3 +62,14 @@ Every completed waveform job copies the recordings array and invalidates its ID 
 Keep the two-worker queue and the selected recording's priority. Publish the selected waveform as soon as it is ready. Collect completed loudness and peak summaries and apply them to the latest recordings array in short batches. Recheck the recording ID, path, and file version before applying each summary so a watcher update or deletion can supersede queued work. Keep file-version and cache bookkeeping current without copying the recordings array for each job.
 
 **Verification.** Rerun the mocked 2,000- and 8,000-result benchmarks and record elapsed time, recordings-array updates, and ID-index rebuilds. Confirm that array updates and rebuilds happen per batch. In a large library fixture, check search and selection responsiveness during peak generation, prompt display of the selected waveform, and eventual refresh of loudness and peak filters. Verify that stale results and deleted recordings stay out of the batch.
+
+**Result.** The mocked queue benchmark used immediately resolving jobs and measured through publication of the final summary, including the 32 ms batch window. Times are the median of three runs, with native decoding and rendering excluded.
+
+| Results | Revision | Elapsed | Recordings-array updates | ID-index rebuilds |
+| ---: | --- | ---: | ---: | ---: |
+| 2,000 | `4f1f158` | 189.3 ms | 2,000 | 2,000 |
+| 2,000 | Batched | 35.8 ms | 1 | 1 |
+| 8,000 | `4f1f158` | 3,747.2 ms | 8,000 | 8,000 |
+| 8,000 | Batched | 39.4 ms | 1 | 1 |
+
+An 8,000-recording Chromium fixture with staggered mock IPC verified that search and selection worked with both workers occupied. The selected recording took the next free slot and displayed its waveform with only 32 jobs started. The loudness and peak filters picked up newly published summaries. The fixture recorded 84 array updates and 84 index rebuilds. Store tests verified that moved, replaced, offline, and deleted recordings and results superseded by a newer file version were skipped. All 20 frontend tests, lint, and the production build passed.

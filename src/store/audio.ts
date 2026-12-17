@@ -8,8 +8,10 @@ import type { AppState, AudioSlice } from "./types";
 // recently used recordings is kept in memory; the rest stay in the DB.
 const MAX_CACHED_PEAKS = 30;
 const PEAK_CONCURRENCY = 2;
+const PEAK_SUMMARY_BATCH_MS = 32;
 
 type PeakJob = { recording: Recording; version: string };
+type CompletedPeakJob = PeakJob & { summary: PeakSummary };
 
 function hasUsablePeaks(peaks: number[][] | null): peaks is number[][] {
   return (
@@ -54,6 +56,8 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
 ) => {
   const pending = new Map<number, PeakJob>();
   const active = new Map<number, PeakJob>();
+  const completed = new Map<number, CompletedPeakJob>();
+  let summaryTimer: ReturnType<typeof setTimeout> | undefined;
   const reading = new Set<number>();
   const preloading = new Set<number>();
   const observed = new Map<
@@ -118,10 +122,45 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
     );
   }
 
+  function storedPeakVersion({ id, filePath }: Recording) {
+    // Completed peaks are already readable while their summaries wait to flush.
+    const result = completed.get(id);
+    if (result?.recording.filePath === filePath && isCurrent(result)) {
+      return result.version;
+    }
+    return get().peakVersions.get(id);
+  }
+
   function canCompute(job: PeakJob) {
-    return (
-      isCurrent(job) && get().peakVersions.get(job.recording.id) !== job.version
-    );
+    return isCurrent(job) && storedPeakVersion(job.recording) !== job.version;
+  }
+
+  function flushPeakSummaries() {
+    summaryTimer = undefined;
+    const state = get();
+    const summaries = new Map<number, PeakSummary>();
+    let peakVersions: Map<number, string> | undefined;
+    for (const [id, result] of completed) {
+      if (
+        !isCurrent(result) ||
+        getRecording(id)?.fileVersion !== result.version
+      )
+        continue;
+      summaries.set(id, result.summary);
+      if (state.peakVersions.get(id) !== result.version) {
+        peakVersions ??= new Map(state.peakVersions);
+        peakVersions.set(id, result.version);
+      }
+    }
+    completed.clear();
+    if (summaries.size === 0) return;
+    set({
+      ...(peakVersions && { peakVersions }),
+      recordings: state.recordings.map((row) => {
+        const summary = summaries.get(row.id);
+        return summary ? { ...row, ...summary } : row;
+      }),
+    });
   }
 
   function reportPeakError(recording: Recording, err: unknown) {
@@ -190,7 +229,12 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
       const version = observed.get(recording.id)?.version;
       if (!version) continue;
       const job = { recording, version };
-      if (!canCompute(job) || active.get(recording.id)?.version === version)
+      const running = active.get(recording.id);
+      if (
+        !canCompute(job) ||
+        (running?.version === version &&
+          running.recording.filePath === recording.filePath)
+      )
         continue;
       pending.set(recording.id, job);
     }
@@ -224,18 +268,17 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
       if (selected && !hasUsablePeaks(peaks)) {
         throw new Error("No waveform peaks returned");
       }
-      set((state) => ({
-        recordings: state.recordings.map((row) =>
-          row.id === id && row.fileVersion === version
-            ? { ...row, ...summary }
-            : row,
-        ),
-        peakVersions: new Map(state.peakVersions).set(id, version),
-        peaksCache:
-          state.selectedRecordingId === id && hasUsablePeaks(peaks)
-            ? cacheWithEviction(state.peaksCache, id, peaks, id)
-            : withoutPeaks(state.peaksCache, id),
-      }));
+      completed.set(id, { ...job, summary });
+      summaryTimer ??= setTimeout(flushPeakSummaries, PEAK_SUMMARY_BATCH_MS);
+      const { peaksCache, peakVersions, selectedRecordingId } = get();
+      if (selectedRecordingId === id && hasUsablePeaks(peaks)) {
+        set({
+          peaksCache: cacheWithEviction(peaksCache, id, peaks, id),
+          peakVersions: new Map(peakVersions).set(id, version),
+        });
+      } else if (peaksCache.has(id)) {
+        set({ peaksCache: withoutPeaks(peaksCache, id) });
+      }
     } catch (err) {
       if (isCurrent(job)) reportPeakError(recording, err);
     } finally {
@@ -287,11 +330,14 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
           });
           return;
         }
-        if (peakVersions.get(id) === version) {
+        if (storedPeakVersion(recording) === version) {
           const peaks = await fetchPeaks(id, version);
           if (!isCurrent(job)) return;
           if (hasUsablePeaks(peaks)) {
             set((state) => ({
+              ...(state.peakVersions.get(id) !== version && {
+                peakVersions: new Map(state.peakVersions).set(id, version),
+              }),
               peaksCache: cacheWithEviction(
                 state.peaksCache,
                 id,
@@ -301,6 +347,7 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
             }));
             return;
           }
+          completed.delete(id);
           const nextVersions = new Map(get().peakVersions);
           nextVersions.delete(id);
           set({ peakVersions: nextVersions });
