@@ -1,6 +1,6 @@
 # Workflow refinements
 
-Milestone complete. Part of the [improvements](../improvements.md#workflow-refinements).
+Milestone in progress. Part of the [improvements](../improvements.md#workflow-refinements).
 
 Changes found by running a real recording workflow through Graze.
 
@@ -11,6 +11,8 @@ Changes found by running a real recording workflow through Graze.
 - [x] [Fill empty titles](#fill-empty-titles)
 - [x] [Derive places from pins](#derive-places-from-pins)
 - [x] [Browse by place](#browse-by-place)
+- [x] [Keep Save in reach](#keep-save-in-reach)
+- [ ] [Collapse the pin](#collapse-the-pin)
 
 ## Type coordinates to pin
 
@@ -59,3 +61,15 @@ Nearest place can choose the wrong country close to a border or at sea. A pin's 
 A recording's places are its own point's, or else its location pin's. Continent, Country and Region are filters that pick from the values in use, like Location, so that they combine with other filters, and the Location filter groups its locations by country and region. Location, Region, Country and Continent are table columns. `{region}` and `{country}` are path template and title pattern tokens. Pinning a location or a recording, correcting its places or removing its pin retitles automatic titles and organises files as a location edit does, so a correction can move every recording at a location when the template uses these tokens. A filter on a country can be saved as a dynamic collection.
 
 **Verification.** Filtering on Europe lists every recording pinned in Europe, including those using their location's pin, and a dynamic collection for a country gains a recording when it is pinned there. With `{country}` in the title pattern, correcting a location's country retitles its recordings' automatic titles and leaves typed ones.
+
+## Keep Save in reach
+
+Unsaved edits to the detail panel's fields show a bar under the scrolling fields, above the pin, with **Cancel** and **Save**. Cancel returns the fields to their saved values. Tags, collections and pins save as they change, so Cancel leaves them alone. Enter in a field still saves.
+
+**Verification.** Editing a field shows the bar without scrolling, however long the panel. Cancel restores the saved values and hides the bar. Save writes the edits and hides the bar.
+
+## Collapse the pin
+
+The detail panel's pin section collapses to its heading, which then summarises the pin's location and places, or says it is not pinned. Whether it is open is a setting kept across launches and shared by every recording, open by default. The map stays mounted while collapsed, so it is not rebuilt, and resizes when opened.
+
+**Verification.** Collapsing the pin and selecting another recording keeps it collapsed, and so does relaunching. Opening it shows the map at full size with the pin in place.

@@ -258,7 +258,7 @@ function RecordingEditor({
         )}
         <RecordingTags selection={selection} inputRef={tagInputRef} />
         <RecordingCollections recordingIds={ids} />
-        <form onSubmit={handleSave} className="space-y-3">
+        <form id={`${formId}-form`} onSubmit={handleSave} className="space-y-3">
           <div>
             <label htmlFor={`${formId}-title`} className={labelClass}>
               Title
@@ -342,15 +342,6 @@ function RecordingEditor({
               ))}
             </select>
           </div>
-          {dirty && (
-            <button
-              type="submit"
-              disabled={saving}
-              className="bg-zinc-700 hover:bg-zinc-600 text-white text-xs px-4 py-2 rounded"
-            >
-              {saving ? "Saving…" : "Save changes"}
-            </button>
-          )}
         </form>
 
         <div className={metadataGrid}>
@@ -418,6 +409,28 @@ function RecordingEditor({
           </div>
         </details>
       </div>
+      {/* Outside the scrolling area, so saving never needs a scroll down to the form's end. */}
+      {dirty && (
+        <div className="flex items-center gap-2 border-t border-zinc-800 px-6 py-2">
+          <span className="flex-1 text-xs text-zinc-400">Unsaved changes</span>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => setDraft({})}
+            className="rounded px-3 py-1.5 text-xs text-zinc-300 hover:bg-zinc-800 disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form={`${formId}-form`}
+            disabled={saving}
+            className="rounded bg-zinc-700 px-4 py-1.5 text-xs text-white hover:bg-zinc-600"
+          >
+            {saving ? "Saving…" : "Save"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
