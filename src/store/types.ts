@@ -4,6 +4,7 @@ import type { OrganiseMove, OrganiseResult } from "@lib/organise";
 import type {
   Collection,
   LibraryFolder,
+  Pin,
   Point,
   Recording,
   RecordingDetails,
@@ -53,7 +54,7 @@ export interface LibrarySlice {
   // recordingId → why its file could not be moved to the Trash
   trashErrors: Map<number, string>;
   // location value → its pin
-  locationPins: Map<string, Point>;
+  locationPins: Map<string, Pin>;
 
   loadAll: () => Promise<void>;
   reconcileLibrary: () => Promise<void>;

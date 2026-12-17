@@ -6,7 +6,12 @@ import {
 } from "maplibre-gl";
 import { Check, ChevronLeft, X } from "lucide-react";
 import { useStore } from "@store";
-import { formatPoint, recordingPoint, roundPoint } from "@lib/locations";
+import {
+  formatPlaces,
+  formatPoint,
+  recordingPoint,
+  roundPoint,
+} from "@lib/locations";
 import type { Point } from "@types";
 import { PlaceSearch } from "./PlaceSearch";
 
@@ -47,10 +52,10 @@ export function PinningPanel({
     for (const { location } of library)
       if (location) counts.set(location, (counts.get(location) ?? 0) + 1);
     return [...counts]
-      .map(([name, count]) => ({ name, count, pinned: locationPins.has(name) }))
+      .map(([name, count]) => ({ name, count, pin: locationPins.get(name) }))
       .sort(
         (a, b) =>
-          Number(a.pinned) - Number(b.pinned) || a.name.localeCompare(b.name),
+          Number(!!a.pin) - Number(!!b.pin) || a.name.localeCompare(b.name),
       );
   }, [library, locationPins]);
   const term = query.trim().toLowerCase();
@@ -220,20 +225,25 @@ export function PinningPanel({
                   : "No matching locations."}
               </p>
             )}
-            {shownLocations.map(({ name, count, pinned }) => (
+            {shownLocations.map(({ name, count, pin }) => (
               <button
                 key={name}
                 type="button"
                 onClick={() =>
                   start(
-                    { kind: "location", name, query: pinned ? "" : name },
-                    locationPins.get(name) ?? null,
+                    { kind: "location", name, query: pin ? "" : name },
+                    pin ?? null,
                   )
                 }
                 className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-zinc-800"
               >
-                <span className="flex-1 truncate text-sm text-zinc-200">
-                  {name}
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="truncate text-sm text-zinc-200">{name}</span>
+                  {pin && (
+                    <span className="truncate text-xs text-zinc-500">
+                      {formatPlaces(pin)}
+                    </span>
+                  )}
                 </span>
                 <span className="text-xs tabular-nums text-zinc-500">
                   {count}
@@ -241,8 +251,8 @@ export function PinningPanel({
                 <Check
                   size={12}
                   strokeWidth={2}
-                  className={`shrink-0 ${pinned ? "text-amber-400" : "invisible"}`}
-                  aria-label={pinned ? "Pinned" : undefined}
+                  className={`shrink-0 ${pin ? "text-amber-400" : "invisible"}`}
+                  aria-label={pin ? "Pinned" : undefined}
                 />
               </button>
             ))}

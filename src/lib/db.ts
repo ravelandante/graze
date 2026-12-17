@@ -4,6 +4,8 @@ import Database from "@tauri-apps/plugin-sql";
 import type {
   Collection,
   LibraryFolder,
+  Pin,
+  Places,
   Point,
   Recording,
   RecordingDetails,
@@ -31,7 +33,7 @@ function getDb(): Promise<Database> {
 const RECORDINGS_SELECT = `
     SELECT
       id, status, presence, title, notes, location, mic, perspective, artist,
-      latitude, longitude,
+      latitude, longitude, region, country, continent,
       originator, channels, format, catalogue_dirty AS catalogueDirty,
       (SELECT json_group_array(t.name ORDER BY t.name)
        FROM recording_tags rt JOIN tags t ON t.id = rt.tag_id
@@ -102,6 +104,9 @@ export type RecordingInsert = Omit<
   | "perspective"
   | "latitude"
   | "longitude"
+  | "region"
+  | "country"
+  | "continent"
   | "tags"
   | "importedAt"
   | "catalogueDirty"
@@ -168,40 +173,29 @@ export async function setRecordingTitles(
   );
 }
 
+// Rust looks up the point's places in the same write.
 export async function setRecordingsPoint(
   ids: number[],
   point: Point | null,
-): Promise<void> {
-  const d = await getDb();
-  await d.execute(
-    `UPDATE recordings SET latitude = ?, longitude = ?, catalogue_dirty = 1
-     WHERE id IN (SELECT value FROM json_each(?))`,
-    [point?.latitude ?? null, point?.longitude ?? null, JSON.stringify(ids)],
-  );
+): Promise<Places | null> {
+  await getDb();
+  return invoke<Places | null>("set_recordings_point", { ids, point });
 }
 
-export async function fetchLocationPins(): Promise<Map<string, Point>> {
+export async function fetchLocationPins(): Promise<Map<string, Pin>> {
   const d = await getDb();
-  const rows = await d.select<({ name: string } & Point)[]>(
-    "SELECT name, latitude, longitude FROM locations",
+  const rows = await d.select<({ name: string } & Pin)[]>(
+    "SELECT name, latitude, longitude, region, country, continent FROM locations",
   );
-  return new Map(rows.map(({ name, ...point }) => [name, point]));
+  return new Map(rows.map(({ name, ...pin }) => [name, pin]));
 }
 
 export async function setLocationPin(
   name: string,
   point: Point | null,
-): Promise<void> {
-  const d = await getDb();
-  if (!point) {
-    await d.execute("DELETE FROM locations WHERE name = ?", [name]);
-    return;
-  }
-  await d.execute(
-    `INSERT INTO locations (name, latitude, longitude) VALUES (?1, ?2, ?3)
-     ON CONFLICT(name) DO UPDATE SET latitude = ?2, longitude = ?3`,
-    [name, point.latitude, point.longitude],
-  );
+): Promise<Places | null> {
+  await getDb();
+  return invoke<Places | null>("pin_location", { name, point });
 }
 
 export async function markCatalogueWritten(

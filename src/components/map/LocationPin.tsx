@@ -2,7 +2,13 @@ import { useEffect, useRef, useState } from "react";
 import { Marker, type MapMouseEvent } from "maplibre-gl";
 import { useStore } from "@store";
 import { useBasemap } from "@hooks/useBasemap";
-import { formatPoint, recordingPoint, roundPoint } from "@lib/locations";
+import {
+  formatPlaces,
+  formatPoint,
+  recordingPlaces,
+  recordingPoint,
+  roundPoint,
+} from "@lib/locations";
 import type { Point, Recording } from "@types";
 import { PlaceSearch } from "./PlaceSearch";
 
@@ -88,6 +94,7 @@ export default function LocationPin({ selection }: { selection: Recording[] }) {
   }, [map, point]);
 
   const mixed = point === undefined;
+  const places = point ? recordingPlaces(selection[0], locationPins) : null;
 
   // The map stays mounted while hidden, so it is not rebuilt between selections.
   return (
@@ -151,6 +158,9 @@ export default function LocationPin({ selection }: { selection: Recording[] }) {
           {point
             ? "Click the map or drag the pin to move it."
             : "Click the map to place a pin."}
+          {places && (
+            <span className="block text-zinc-300">{formatPlaces(places)}</span>
+          )}
           {point && (
             <span className="block select-text tabular-nums text-zinc-400">
               {formatPoint(point)}

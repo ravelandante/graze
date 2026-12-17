@@ -2,6 +2,7 @@ use crate::catalogue::Point;
 use crate::coordinates;
 use flate2::read::GzDecoder;
 use serde::Serialize;
+use std::collections::HashMap;
 use std::io::Read;
 use std::sync::LazyLock;
 use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
@@ -9,15 +10,31 @@ use unicode_normalization::{char::is_combining_mark, UnicodeNormalization};
 // GeoNames cities5000, built by scripts/build-gazetteer.py. Lines are ordered by population, so
 // a lower index ranks higher.
 static DATA: &[u8] = include_bytes!("../resources/gazetteer.tsv.gz");
+static COUNTRIES: &[u8] = include_bytes!("../resources/countries.tsv.gz");
 const LIMIT: usize = 8;
+const EARTH_RADIUS_KM: f64 = 6371.0;
+// Past this, the nearest town may well be in another region, as for a pin out on a marsh or at sea.
+const REGION_RADIUS_KM: f64 = 50.0;
 
 static GAZETTEER: LazyLock<Gazetteer> = LazyLock::new(|| {
+    let mut gazetteer = Gazetteer::parse(&decompress(DATA));
+    gazetteer.continents = decompress(COUNTRIES)
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split('\t');
+            Some((fields.next()?.into(), fields.next()?.into()))
+        })
+        .collect();
+    gazetteer
+});
+
+fn decompress(data: &[u8]) -> String {
     let mut text = String::new();
-    GzDecoder::new(DATA)
+    GzDecoder::new(data)
         .read_to_string(&mut text)
         .expect("bundled gazetteer is valid");
-    Gazetteer::parse(&text)
-});
+    text
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,17 +46,31 @@ pub(crate) struct Place {
     longitude: f64,
 }
 
+// Empty strings rather than options, because a looked-up pin always has a country and a far
+// one has no region.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub(crate) struct Places {
+    pub region: String,
+    pub country: String,
+    pub continent: String,
+}
+
 struct Gazetteer {
     places: Vec<Place>,
     // Each folded name and alternate with its place's index, sorted so that a name's matches and
     // prefix matches are contiguous.
     keys: Vec<(String, u32)>,
+    // Unit vectors of the places, so the nearest is the largest dot product, with no trigonometry
+    // per place when filling thousands of pins on upgrade.
+    vectors: Vec<[f64; 3]>,
+    continents: HashMap<String, String>,
 }
 
 impl Gazetteer {
     fn parse(text: &str) -> Self {
         let mut places = Vec::new();
         let mut keys = Vec::new();
+        let mut vectors = Vec::new();
         for line in text.lines() {
             let fields: Vec<_> = line.split('\t').collect();
             let [name, alternates, region, country, latitude, longitude] = fields[..] else {
@@ -55,6 +86,7 @@ impl Gazetteer {
                     keys.push((key, index));
                 }
             }
+            vectors.push(unit_vector(latitude, longitude));
             places.push(Place {
                 name: name.into(),
                 region: region.into(),
@@ -65,7 +97,38 @@ impl Gazetteer {
         }
         keys.sort_unstable();
         keys.dedup();
-        Self { places, keys }
+        Self {
+            places,
+            keys,
+            vectors,
+            continents: HashMap::new(),
+        }
+    }
+
+    fn places_at(&self, point: &Point) -> Places {
+        let target = unit_vector(point.latitude, point.longitude);
+        let (index, dot) = self
+            .vectors
+            .iter()
+            .map(|vector| vector.iter().zip(target).map(|(a, b)| a * b).sum::<f64>())
+            .enumerate()
+            .max_by(|(_, a), (_, b)| a.total_cmp(b))
+            .expect("bundled gazetteer has places");
+        let place = &self.places[index];
+        let distance = EARTH_RADIUS_KM * dot.clamp(-1.0, 1.0).acos();
+        Places {
+            region: if distance <= REGION_RADIUS_KM {
+                place.region.clone()
+            } else {
+                String::new()
+            },
+            country: place.country.clone(),
+            continent: self
+                .continents
+                .get(&place.country)
+                .cloned()
+                .unwrap_or_default(),
+        }
     }
 
     // Exact matches win outright, so a prefix match never crowds out the place that was named.
@@ -96,6 +159,19 @@ impl Gazetteer {
             .map(|index| self.places[index as usize].clone())
             .collect()
     }
+}
+
+pub(crate) fn places_at(point: &Point) -> Places {
+    GAZETTEER.places_at(point)
+}
+
+fn unit_vector(latitude: f64, longitude: f64) -> [f64; 3] {
+    let (latitude, longitude) = (latitude.to_radians(), longitude.to_radians());
+    [
+        latitude.cos() * longitude.cos(),
+        latitude.cos() * longitude.sin(),
+        latitude.sin(),
+    ]
 }
 
 // Accents, case and punctuation are ignored, so "Sant Julia de Loria" finds "Sant Julià de Lòria".
@@ -182,5 +258,31 @@ mod tests {
     #[test]
     fn falls_back_to_prefix_matches() {
         assert_eq!(names("Gqeber")[0].0, "Gqeberha");
+    }
+
+    fn places(latitude: f64, longitude: f64) -> (String, String, String) {
+        let places = places_at(&Point {
+            latitude,
+            longitude,
+        });
+        (places.region, places.country, places.continent)
+    }
+
+    #[test]
+    fn finds_the_places_of_the_nearest_town() {
+        assert_eq!(
+            places(52.3074, 0.2905),
+            ("England".into(), "United Kingdom".into(), "Europe".into())
+        );
+        // Across the antimeridian from Fiji's Labasa.
+        assert_eq!(places(-16.43, -179.9).1, "Fiji");
+    }
+
+    #[test]
+    fn leaves_a_far_pin_without_a_region() {
+        let (region, country, continent) = places(47.0, -38.0);
+        assert_eq!(region, "");
+        assert!(!country.is_empty());
+        assert!(!continent.is_empty());
     }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds src-tauri/resources/gazetteer.tsv.gz from a GeoNames dump.
+"""Builds src-tauri/resources/gazetteer.tsv.gz and countries.tsv.gz from a GeoNames dump.
 
 Download and unzip these from https://download.geonames.org/export/dump/ into
 an empty directory, then pass that directory:
@@ -11,6 +11,9 @@ an empty directory, then pass that directory:
 Each output line is: name, alternate names joined by commas, region, country,
 latitude and longitude. Lines are ordered by population, largest first, which
 is how suggestions are ranked.
+
+Each countries line is: country, continent and the country's regions, so that a
+pin's places can be corrected by picking from them.
 """
 
 import gzip
@@ -18,7 +21,16 @@ import sys
 import unicodedata
 from pathlib import Path
 
-OUTPUT = Path(__file__).resolve().parent.parent / "src-tauri/resources/gazetteer.tsv.gz"
+RESOURCES = Path(__file__).resolve().parent.parent / "src-tauri/resources"
+CONTINENTS = {
+    "AF": "Africa",
+    "AN": "Antarctica",
+    "AS": "Asia",
+    "EU": "Europe",
+    "NA": "North America",
+    "OC": "Oceania",
+    "SA": "South America",
+}
 
 
 def fold(name):
@@ -41,10 +53,12 @@ def is_latin_name(name):
 
 def main(dump):
     countries = {}
+    continents = {}
     for line in (dump / "countryInfo.txt").read_text(encoding="utf-8").splitlines():
         if line and not line.startswith("#"):
             fields = line.split("\t")
             countries[fields[0]] = fields[4]
+            continents[fields[0]] = CONTINENTS[fields[8]]
     regions = {}
     for line in (dump / "admin1CodesASCII.txt").read_text(encoding="utf-8").splitlines():
         code, name, *_ = line.split("\t")
@@ -77,12 +91,30 @@ def main(dump):
             )
         )
     places.sort(key=lambda place: (-place[0], place[1][0]))
-    text = "".join("\t".join(row) + "\n" for _, row in places)
-    OUTPUT.parent.mkdir(exist_ok=True)
+    write("gazetteer.tsv.gz", [row for _, row in places])
+
+    country_regions = {code: set() for code in countries}
+    for code, name in regions.items():
+        country = code.split(".")[0]
+        if country in country_regions:
+            country_regions[country].add(name)
+    write(
+        "countries.tsv.gz",
+        sorted(
+            [countries[code], continents[code], *sorted(names)]
+            for code, names in country_regions.items()
+        ),
+    )
+
+
+def write(name, rows):
+    output = RESOURCES / name
+    text = "".join("\t".join(row) + "\n" for row in rows)
+    RESOURCES.mkdir(exist_ok=True)
     # A fixed mtime keeps the output identical across runs.
-    with gzip.GzipFile(OUTPUT, "wb", compresslevel=9, mtime=0) as output:
-        output.write(text.encode("utf-8"))
-    print(f"{len(places)} places, {len(text.encode()):,} bytes, {OUTPUT.stat().st_size:,} compressed")
+    with gzip.GzipFile(output, "wb", compresslevel=9, mtime=0) as file:
+        file.write(text.encode("utf-8"))
+    print(f"{name}: {len(rows)} lines, {len(text.encode()):,} bytes, {output.stat().st_size:,} compressed")
 
 
 if __name__ == "__main__":

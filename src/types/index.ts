@@ -25,6 +25,10 @@ export interface Recording {
   // The recording's own point, which overrides its location's pin.
   latitude: number | null;
   longitude: number | null;
+  // The own point's places, null without one.
+  region: string | null;
+  country: string | null;
+  continent: string | null;
   // BWF bext chunk fields
   originator: string | null; // device/recorder name
   originatorReference: string | null;
@@ -54,6 +58,15 @@ export interface Point {
   latitude: number;
   longitude: number;
 }
+
+// From the gazetteer place nearest a pin. A far pin's region is empty.
+export interface Places {
+  region: string;
+  country: string;
+  continent: string;
+}
+
+export type Pin = Point & Places;
 
 export type RecordingDetails = Pick<
   Recording,

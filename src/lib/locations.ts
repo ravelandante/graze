@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Point, Recording } from "@types";
+import type { Places, Point, Recording } from "@types";
 
 // A recording's own point overrides its location's pin.
 export function recordingPoint(
@@ -9,6 +9,24 @@ export function recordingPoint(
   if (recording.latitude !== null && recording.longitude !== null)
     return { latitude: recording.latitude, longitude: recording.longitude };
   return (recording.location && pins.get(recording.location)) || null;
+}
+
+// Like the point, a recording's own places override its location's.
+export function recordingPlaces(
+  recording: Recording,
+  pins: Map<string, Places>,
+): Places | null {
+  if (recording.latitude !== null) {
+    const { region, country, continent } = recording;
+    return country === null
+      ? null
+      : { region: region ?? "", country, continent: continent ?? "" };
+  }
+  return (recording.location && pins.get(recording.location)) || null;
+}
+
+export function formatPlaces({ region, country, continent }: Places): string {
+  return [region, country, continent].filter(Boolean).join(", ");
 }
 
 // Six decimals is about 10 cm, so a clicked point is stored without float noise.

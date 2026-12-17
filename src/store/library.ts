@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { sep } from "@tauri-apps/api/path";
 import type { StateCreator, StoreApi } from "zustand";
-import type { Recording, RecordingDetails } from "@types";
+import type { Places, Recording, RecordingDetails } from "@types";
 import {
   setCollectionMembership,
   deleteCollection as dbDeleteCollection,
@@ -1131,10 +1131,10 @@ export const createLibrarySlice: StateCreator<
 
   pinLocation: async (name, point) => {
     try {
-      await setLocationPin(name, point);
+      const places = await setLocationPin(name, point);
       set(({ locationPins }) => {
         const next = new Map(locationPins);
-        if (point) next.set(name, point);
+        if (point && places) next.set(name, { ...point, ...places });
         else next.delete(name);
         return { locationPins: next };
       });
@@ -1160,8 +1160,9 @@ export const createLibrarySlice: StateCreator<
   setRecordingsPoint: (ids, point) =>
     reconcile(store, async () => {
       if (ids.length === 0) return false;
+      let places: Places | null;
       try {
-        await dbSetRecordingsPoint(ids, point);
+        places = await dbSetRecordingsPoint(ids, point);
       } catch (error) {
         flashStatus(store, `Could not save the point. ${String(error)}`);
         return false;
@@ -1174,6 +1175,9 @@ export const createLibrarySlice: StateCreator<
                 ...recording,
                 latitude: point?.latitude ?? null,
                 longitude: point?.longitude ?? null,
+                region: places?.region ?? null,
+                country: places?.country ?? null,
+                continent: places?.continent ?? null,
                 catalogueDirty: true,
               }
             : recording,
