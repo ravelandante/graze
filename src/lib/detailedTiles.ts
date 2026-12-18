@@ -76,6 +76,10 @@ function adaptStyle(style: {
 // bundled basemap when they do not. Returns a function that removes them.
 export function attachDetailedTiles(map: MapLibreMap): () => void {
   let detached = false;
+  // A removed map has no style, so its layers can no longer be changed.
+  let mapRemoved = false;
+  const onRemove = () => (mapRemoved = true);
+  map.once("remove", onRemove);
   let layerIds: string[] = [];
   const bundled = map
     .getStyle()
@@ -148,7 +152,8 @@ export function attachDetailedTiles(map: MapLibreMap): () => void {
   return () => {
     detached = true;
     map.off("error", onError);
+    map.off("remove", onRemove);
     window.removeEventListener("online", onOnline);
-    remove();
+    if (!mapRemoved) remove();
   };
 }

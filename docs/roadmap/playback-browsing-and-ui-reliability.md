@@ -8,6 +8,7 @@ Milestone in progress. Follow-up to the [audit roadmap](../roadmap.md#playback-b
 - [ ] [Reconcile selection when the view changes](#reconcile-selection-when-the-view-changes)
 - [ ] [Keep keyboard focus with the active control](#keep-keyboard-focus-with-the-active-control)
 - [x] [Batch waveform summary updates](#batch-waveform-summary-updates)
+- [x] [Leave the map without blanking the window](#leave-the-map-without-blanking-the-window)
 
 ## Bind playback to the selected recording
 
@@ -73,3 +74,13 @@ Keep the two-worker queue and the selected recording's priority. Publish the sel
 | 8,000 | Batched | 39.4 ms | 1 | 1 |
 
 An 8,000-recording Chromium fixture with staggered mock IPC verified that search and selection worked with both workers occupied. The selected recording took the next free slot and displayed its waveform with only 32 jobs started. The loudness and peak filters picked up newly published summaries. The fixture recorded 84 array updates and 84 index rebuilds. Store tests verified that moved, replaced, offline, and deleted recordings and results superseded by a newer file version were skipped. All 20 frontend tests, lint, and the production build passed.
+
+## Leave the map without blanking the window
+
+With Detailed maps on, leaving the map blanked the whole window. The map hook removes the MapLibre map before the detailed tiles detach, and detaching then reset layer zoom ranges on a map without a style. The error escaped React's unmount and took down the root. Dev builds usually kept Detailed maps off, because settings are stored per origin.
+
+Skip the detailed tiles' own cleanup once the map has been removed, since removing the map discards its layers and sources anyway.
+
+**Verification.** With Detailed maps on, open the map, then return to the Library, Inbox, and a collection in a release build. Repeat with Detailed maps off and while detailed tiles are still loading.
+
+**Result.** Lint, the frontend tests, and the production build passed.
