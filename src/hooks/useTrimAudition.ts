@@ -12,6 +12,7 @@ import {
   onTransport,
   playbackPosition,
 } from "@lib/playback";
+import { hasSameAudio } from "@lib/metadataRewrites";
 import { shortcutsBlocked } from "@lib/shortcuts";
 import type { Recording } from "@types";
 import type { TrimRegion } from "./useTrim";
@@ -51,6 +52,16 @@ function useCutShortcuts(
   }, [duration, recordingKey, region, start]);
 }
 
+// A metadata save during an audition replaces the recording but not its audio.
+function isAuditionLoaded({ filePath, fileVersion }: Recording) {
+  const { loaded } = getPlaybackState();
+  return (
+    loaded?.filePath === filePath &&
+    fileVersion !== null &&
+    hasSameAudio(fileVersion, loaded.version)
+  );
+}
+
 // Short fades keep the cut points from clicking.
 const PREVIEW_FADE_SECONDS = 0.01;
 
@@ -78,7 +89,7 @@ export function useTrimAudition(
     if (!session) return false;
     active.current = null;
     setAudition(null);
-    const canRestore = isRecordingLoaded(session.recording);
+    const canRestore = isAuditionLoaded(session.recording);
     if (canRestore) void engine.setRange(null);
     void engine.setLoop(loopPreference.current);
     if (restore && canRestore) {
@@ -134,7 +145,7 @@ export function useTrimAudition(
   useLayoutEffect(() => {
     loopPreference.current = isLooping;
     const session = active.current;
-    if (session?.mode === "preview" && isRecordingLoaded(session.recording))
+    if (session?.mode === "preview" && isAuditionLoaded(session.recording))
       void engine.setLoop(isLooping);
   }, [isLooping]);
 
@@ -143,7 +154,7 @@ export function useTrimAudition(
     if (
       !session ||
       session.mode !== "preview" ||
-      !isRecordingLoaded(session.recording)
+      !isAuditionLoaded(session.recording)
     )
       return;
     if (region?.start === session.span.start && region.end === session.span.end)

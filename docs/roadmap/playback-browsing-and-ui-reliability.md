@@ -124,7 +124,7 @@ Treat a version produced by metadata saves as unchanged audio when checking file
 
 A pending trim region belonged to the recording's exact file version, so saving catalogue fields or adding a tag discarded it and ended any audition.
 
-Key the region to the version the chain of metadata saves started from, since those saves leave the audio as it was.
+Key the region to the version the chain of metadata saves started from, since those saves leave the audio as it was. A running audition likewise treats the saved file as the one it started on, so stopping it still clears its range and restores the playhead.
 
 **Verification.** Set a trim region, then save a field and add a tag. Confirm that the region and a running audition stay, and that applying the trim afterwards cuts the saved file and keeps the new metadata. Edit the file in another app and confirm that the region is cleared.
 
