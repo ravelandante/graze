@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { audioVersion } from "./metadataRewrites";
 
 export const SPECTROGRAM_COLUMNS = 2000;
 export const SPECTROGRAM_BANDS = 256;
@@ -6,6 +7,7 @@ export const SPECTROGRAM_BANDS = 256;
 // Each spectrogram is about 512 KB; keep only what view switching revisits.
 const MAX_CACHED = 4;
 
+// Keyed by audio version, since a metadata save leaves the spectrogram as it was.
 const cache = new Map<string, Uint8Array>();
 const inFlight = new Map<string, Promise<Uint8Array>>();
 
@@ -37,7 +39,7 @@ function remember(key: string, data: Uint8Array) {
 
 /** Resolves to `SPECTROGRAM_COLUMNS × SPECTROGRAM_BANDS` levels, column by column. */
 export function loadSpectrogram(filePath: string, version: string | null) {
-  const key = `${filePath}\n${version}`;
+  const key = `${filePath}\n${version && audioVersion(version)}`;
   const cached = cache.get(key);
   if (cached) {
     remember(key, cached);
@@ -58,7 +60,7 @@ export function loadSpectrogram(filePath: string, version: string | null) {
         throw new Error("The file changed while preparing the spectrogram");
       }
       // Cache under the version the data describes, which the row will catch up to.
-      remember(`${filePath}\n${computedVersion}`, data);
+      remember(`${filePath}\n${audioVersion(computedVersion)}`, data);
       return data;
     })().finally(() => inFlight.delete(key));
     inFlight.set(key, request);

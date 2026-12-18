@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Recording } from "@types";
+import { audioVersion } from "@lib/metadataRewrites";
 import { loadSpectrogram } from "@lib/spectrogram";
 
 type Source = Pick<Recording, "filePath" | "fileVersion" | "presence">;
@@ -18,6 +19,10 @@ export function useSpectrogram(
       ? recording.filePath
       : undefined;
   const fileVersion = recording?.fileVersion ?? null;
+  // A metadata save keeps the audio, so the spectrogram drawn stays.
+  const audio = fileVersion && audioVersion(fileVersion);
+  const latestVersion = useRef(fileVersion);
+  latestVersion.current = fileVersion;
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<SpectrogramState>({ status: "loading" });
 
@@ -25,7 +30,7 @@ export function useSpectrogram(
     if (!filePath) return;
     let current = true;
     setState({ status: "loading" });
-    loadSpectrogram(filePath, fileVersion).then(
+    loadSpectrogram(filePath, latestVersion.current).then(
       (data) => {
         if (current) setState({ status: "ready", data });
       },
@@ -37,7 +42,7 @@ export function useSpectrogram(
     return () => {
       current = false;
     };
-  }, [filePath, fileVersion, attempt]);
+  }, [filePath, audio, attempt]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   return { ...state, retry };

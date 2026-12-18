@@ -13,6 +13,7 @@ Milestone in progress. Follow-up to the [audit roadmap](../roadmap.md#playback-b
 - [x] [Keep playing through a metadata save](#keep-playing-through-a-metadata-save)
 - [x] [Keep the waveform through a metadata save](#keep-the-waveform-through-a-metadata-save)
 - [x] [Keep the trim region through a metadata save](#keep-the-trim-region-through-a-metadata-save)
+- [x] [Keep the spectrogram through a metadata save](#keep-the-spectrogram-through-a-metadata-save)
 
 ## Bind playback to the selected recording
 
@@ -126,5 +127,15 @@ A pending trim region belonged to the recording's exact file version, so saving 
 Key the region to the version the chain of metadata saves started from, since those saves leave the audio as it was.
 
 **Verification.** Set a trim region, then save a field and add a tag. Confirm that the region and a running audition stay, and that applying the trim afterwards cuts the saved file and keeps the new metadata. Edit the file in another app and confirm that the region is cleared.
+
+**Result.** Lint, the frontend tests, and the production build passed.
+
+## Keep the spectrogram through a metadata save
+
+The spectrogram reloaded and recomputed after every metadata save, because both the view and its cache were keyed by the exact file version.
+
+Key both to the version the chain of metadata saves started from, and compute against the current version only when the audio has changed.
+
+**Verification.** In spectrogram mode, save a field and add a tag, and confirm that the spectrogram stays without its loading placeholder. Switch to the waveform and back. Edit the file in another app and confirm that the spectrogram is recomputed.
 
 **Result.** Lint, the frontend tests, and the production build passed.
