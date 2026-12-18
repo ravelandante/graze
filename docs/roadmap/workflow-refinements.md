@@ -1,6 +1,6 @@
 # Workflow refinements
 
-Milestone in progress. Part of the [improvements](../improvements.md#workflow-refinements).
+Milestone complete. Part of the [improvements](../improvements.md#workflow-refinements).
 
 Changes found by running a real recording workflow through Graze.
 
@@ -14,8 +14,8 @@ Changes found by running a real recording workflow through Graze.
 - [x] [Keep Save in reach](#keep-save-in-reach)
 - [x] [Collapse the pin](#collapse-the-pin)
 - [x] [Show the hand on controls](#show-the-hand-on-controls)
-- [x] [Keep the arrow off handle buttons](#keep-the-arrow-off-handle-buttons)
-- [ ] [Resize the pin](#resize-the-pin)
+- [x] [Keep the resize cursor off handle buttons](#keep-the-resize-cursor-off-handle-buttons)
+- [x] [Resize the pin](#resize-the-pin)
 
 ## Type coordinates to pin
 
@@ -83,9 +83,9 @@ Every enabled button, menu option, disclosure, select, checkbox and radio shows 
 
 **Verification.** Hovering any enabled button, including the collection sidebar, filter menus, settings and the detail panel, shows the hand. A disabled button shows the arrow.
 
-## Keep the arrow off handle buttons
+## Keep the resize cursor off handle buttons
 
-The collapse buttons on the panel handles show the hand instead of the resize cursor, which the panel library otherwise sets on everything near a handle. Dragging still shows the resize cursor everywhere.
+The collapse buttons on the panel handles show the hand instead of the resize cursor, which the panel library otherwise sets on everything near a handle. Dragging still shows the resize cursor everywhere. Hovering the button leaves the handle unhighlighted.
 
 **Verification.** Hovering the detail panel's collapse button shows the hand, and hovering the handle beside it shows the resize cursor.
 

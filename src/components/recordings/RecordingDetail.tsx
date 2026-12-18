@@ -1,9 +1,17 @@
 import { type FormEvent, type Ref, useId, useMemo, useState } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import {
+  Group,
+  Panel,
+  Separator,
+  useDefaultLayout,
+  usePanelRef,
+} from "react-resizable-panels";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { useStore } from "@store";
 import { catalogueDraftKey } from "@store/catalogueDrafts";
 import { Modal } from "@components/common/Modal";
-import LocationPin from "@components/map/LocationPin";
+import LocationPin, { PIN_HEADER_HEIGHT } from "@components/map/LocationPin";
 import { PERSPECTIVE_OPTIONS } from "@lib/catalogue";
 import { renderTitle } from "@lib/titles";
 import type { Recording, RecordingDetails } from "@types";
@@ -71,6 +79,12 @@ export function RecordingDetail({
   tagInputRef?: Ref<HTMLInputElement>;
 }) {
   const selectedIds = useStore((s) => s.selectedIds);
+  const { defaultLayout, onLayoutChanged } = useDefaultLayout({
+    id: "graze-detail",
+    storage: localStorage,
+  });
+  const pinPanelRef = usePanelRef();
+  const [isPinCollapsed, setIsPinCollapsed] = useState(false);
   const selection = visibleRecordings.filter(({ id }) => selectedIds.has(id));
   if (selection.length === 0) {
     return (
@@ -83,16 +97,60 @@ export function RecordingDetail({
   const draftKey = catalogueDraftKey(ids);
   // The pin sits outside the keyed editor so its map survives selection changes.
   return (
-    <div className="flex-1 flex flex-col overflow-hidden">
-      <RecordingEditor
-        key={draftKey}
-        draftKey={draftKey}
-        ids={ids}
-        selection={selection}
-        tagInputRef={tagInputRef}
-      />
-      <LocationPin selection={selection} />
-    </div>
+    <Group
+      orientation="vertical"
+      defaultLayout={defaultLayout}
+      onLayoutChanged={onLayoutChanged}
+      className="flex-1 min-h-0"
+    >
+      <Panel id="editor" minSize="120px" className="flex flex-col">
+        <RecordingEditor
+          key={draftKey}
+          draftKey={draftKey}
+          ids={ids}
+          selection={selection}
+          tagInputRef={tagInputRef}
+        />
+      </Panel>
+      <Separator className="relative h-1 bg-zinc-800 hover:not-has-[button:hover]:bg-zinc-600 transition-colors cursor-row-resize overflow-visible">
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (isPinCollapsed) {
+              pinPanelRef.current?.expand();
+            } else {
+              pinPanelRef.current?.collapse();
+            }
+          }}
+          className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 flex items-center justify-center w-6 h-4 rounded bg-zinc-800 border border-zinc-700 text-zinc-500 hover:text-zinc-300 hover:bg-zinc-700"
+          title={isPinCollapsed ? "Open pin" : "Close pin"}
+        >
+          {isPinCollapsed ? (
+            <ChevronUp size={10} strokeWidth={2.5} />
+          ) : (
+            <ChevronDown size={10} strokeWidth={2.5} />
+          )}
+        </button>
+      </Separator>
+      <Panel
+        id="pin"
+        collapsible
+        collapsedSize={`${PIN_HEADER_HEIGHT}px`}
+        minSize="160px"
+        defaultSize="320px"
+        // The fields take up a taller window, not the map.
+        groupResizeBehavior="preserve-pixel-size"
+        panelRef={pinPanelRef}
+        // The ref is not attached yet when a restored layout first reports its size.
+        onResize={(size) =>
+          setIsPinCollapsed(size.inPixels < PIN_HEADER_HEIGHT + 1)
+        }
+        className="flex flex-col overflow-hidden"
+      >
+        <LocationPin selection={selection} collapsed={isPinCollapsed} />
+      </Panel>
+    </Group>
   );
 }
 

@@ -1,8 +1,6 @@
 import { lazy, Suspense, useState } from "react";
-import { ChevronRight } from "lucide-react";
 import { useStore } from "@store";
 import { formatPoint, recordingPlaces, recordingPoint } from "@lib/locations";
-import { loadSetting, saveSetting } from "@lib/settings";
 import type { PinTarget, Point, Recording } from "@types";
 import { MapBoundary, MapUnavailable } from "./MapBoundary";
 import { PlaceSearch } from "./PlaceSearch";
@@ -16,16 +14,20 @@ function samePoint(a: Point | null, b: Point | null) {
   return a?.latitude === b?.latitude && a?.longitude === b?.longitude;
 }
 
-export default function LocationPin({ selection }: { selection: Recording[] }) {
+/** The collapsed pin panel is this tall, so the heading must fit it. */
+export const PIN_HEADER_HEIGHT = 40;
+
+export default function LocationPin({
+  selection,
+  collapsed,
+}: {
+  selection: Recording[];
+  collapsed: boolean;
+}) {
   const locationPins = useStore((s) => s.locationPins);
   const pinLocation = useStore((s) => s.pinLocation);
   const setRecordingsPoint = useStore((s) => s.setRecordingsPoint);
-  const [open, setOpen] = useState(() => loadSetting("pinOpen", true));
-
-  function toggleOpen() {
-    saveSetting("pinOpen", !open);
-    setOpen(!open);
-  }
+  const open = !collapsed;
 
   const ids = selection.map(({ id }) => id);
   const key = ids.join(",");
@@ -79,24 +81,17 @@ export default function LocationPin({ selection }: { selection: Recording[] }) {
           .join(" · ");
 
   return (
-    <section className="flex flex-col gap-2 border-t border-zinc-800 px-6 py-3">
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={toggleOpen}
-          className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs text-zinc-400 hover:text-zinc-200"
-        >
-          <ChevronRight
-            size={12}
-            strokeWidth={2.5}
-            className={`shrink-0 transition-transform ${open ? "rotate-90" : ""}`}
-          />
+    <section className="flex h-full min-h-0 flex-col">
+      <div
+        className="flex shrink-0 items-center gap-2 px-6"
+        style={{ height: PIN_HEADER_HEIGHT }}
+      >
+        <h2 className="flex min-w-0 flex-1 items-center gap-1 text-xs font-normal text-zinc-400">
           Pin
           {!open && (
             <span className="ml-1 truncate text-zinc-500">{summary}</span>
           )}
-        </button>
+        </h2>
         {open && !mixed && location && (
           <div className="flex rounded bg-zinc-800 p-0.5 text-xs">
             {(
@@ -127,7 +122,9 @@ export default function LocationPin({ selection }: { selection: Recording[] }) {
           </div>
         )}
       </div>
-      <div className={`flex flex-col gap-2 ${open ? "" : "hidden"}`}>
+      <div
+        className={`min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-6 pb-3 ${open ? "flex" : "hidden"}`}
+      >
         {mixed && (
           <p className="text-xs text-zinc-500">
             The selected recordings are at different places.
@@ -147,12 +144,12 @@ export default function LocationPin({ selection }: { selection: Recording[] }) {
         {open && !mixed && (
           <MapBoundary
             fallback={
-              <div className="h-40">
+              <div className="min-h-32 flex-1">
                 <MapUnavailable hint="Search for a place or enter coordinates above." />
               </div>
             }
           >
-            <Suspense fallback={<div className="h-40" />}>
+            <Suspense fallback={<div className="min-h-32 flex-1" />}>
               <LocationPinMap
                 point={point}
                 onPick={(next) => void save(next)}

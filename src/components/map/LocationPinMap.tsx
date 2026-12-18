@@ -58,7 +58,7 @@ export default function LocationPinMap({
 
   return (
     <>
-      <div className="h-40 overflow-hidden rounded">
+      <div className="min-h-32 flex-1 overflow-hidden rounded">
         {/* MapLibre makes its container relative, so size it through the wrapper. */}
         <div ref={container} className="h-full w-full" />
       </div>
