@@ -106,9 +106,11 @@ Saving catalogue fields or adding a tag rewrites the file, which changes its ver
 
 A metadata save copies the audio unchanged, and the engine keeps reading the file it opened, which the replacement leaves intact on macOS and Windows. Record each version a metadata save produced along with the version it replaced. When the selected recording moves to a version with the same audio, and the engine has the previous one loaded, adopt the new version without reloading. Any other change, such as a trim or an edit outside Graze, still reloads.
 
+Moments after a save, macOS can attach privacy attributes such as `com.apple.macl` to a file in Downloads or another protected folder. That changes only the file's ctime, so the watcher saw a new version and reloaded anyway, and the rescan discarded the stored peaks and loudness. Treat a version that differs from a saved one only in a ctime up to five seconds later as the same audio, and move the stored peaks and loudness to it before the rescan records it.
+
 **Verification.** While a recording plays, edit a field and save, add a tag, and save twice in quick succession. Confirm that playback continues without a gap, and that seeking, Stop, Loop, and trim work afterwards. Repeat while paused. Edit the file in another app and confirm that it reloads.
 
-**Result.** Lint, the frontend tests, and the production build passed.
+**Result.** Logging in the desktop app showed the save adopted without a reload, then a second change differing only in ctime, from `com.apple.macl` on a recording in Downloads. Matching the logged versions treated the attribute change as the same audio and rejected a later ctime, a different modification time, and Windows versions. Lint, the frontend tests, and the production build passed.
 
 ## Keep the waveform through a metadata save
 

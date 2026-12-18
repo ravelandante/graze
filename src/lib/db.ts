@@ -230,6 +230,25 @@ export async function markCatalogueWritten(
   );
 }
 
+// Moves stored peaks and loudness to a version with the same audio, so a
+// rescan that records it keeps them.
+export async function carryPeaksToVersions(
+  moves: { id: number; from: string; to: string }[],
+): Promise<void> {
+  if (!moves.length) return;
+  const d = await getDb();
+  for (const { id, from, to } of moves) {
+    await d.execute(
+      `UPDATE recordings
+       SET file_version = ?1,
+           peaks_version = CASE WHEN peaks_version = ?2 || ?3 THEN ?2 || ?1
+                                ELSE peaks_version END
+       WHERE id = ?4 AND file_version = ?3`,
+      [to, PEAK_FORMAT_PREFIX, from, id],
+    );
+  }
+}
+
 export async function fetchCollections(): Promise<Collection[]> {
   const d = await getDb();
   return d.select<Collection[]>("SELECT * FROM collections ORDER BY name");

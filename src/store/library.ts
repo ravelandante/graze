@@ -29,6 +29,7 @@ import {
   fetchRecordingsByPaths,
   insertCollection,
   upsertRecordings,
+  carryPeaksToVersions,
   setRecordingsPresenceByPath,
   updateRecordingStatuses,
   deleteRecordings,
@@ -40,7 +41,7 @@ import {
   type RecordingInsert,
 } from "@lib/db";
 import { trimFile } from "@lib/audio";
-import { noteMetadataRewrite } from "@lib/metadataRewrites";
+import { hasSameAudio, noteMetadataRewrite } from "@lib/metadataRewrites";
 import { withLocationPlaces } from "@lib/locations";
 import { EMPTY_VIEW, currentView } from "@lib/dynamicCollections";
 import { loadOrganiseTemplate, loadSetting } from "@lib/settings";
@@ -157,7 +158,24 @@ async function scanRecordings(
     ...offlinePaths,
     ...changes.audioHashes.map(({ filePath }) => filePath),
   ];
+  const knownByPath = new Map(known.map((row) => [row.filePath, row]));
+  const sameAudio = changes.recordings.flatMap(({ filePath, fileVersion }) => {
+    const row = knownByPath.get(filePath);
+    return row?.fileVersion &&
+      fileVersion &&
+      fileVersion !== row.fileVersion &&
+      hasSameAudio(row.fileVersion, fileVersion)
+      ? [{ id: row.id, from: row.fileVersion, to: fileVersion }]
+      : [];
+  });
   try {
+    await carryPeaksToVersions(sameAudio);
+    if (sameAudio.length) {
+      const peakVersions = new Map(store.getState().peakVersions);
+      for (const { id, from, to } of sameAudio)
+        if (peakVersions.get(id) === from) peakVersions.set(id, to);
+      store.setState({ peakVersions });
+    }
     await upsertRecordings(
       changes.recordings,
       changes.audioHashes,
