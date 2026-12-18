@@ -329,7 +329,7 @@ export default function App() {
               />
             )}
           </Panel>
-          <Separator className="relative w-1 bg-zinc-800 hover:bg-zinc-600 transition-colors cursor-col-resize overflow-visible">
+          <Separator className="relative w-1 bg-zinc-800 hover:not-has-[button:hover]:bg-zinc-600 transition-colors cursor-col-resize overflow-visible">
             <button
               onClick={(e) => {
                 e.stopPropagation();
