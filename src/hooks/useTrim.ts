@@ -4,6 +4,7 @@ import {
   isRecordingLoaded,
   playbackPosition,
 } from "@lib/playback";
+import { audioVersion } from "@lib/metadataRewrites";
 import type { Recording } from "@types";
 
 export interface TrimRegion {
@@ -12,12 +13,13 @@ export interface TrimRegion {
 }
 
 export function useTrim(recording: Recording | null) {
+  // A metadata save leaves the audio, and so a pending region, as it was.
   const source =
     recording?.presence === "present"
       ? JSON.stringify([
           recording.id,
           recording.filePath,
-          recording.fileVersion,
+          recording.fileVersion && audioVersion(recording.fileVersion),
         ])
       : null;
   const [pending, setPending] = useState<{

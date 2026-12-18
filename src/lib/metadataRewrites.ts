@@ -6,14 +6,19 @@ export function noteMetadataRewrite(from: string, to: string) {
   previousVersions.set(to, from);
 }
 
-/** Whether `to` came from `from` by metadata saves alone. */
-export function hasSameAudio(from: string, to: string) {
+/** The version that metadata saves leading to `version` started from. */
+export function audioVersion(version: string) {
   const seen = new Set<string>();
-  for (let version: string | undefined = to; version;) {
-    if (version === from) return true;
-    if (seen.has(version)) return false;
-    seen.add(version);
-    version = previousVersions.get(version);
+  let current = version;
+  for (;;) {
+    seen.add(current);
+    const previous = previousVersions.get(current);
+    if (previous === undefined || seen.has(previous)) return current;
+    current = previous;
   }
-  return false;
+}
+
+/** Whether metadata saves alone lead between the two versions. */
+export function hasSameAudio(from: string, to: string) {
+  return audioVersion(from) === audioVersion(to);
 }

@@ -12,6 +12,7 @@ Milestone in progress. Follow-up to the [audit roadmap](../roadmap.md#playback-b
 - [x] [Label the map only in bundled scripts](#label-the-map-only-in-bundled-scripts)
 - [x] [Keep playing through a metadata save](#keep-playing-through-a-metadata-save)
 - [x] [Keep the waveform through a metadata save](#keep-the-waveform-through-a-metadata-save)
+- [x] [Keep the trim region through a metadata save](#keep-the-trim-region-through-a-metadata-save)
 
 ## Bind playback to the selected recording
 
@@ -115,5 +116,15 @@ After a metadata save, the waveform briefly showed its loading placeholder. The 
 Treat a version produced by metadata saves as unchanged audio when checking files, and keep the cached peaks.
 
 **Verification.** Save fields and add tags on the selected recording, while playing and while paused, and confirm that the waveform stays drawn without its placeholder. Edit the file in another app and confirm that the waveform is recomputed.
+
+**Result.** Lint, the frontend tests, and the production build passed.
+
+## Keep the trim region through a metadata save
+
+A pending trim region belonged to the recording's exact file version, so saving catalogue fields or adding a tag discarded it and ended any audition.
+
+Key the region to the version the chain of metadata saves started from, since those saves leave the audio as it was.
+
+**Verification.** Set a trim region, then save a field and add a tag. Confirm that the region and a running audition stay, and that applying the trim afterwards cuts the saved file and keeps the new metadata. Edit the file in another app and confirm that the region is cleared.
 
 **Result.** Lint, the frontend tests, and the production build passed.
