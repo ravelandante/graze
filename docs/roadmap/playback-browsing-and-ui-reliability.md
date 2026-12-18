@@ -9,6 +9,7 @@ Milestone in progress. Follow-up to the [audit roadmap](../roadmap.md#playback-b
 - [ ] [Keep keyboard focus with the active control](#keep-keyboard-focus-with-the-active-control)
 - [x] [Batch waveform summary updates](#batch-waveform-summary-updates)
 - [x] [Leave the map without blanking the window](#leave-the-map-without-blanking-the-window)
+- [x] [Label the map only in bundled scripts](#label-the-map-only-in-bundled-scripts)
 
 ## Bind playback to the selected recording
 
@@ -84,3 +85,13 @@ Skip the detailed tiles' own cleanup once the map has been removed, since removi
 **Verification.** With Detailed maps on, open the map, then return to the Library, Inbox, and a collection in a release build. Repeat with Detailed maps off and while detailed tiles are still loading.
 
 **Result.** Lint, the frontend tests, and the production build passed.
+
+## Label the map only in bundled scripts
+
+Protomaps labels add the local name in its own script beneath the English one. Graze bundles glyphs only for Latin, Greek, and Cyrillic, so names such as Arabic ones requested missing glyph ranges and logged a warning for each. MapLibre then drew them with a system font, and right-to-left text came out unshaped and in reverse order.
+
+Show the English name, or the local name when no English one exists and its script is bundled or drawn with a system font, as Chinese, Japanese, and Korean are. Leave other labels out.
+
+**Verification.** Open the map and pan over North Africa, the Middle East, Israel, Thailand, and East Asia. Check that no glyph-range warnings are logged, labels have one line, and places without an English name in an unsupported script have no label.
+
+**Result.** The rewritten style passed MapLibre's style validation, and no label expression kept the second line. Lint, the frontend tests, and the production build passed.
