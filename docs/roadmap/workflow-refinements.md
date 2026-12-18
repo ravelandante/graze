@@ -14,7 +14,7 @@ Changes found by running a real recording workflow through Graze.
 - [x] [Keep Save in reach](#keep-save-in-reach)
 - [x] [Collapse the pin](#collapse-the-pin)
 - [x] [Show the hand on controls](#show-the-hand-on-controls)
-- [ ] [Keep the arrow off handle buttons](#keep-the-arrow-off-handle-buttons)
+- [x] [Keep the arrow off handle buttons](#keep-the-arrow-off-handle-buttons)
 - [ ] [Resize the pin](#resize-the-pin)
 
 ## Type coordinates to pin

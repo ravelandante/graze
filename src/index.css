@@ -75,3 +75,12 @@ body {
   background-color: var(--color-amber-200);
   scale: 3 1;
 }
+
+/* react-resizable-panels sets `* { cursor: …-resize !important }` while the
+   pointer is near a handle, which would cover the handle's own button. This
+   stays out of Tailwind's layers, where !important would lose to the library's
+   unlayered rule, and wins on specificity. Mid-drag the resize cursor stays. */
+[data-separator]:not([data-separator="active"]) button,
+[data-separator]:not([data-separator="active"]) button * {
+  cursor: pointer !important;
+}
