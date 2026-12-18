@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { levelMatchGainDb } from "@lib/levelMatch";
+import { hasSameAudio } from "@lib/metadataRewrites";
 import {
   engine,
   getPlaybackState,
@@ -102,6 +103,22 @@ export function useAudioPlayer() {
         previous?.filePath === playable?.filePath &&
         previous?.fileVersion === playable?.fileVersion
       ) {
+        return;
+      }
+      if (
+        !firstSync &&
+        previous &&
+        playable &&
+        previous.id === playable.id &&
+        previous.filePath === playable.filePath &&
+        hasSameAudio(previous.fileVersion, playable.fileVersion) &&
+        engine.adoptVersion(
+          playable.filePath,
+          previous.fileVersion,
+          playable.fileVersion,
+        )
+      ) {
+        previous = playable;
         return;
       }
       const { isPlaying, loaded, error } = getPlaybackState();

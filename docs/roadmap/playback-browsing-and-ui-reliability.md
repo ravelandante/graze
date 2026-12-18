@@ -10,6 +10,7 @@ Milestone in progress. Follow-up to the [audit roadmap](../roadmap.md#playback-b
 - [x] [Batch waveform summary updates](#batch-waveform-summary-updates)
 - [x] [Leave the map without blanking the window](#leave-the-map-without-blanking-the-window)
 - [x] [Label the map only in bundled scripts](#label-the-map-only-in-bundled-scripts)
+- [x] [Keep playing through a metadata save](#keep-playing-through-a-metadata-save)
 
 ## Bind playback to the selected recording
 
@@ -95,3 +96,13 @@ Show the English name, or the local name when no English one exists and its scri
 **Verification.** Open the map and pan over North Africa, the Middle East, Israel, Thailand, and East Asia. Check that no glyph-range warnings are logged, labels have one line, and places without an English name in an unsupported script have no label.
 
 **Result.** The rewritten style passed MapLibre's style validation, and no label expression kept the second line. Lint, the frontend tests, and the production build passed.
+
+## Keep playing through a metadata save
+
+Saving catalogue fields or adding a tag rewrites the file, which changes its version, so the player reloaded the recording and restarted it from the beginning.
+
+A metadata save copies the audio unchanged, and the engine keeps reading the file it opened, which the replacement leaves intact on macOS and Windows. Record each version a metadata save produced along with the version it replaced. When the selected recording moves to a version with the same audio, and the engine has the previous one loaded, adopt the new version without reloading. Any other change, such as a trim or an edit outside Graze, still reloads.
+
+**Verification.** While a recording plays, edit a field and save, add a tag, and save twice in quick succession. Confirm that playback continues without a gap, and that seeking, Stop, Loop, and trim work afterwards. Repeat while paused. Edit the file in another app and confirm that it reloads.
+
+**Result.** Lint, the frontend tests, and the production build passed.

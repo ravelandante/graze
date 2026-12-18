@@ -40,6 +40,7 @@ import {
   type RecordingInsert,
 } from "@lib/db";
 import { trimFile } from "@lib/audio";
+import { noteMetadataRewrite } from "@lib/metadataRewrites";
 import { withLocationPlaces } from "@lib/locations";
 import { EMPTY_VIEW, currentView } from "@lib/dynamicCollections";
 import { loadOrganiseTemplate, loadSetting } from "@lib/settings";
@@ -633,6 +634,8 @@ async function writePendingCatalogue(store: StoreApi<AppState>) {
                 : { latitude, longitude },
           },
         });
+        if (stamp.fileVersion)
+          noteMetadataRewrite(fileVersion, stamp.fileVersion);
         await markCatalogueWritten(id, stamp);
         const saved = { ...row, ...stamp, catalogueDirty: false };
         store.setState(({ recordings, peakVersions }) => {

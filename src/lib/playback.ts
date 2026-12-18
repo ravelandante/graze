@@ -234,6 +234,16 @@ export const engine = {
       }
     }
   },
+  /**
+   * Keeps the open file playing under a new version with the same audio.
+   * The engine holds the file it opened, which a replacement does not touch.
+   */
+  adoptVersion(filePath: string, from: string, to: string) {
+    const { loaded } = state;
+    if (loaded?.filePath !== filePath || loaded.version !== from) return false;
+    update({ loaded: { filePath, version: to } });
+    return true;
+  },
   unload() {
     const unloading = reset();
     return send<void>("playback_unload", { request: unloading }, unloading);
