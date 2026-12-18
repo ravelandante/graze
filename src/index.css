@@ -1,5 +1,18 @@
 @import "tailwindcss";
 
+/* Tailwind gives buttons the arrow cursor, but Graze's flat, borderless
+   controls need the hand to read as clickable. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="option"],
+  summary,
+  select:not(:disabled),
+  input:is([type="checkbox"], [type="radio"]):not(:disabled) {
+    cursor: pointer;
+  }
+}
+
 *,
 *::before,
 *::after {

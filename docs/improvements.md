@@ -135,5 +135,5 @@ Running a real recording workflow through Graze asked for three changes. The pla
 
 ### Workflow refinements
 
-- **Status.** Complete. [Track document](roadmap/workflow-refinements.md)
+- **Status.** In progress. [Track document](roadmap/workflow-refinements.md)
 - **Scope.** Typed coordinates, a title pattern with saved automatic titles, and a place hierarchy derived from pins.

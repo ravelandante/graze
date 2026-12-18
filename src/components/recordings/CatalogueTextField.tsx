@@ -117,7 +117,7 @@ export function CatalogueTextField({
               }
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => choose(option)}
-              className="cursor-pointer rounded px-2 py-1.5 hover:bg-zinc-800 aria-selected:bg-zinc-700"
+              className="rounded px-2 py-1.5 hover:bg-zinc-800 aria-selected:bg-zinc-700"
             >
               {option}
             </li>

@@ -1,6 +1,6 @@
 # Workflow refinements
 
-Milestone complete. Part of the [improvements](../improvements.md#workflow-refinements).
+Milestone in progress. Part of the [improvements](../improvements.md#workflow-refinements).
 
 Changes found by running a real recording workflow through Graze.
 
@@ -13,6 +13,9 @@ Changes found by running a real recording workflow through Graze.
 - [x] [Browse by place](#browse-by-place)
 - [x] [Keep Save in reach](#keep-save-in-reach)
 - [x] [Collapse the pin](#collapse-the-pin)
+- [x] [Show the hand on controls](#show-the-hand-on-controls)
+- [ ] [Keep the arrow off handle buttons](#keep-the-arrow-off-handle-buttons)
+- [ ] [Resize the pin](#resize-the-pin)
 
 ## Type coordinates to pin
 
@@ -73,3 +76,21 @@ Unsaved edits to the detail panel's fields show a bar under the scrolling fields
 The detail panel's pin section collapses to its heading, which then summarises the pin's location and places, or says it is not pinned. Whether it is open is a setting kept across launches and shared by every recording, open by default. The map stays mounted while collapsed, so it is not rebuilt, and resizes when opened.
 
 **Verification.** Collapsing the pin and selecting another recording keeps it collapsed, and so does relaunching. Opening it shows the map at full size with the pin in place.
+
+## Show the hand on controls
+
+Every enabled button, menu option, disclosure, select, checkbox and radio shows the hand cursor, through one base style rather than a class on each control. Graze's controls are mostly flat text and icons, which the arrow does not mark as clickable. Disabled controls keep the arrow, text fields the text cursor, and drag targets their resize or grab cursors.
+
+**Verification.** Hovering any enabled button, including the collection sidebar, filter menus, settings and the detail panel, shows the hand. A disabled button shows the arrow.
+
+## Keep the arrow off handle buttons
+
+The collapse buttons on the panel handles show the hand instead of the resize cursor, which the panel library otherwise sets on everything near a handle. Dragging still shows the resize cursor everywhere.
+
+**Verification.** Hovering the detail panel's collapse button shows the hand, and hovering the handle beside it shows the resize cursor.
+
+## Resize the pin
+
+The pin section is a panel under the detail panel's fields, resized by dragging the handle between them. A button on the handle collapses it to its heading, like the detail panel's own handle, instead of a toggle in the heading. The map fills the panel's height. The panel's size and whether it is collapsed are kept across launches.
+
+**Verification.** Dragging the handle grows the map. Collapsing leaves the heading with its summary, and selecting another recording or relaunching keeps it collapsed. Expanding returns to the previous size with the pin in place.

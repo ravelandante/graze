@@ -349,7 +349,7 @@ function RecordingEditor({
         </div>
 
         <details>
-          <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wider text-zinc-400">
+          <summary className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
             File info
           </summary>
           <div className={`${metadataGrid} mt-2`}>
@@ -366,7 +366,7 @@ function RecordingEditor({
                 </span>
                 <button
                   onClick={() => revealItemInDir(filePath)}
-                  className="text-xs text-zinc-200 py-1.5 pl-2 border-b border-zinc-800 min-w-0 text-left truncate hover:text-white hover:underline cursor-pointer"
+                  className="text-xs text-zinc-200 py-1.5 pl-2 border-b border-zinc-800 min-w-0 text-left truncate hover:text-white hover:underline"
                   title={filePath}
                 >
                   {filePath}

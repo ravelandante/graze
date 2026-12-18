@@ -120,7 +120,7 @@ export function OrganiseTemplateSetting() {
       <button
         type="submit"
         disabled={!current || Boolean(error) || savedTemplate === template}
-        className="rounded bg-zinc-800 px-3 py-1.5 text-xs font-medium text-white enabled:cursor-pointer enabled:hover:bg-zinc-700 disabled:opacity-50"
+        className="rounded bg-zinc-800 px-3 py-1.5 text-xs font-medium text-white enabled:hover:bg-zinc-700 disabled:opacity-50"
       >
         Save template
       </button>

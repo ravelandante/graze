@@ -136,7 +136,7 @@ export function TitlePatternSetting() {
         <button
           type="submit"
           disabled={Boolean(error) || savedPattern === pattern}
-          className="rounded bg-zinc-800 px-3 py-1.5 text-xs font-medium text-white enabled:cursor-pointer enabled:hover:bg-zinc-700 disabled:opacity-50"
+          className="rounded bg-zinc-800 px-3 py-1.5 text-xs font-medium text-white enabled:hover:bg-zinc-700 disabled:opacity-50"
         >
           Save pattern
         </button>
@@ -144,7 +144,7 @@ export function TitlePatternSetting() {
           type="button"
           disabled={!untitled}
           onClick={() => setConfirmingFill(true)}
-          className="rounded bg-zinc-800 px-3 py-1.5 text-xs font-medium text-white enabled:cursor-pointer enabled:hover:bg-zinc-700 disabled:opacity-50"
+          className="rounded bg-zinc-800 px-3 py-1.5 text-xs font-medium text-white enabled:hover:bg-zinc-700 disabled:opacity-50"
         >
           Fill empty titles…
         </button>
