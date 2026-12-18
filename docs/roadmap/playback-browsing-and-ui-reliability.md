@@ -11,6 +11,7 @@ Milestone in progress. Follow-up to the [audit roadmap](../roadmap.md#playback-b
 - [x] [Leave the map without blanking the window](#leave-the-map-without-blanking-the-window)
 - [x] [Label the map only in bundled scripts](#label-the-map-only-in-bundled-scripts)
 - [x] [Keep playing through a metadata save](#keep-playing-through-a-metadata-save)
+- [x] [Keep the waveform through a metadata save](#keep-the-waveform-through-a-metadata-save)
 
 ## Bind playback to the selected recording
 
@@ -104,5 +105,15 @@ Saving catalogue fields or adding a tag rewrites the file, which changes its ver
 A metadata save copies the audio unchanged, and the engine keeps reading the file it opened, which the replacement leaves intact on macOS and Windows. Record each version a metadata save produced along with the version it replaced. When the selected recording moves to a version with the same audio, and the engine has the previous one loaded, adopt the new version without reloading. Any other change, such as a trim or an edit outside Graze, still reloads.
 
 **Verification.** While a recording plays, edit a field and save, add a tag, and save twice in quick succession. Confirm that playback continues without a gap, and that seeking, Stop, Loop, and trim work afterwards. Repeat while paused. Edit the file in another app and confirm that it reloads.
+
+**Result.** Lint, the frontend tests, and the production build passed.
+
+## Keep the waveform through a metadata save
+
+After a metadata save, the waveform briefly showed its loading placeholder. The save moves the stored peaks to the new file version, but the following file check saw the version change and dropped the cached peaks, so the playbar waited for them to be read back.
+
+Treat a version produced by metadata saves as unchanged audio when checking files, and keep the cached peaks.
+
+**Verification.** Save fields and add tags on the selected recording, while playing and while paused, and confirm that the waveform stays drawn without its placeholder. Edit the file in another app and confirm that the waveform is recomputed.
 
 **Result.** Lint, the frontend tests, and the production build passed.

@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { StateCreator } from "zustand";
 import { fetchPeaks, PEAK_FORMAT_PREFIX, type PeakSummary } from "@lib/db";
+import { hasSameAudio } from "@lib/metadataRewrites";
 import type { Recording } from "@types";
 import type { AppState, AudioSlice } from "./types";
 
@@ -95,8 +96,18 @@ export const createAudioSlice: StateCreator<AppState, [], [], AudioSlice> = (
       const version = versions[index];
       observed.set(id, { version, request });
       // A first observation is not a change: cached peaks drawn before the
-      // file was checked stay until loadPeaks compares their version.
-      if (previous && version !== previous.version) changed.add(id);
+      // file was checked stay until loadPeaks compares their version. Nor is
+      // a metadata save, whose stored peaks already moved to the new version.
+      if (
+        previous &&
+        version !== previous.version &&
+        !(
+          previous.version &&
+          version &&
+          hasSameAudio(previous.version, version)
+        )
+      )
+        changed.add(id);
       return version;
     });
     if (changed.size > 0) {
